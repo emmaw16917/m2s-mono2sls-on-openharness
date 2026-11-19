@@ -290,7 +290,12 @@ needs_node = pytest.mark.skipif(NODE is None or not (TOOLS / "node_modules").exi
 
 
 @needs_node
-def test_run_monolith_end_to_end(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("directory", ["ascii", "中文目录", "space #100%"],
+                         ids=["ascii", "unicode", "url-special"])
+def test_run_monolith_end_to_end(tmp_path: Path, monkeypatch, directory: str):
+    # Exercise real V8 coverage under paths that require file-URL encoding.
+    tmp_path = tmp_path / directory
+    tmp_path.mkdir()
     monkeypatch.setenv("M2S_DDB_BACKEND", "dynalite")
     monkeypatch.setenv("M2S_VERIFY_TMP", str(tmp_path / "tmp"))
     monkeypatch.setattr(judge.verify, "TMP_ROOT", tmp_path / "tmp")
