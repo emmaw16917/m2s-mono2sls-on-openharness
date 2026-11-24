@@ -1,0 +1,48 @@
+{
+  "variant": "serverless",
+  "run_id": "smoke",
+  "ml_url": "http://ml-lambda-gateway:3003",
+  "started_utc": "2026-11-24T14:32:44Z",
+  "ended_utc": "2026-11-24T14:33:09Z",
+  "wall_seconds": 25.066,
+  "drain": {
+    "seconds": 25.056,
+    "failed": 0,
+    "samples": 6,
+    "last": {
+      "t": 25.1,
+      "smartSearch": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "faceDetection": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts_before": {
+    "asset": 20,
+    "smart_search": 20,
+    "asset_face": 0
+  },
+  "counts_after": {
+    "asset": 20,
+    "smart_search": 20,
+    "asset_face": 0
+  },
+  "queues": [
+    "smartSearch",
+    "faceDetection"
+  ],
+  "job_concurrency": {
+    "smartSearch": 2,
+    "faceDetection": 2
+  }
+}

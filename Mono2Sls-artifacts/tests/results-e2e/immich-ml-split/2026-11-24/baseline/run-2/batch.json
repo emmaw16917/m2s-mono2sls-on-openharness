@@ -1,0 +1,52 @@
+{
+  "variant": "baseline",
+  "run_id": "run-2",
+  "ml_url": "http://ml-baseline-gateway:3003",
+  "started_utc": "2026-11-24T14:49:33Z",
+  "ended_utc": "2026-11-24T14:52:09Z",
+  "wall_seconds": 155.191,
+  "drain": {
+    "seconds": 155.184,
+    "failed": 0,
+    "samples": 32,
+    "last": {
+      "t": 155.2,
+      "smartSearch": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "faceDetection": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts_before": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081
+  },
+  "counts_after": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081
+  },
+  "queues": [
+    "smartSearch",
+    "faceDetection"
+  ],
+  "job_concurrency": {
+    "smartSearch": 8,
+    "faceDetection": 8,
+    "facialRecognition": 1,
+    "thumbnailGeneration": 4,
+    "metadataExtraction": 8,
+    "videoConversion": 1
+  }
+}

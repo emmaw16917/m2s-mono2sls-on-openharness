@@ -1,0 +1,12 @@
+{
+  "server": {
+    "avg_cpu": 5.92,
+    "max_cpu": 15.22,
+    "datapoints": 4
+  },
+  "ml": {
+    "avg_cpu": 23.2,
+    "max_cpu": 99.69,
+    "datapoints": 4
+  }
+}

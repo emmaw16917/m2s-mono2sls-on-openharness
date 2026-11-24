@@ -1,0 +1,52 @@
+{
+  "variant": "serverless",
+  "run_id": "run-3",
+  "ml_url": "http://ml-lambda-gateway:3003",
+  "started_utc": "2026-11-24T15:04:28Z",
+  "ended_utc": "2026-11-24T15:05:18Z",
+  "wall_seconds": 50.102,
+  "drain": {
+    "seconds": 50.08,
+    "failed": 0,
+    "samples": 11,
+    "last": {
+      "t": 50.1,
+      "smartSearch": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "faceDetection": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts_before": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081
+  },
+  "counts_after": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081
+  },
+  "queues": [
+    "smartSearch",
+    "faceDetection"
+  ],
+  "job_concurrency": {
+    "smartSearch": 8,
+    "faceDetection": 8,
+    "facialRecognition": 1,
+    "thumbnailGeneration": 4,
+    "metadataExtraction": 8,
+    "videoConversion": 1
+  }
+}

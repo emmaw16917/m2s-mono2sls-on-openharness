@@ -1,0 +1,48 @@
+{
+  "variant": "serverless",
+  "run_id": "warmup",
+  "ml_url": "http://ml-lambda-gateway:3003",
+  "started_utc": "2026-11-24T14:56:43Z",
+  "ended_utc": "2026-11-24T14:59:58Z",
+  "wall_seconds": 195.278,
+  "drain": {
+    "seconds": 195.261,
+    "failed": 0,
+    "samples": 40,
+    "last": {
+      "t": 195.3,
+      "smartSearch": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "faceDetection": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts_before": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081
+  },
+  "counts_after": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081
+  },
+  "queues": [
+    "smartSearch",
+    "faceDetection"
+  ],
+  "job_concurrency": {
+    "smartSearch": 2,
+    "faceDetection": 2
+  }
+}

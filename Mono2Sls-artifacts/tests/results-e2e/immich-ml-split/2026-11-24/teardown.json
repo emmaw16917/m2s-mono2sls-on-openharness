@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-11-24T15:23:42Z",
+  "deleted_log_groups": [],
+  "remaining_ec2": [],
+  "remaining_ecr_repos": {
+    "error": "RepositoryNotFoundException: An error occurred (RepositoryNotFoundException) when calling the DescribeRepositories operation: The repository with name 'm2s-immich-ml' does not exist in the registry with id '882112174488'"
+  },
+  "remaining_lambda_functions": [],
+  "bucket": {
+    "error": "ClientError: An error occurred (404) when calling the HeadBucket operation: Not Found"
+  }
+}

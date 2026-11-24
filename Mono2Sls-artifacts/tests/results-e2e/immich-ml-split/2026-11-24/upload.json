@@ -1,0 +1,37 @@
+{
+  "upload": {
+    "requested": 2000,
+    "uploaded": 2000,
+    "errors": [],
+    "error_count": 0,
+    "seconds": 12.261
+  },
+  "thumbnail_drain": {
+    "seconds": 60.088,
+    "failed": 0,
+    "samples": 13,
+    "last": {
+      "t": 60.1,
+      "thumbnailGeneration": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "metadataExtraction": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts": {
+    "asset": 2020,
+    "smart_search": 0,
+    "asset_face": 0
+  },
+  "seconds": 72.363
+}

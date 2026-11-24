@@ -1,0 +1,116 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Immich ML-only serverless demo - Lambda container image + Function URL
+
+Parameters:
+  ImageUri:
+    Type: String
+  MemorySize:
+    Type: Number
+    Default: 6144
+  Timeout:
+    Type: Number
+    Default: 300
+  EphemeralStorage:
+    Type: Number
+    Default: 4096
+  ReservedConcurrency:
+    Type: Number
+    Default: 25
+
+Resources:
+  LambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ecr-pull
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource: !Sub arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/m2s-immich-ml
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+
+  MlFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: m2s-immich-ml
+      PackageType: Image
+      Code:
+        ImageUri: !Ref ImageUri
+      Role: !GetAtt LambdaRole.Arn
+      Architectures:
+        - x86_64
+      MemorySize: !Ref MemorySize
+      Timeout: !Ref Timeout
+      EphemeralStorage:
+        Size: !Ref EphemeralStorage
+      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      Environment:
+        Variables:
+          PORT: '3003'
+          AWS_LWA_PORT: '3003'
+          AWS_LWA_READINESS_CHECK_PATH: /ping
+          AWS_LWA_READINESS_CHECK_TIMEOUT: '180'
+          AWS_LWA_ASYNC_INIT: 'true'
+          MACHINE_LEARNING_WORKERS: '1'
+          MACHINE_LEARNING_REQUEST_THREADS: '1'
+          MACHINE_LEARNING_MODEL_TTL: '86400'
+          MACHINE_LEARNING_CACHE_FOLDER: /tmp/cache
+          HOME: /tmp
+          HF_HOME: /tmp/cache/hf-cache
+          TRANSFORMERS_CACHE: /tmp/cache
+          XDG_CACHE_HOME: /tmp/cache
+
+  MlFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt MlFunction.Arn
+      AuthType: NONE
+      InvokeMode: BUFFERED
+
+  MlFunctionUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunctionUrl
+      FunctionName: !Ref MlFunction
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  MlFunctionUrlInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MlFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  MlLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/m2s-immich-ml
+      RetentionInDays: 7
+
+Outputs:
+  FunctionUrl:
+    Value: !GetAtt MlFunctionUrl.FunctionUrl
+  FunctionName:
+    Value: !Ref MlFunction
+  FunctionArn:
+    Value: !GetAtt MlFunction.Arn
+  LogGroupName:
+    Value: !Ref MlLogGroup

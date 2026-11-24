@@ -1,0 +1,11 @@
+{"t": 0.0, "smartSearch": {"active": 1, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 1, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 5.0, "smartSearch": {"active": 8, "waiting": 1778, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1536, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 10.0, "smartSearch": {"active": 8, "waiting": 1531, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1006, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 15.0, "smartSearch": {"active": 8, "waiting": 1283, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 482, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 20.0, "smartSearch": {"active": 8, "waiting": 1033, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 2, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 25.1, "smartSearch": {"active": 8, "waiting": 773, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 30.1, "smartSearch": {"active": 8, "waiting": 495, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 35.1, "smartSearch": {"active": 8, "waiting": 219, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 40.1, "smartSearch": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 45.1, "smartSearch": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 50.1, "smartSearch": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}

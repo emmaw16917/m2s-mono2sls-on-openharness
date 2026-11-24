@@ -1,0 +1,18 @@
+{
+  "invocations_logs": 12120,
+  "warm_n": 12108,
+  "cold_n": 12,
+  "warm_p50_ms": 106.5,
+  "warm_p90_ms": 163.7,
+  "init_p50_ms": 3661.6,
+  "init_max_ms": 4001.5,
+  "init_timeout_count": 0,
+  "init_reports": [],
+  "lambda_gb_seconds": 3974.367,
+  "max_memory_mb": 3008,
+  "cloudwatch_invocations": 12120.0,
+  "cloudwatch_errors": 0.0,
+  "cloudwatch_throttles": 0.0,
+  "max_concurrency": 17.0,
+  "avg_concurrency": 15.5
+}
