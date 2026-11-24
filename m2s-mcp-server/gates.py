@@ -1747,9 +1747,11 @@ def check_tools_unmodified(repo: Path | None = None, home_agents: Path | None = 
     evidence (STAGE_BLOCKED) instead. Checks uncommitted changes (and new
     files) under TOOL_DIRS of the repo, and that ~/.openharness/agents/m2s-*
     equal the repo's agents/ copies."""
+    import os
     import subprocess
     repo = repo or Path(__file__).resolve().parent.parent
-    home_agents = home_agents or Path.home() / ".openharness" / "agents"
+    config_dir = Path(os.environ.get("OPENHARNESS_CONFIG_DIR") or Path.home() / ".openharness")
+    home_agents = home_agents or config_dir / "agents"
     findings: list[dict[str, Any]] = []
     if (repo / ".git").exists():
         p = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all", "--", *TOOL_DIRS],

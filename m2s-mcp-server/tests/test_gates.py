@@ -1026,6 +1026,29 @@ def test_c13_layer_layout(tmp_path):
         assert all(f["check_id"] == "C13" and f["severity"] == "ERROR" for f in found)
 
 
+def test_tools_check_uses_active_config_directory(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    source = repo / "m2s-mcp-server" / "agents"
+    source.mkdir(parents=True)
+    (source / "m2s-architect.md").write_text("current", encoding="utf-8")
+    user_home = tmp_path / "home"
+    default = user_home / ".openharness" / "agents"
+    active = tmp_path / "project-config" / "agents"
+    for directory in (default, active):
+        directory.mkdir(parents=True)
+    (default / "m2s-architect.md").write_text("stale", encoding="utf-8")
+    (active / "m2s-architect.md").write_text("current", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: user_home))
+    monkeypatch.setenv("OPENHARNESS_CONFIG_DIR", str(active.parent))
+    assert _real_check_tools_unmodified(repo) == []
+    (active / "m2s-architect.md").write_text("modified", encoding="utf-8")
+    assert len(_real_check_tools_unmodified(repo)) == 1
+    # Explicit directories still take precedence; absent env uses the home default.
+    assert len(_real_check_tools_unmodified(repo, default)) == 1
+    monkeypatch.delenv("OPENHARNESS_CONFIG_DIR")
+    assert len(_real_check_tools_unmodified(repo)) == 1
+
+
 def test_tools_check_flags_modified_pipeline_files(tmp_path):
     """TOOLS (gate final): an agent editing gates.py, adding a file to the
     tools, or a stale ~/.openharness agent copy fails the gate; the ledger
