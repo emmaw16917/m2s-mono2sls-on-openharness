@@ -1,0 +1,295 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Immich M1-single on Fargate - 8 vCPU/16 GB all-in-one task + S3 results
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  DbPassword:
+    Type: String
+    NoEcho: true
+  AdminPassword:
+    Type: String
+    NoEcho: true
+  CodeKey:
+    Type: String
+    Default: code/immich_demo.tgz
+  ResultsPrefix:
+    Type: String
+    Default: results/
+  Cpu:
+    Type: String
+    Default: '8192'
+  Memory:
+    Type: String
+    Default: '16384'
+  EphemeralGiB:
+    Type: Number
+    Default: 50
+
+Resources:
+  ResultsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-demo
+            Status: Enabled
+            ExpirationInDays: 7
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: demo-results
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ResultsBucket.Arn
+                  - !Sub '${ResultsBucket.Arn}/*'
+
+  TaskSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: m2s m1-fargate task - egress all, no ingress
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/m2s-immich-m1-fargate
+      RetentionInDays: 7
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: m2s-immich-m1-fargate
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: !Ref Cpu
+      Memory: !Ref Memory
+      EphemeralStorage:
+        SizeInGiB: !Ref EphemeralGiB
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      Volumes:
+        - Name: data
+        - Name: pgdata
+        - Name: mlcache
+        - Name: dataset
+        - Name: results
+      ContainerDefinitions:
+        - Name: database
+          Image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0
+          Essential: false
+          Environment:
+            - Name: POSTGRES_PASSWORD
+              Value: !Ref DbPassword
+            - Name: POSTGRES_USER
+              Value: immich
+            - Name: POSTGRES_DB
+              Value: immich
+            - Name: POSTGRES_INITDB_ARGS
+              Value: '--data-checksums'
+          MountPoints:
+            - SourceVolume: pgdata
+              ContainerPath: /var/lib/postgresql/data
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - pg_isready -U immich -d immich || exit 1
+            Interval: 5
+            Timeout: 5
+            Retries: 10
+            StartPeriod: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: database
+
+        - Name: redis
+          Image: docker.io/valkey/valkey:9
+          Essential: false
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - valkey-cli ping || exit 1
+            Interval: 5
+            Timeout: 5
+            Retries: 10
+            StartPeriod: 5
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: redis
+
+        - Name: ml
+          Image: ghcr.io/immich-app/immich-machine-learning:v3.4.2
+          Essential: false
+          Environment:
+            - Name: MACHINE_LEARNING_WORKERS
+              Value: '1'
+            - Name: MACHINE_LEARNING_REQUEST_THREADS
+              Value: '4'
+            - Name: MACHINE_LEARNING_MODEL_TTL
+              Value: '86400'
+            - Name: MACHINE_LEARNING_CACHE_FOLDER
+              Value: /cache
+          MountPoints:
+            - SourceVolume: mlcache
+              ContainerPath: /cache
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ml
+
+        - Name: server
+          Image: ghcr.io/immich-app/immich-server:v3.4.2
+          Essential: false
+          DependsOn:
+            - ContainerName: database
+              Condition: HEALTHY
+            - ContainerName: redis
+              Condition: HEALTHY
+          Environment:
+            - Name: DB_HOSTNAME
+              Value: 127.0.0.1
+            - Name: DB_USERNAME
+              Value: immich
+            - Name: DB_PASSWORD
+              Value: !Ref DbPassword
+            - Name: DB_DATABASE_NAME
+              Value: immich
+            - Name: REDIS_HOSTNAME
+              Value: 127.0.0.1
+            - Name: IMMICH_MACHINE_LEARNING_URL
+              Value: http://127.0.0.1:3003
+            - Name: TZ
+              Value: UTC
+          MountPoints:
+            - SourceVolume: data
+              ContainerPath: /data
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: server
+
+        - Name: harness
+          Image: public.ecr.aws/docker/library/python:3.11-slim
+          Essential: true
+          Command:
+            - /bin/sh
+            - -c
+            - >-
+              set -e;
+              pip install --no-cache-dir psycopg2-binary Pillow requests boto3;
+              python -c 'import boto3, os, tarfile; boto3.client("s3").download_file(os.environ["RESULTS_BUCKET"], os.environ["CODE_KEY"], "/tmp/code.tgz"); os.makedirs("/app", exist_ok=True); tarfile.open("/tmp/code.tgz").extractall("/app")';
+              cd /app;
+              python -m immich_demo.fargate_runner
+          Environment:
+            - Name: RESULTS_BUCKET
+              Value: !Ref ResultsBucket
+            - Name: CODE_KEY
+              Value: !Ref CodeKey
+            - Name: RESULTS_PREFIX
+              Value: !Ref ResultsPrefix
+            - Name: AWS_DEFAULT_REGION
+              Value: !Ref AWS::Region
+            - Name: IMMICH_URL
+              Value: http://127.0.0.1:2283
+            - Name: BASELINE_ML_URL
+              Value: http://127.0.0.1:3003
+            - Name: DB_HOST
+              Value: 127.0.0.1
+            - Name: DB_PORT
+              Value: '5432'
+            - Name: DB_USERNAME
+              Value: immich
+            - Name: DB_PASSWORD
+              Value: !Ref DbPassword
+            - Name: DB_DATABASE_NAME
+              Value: immich
+            - Name: IMMICH_ADMIN_EMAIL
+              Value: admin@example.com
+            - Name: IMMICH_ADMIN_PASSWORD
+              Value: !Ref AdminPassword
+            - Name: RESULTS_DIR
+              Value: /results
+            - Name: DATASET_DIR
+              Value: /dataset
+            - Name: UPLOAD_DIR
+              Value: /data
+          MountPoints:
+            - SourceVolume: data
+              ContainerPath: /data
+            - SourceVolume: dataset
+              ContainerPath: /dataset
+            - SourceVolume: results
+              ContainerPath: /results
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: harness
+
+Outputs:
+  Bucket:
+    Value: !Ref ResultsBucket
+  ClusterArn:
+    Value: !GetAtt Cluster.Arn
+  TaskDefinitionArn:
+    Value: !Ref TaskDefinition
+  SecurityGroupId:
+    Value: !GetAtt TaskSg.GroupId
+  LogGroupName:
+    Value: !Ref LogGroup

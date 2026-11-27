@@ -1,0 +1,15 @@
+{"t": 0.0, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 20, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 5.0, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 10.0, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 15.0, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 0.0, "thumbnailGeneration": {"active": 3, "waiting": 587, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 5, "waiting": 1076, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 5.0, "thumbnailGeneration": {"active": 3, "waiting": 1099, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 5, "waiting": 339, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 10.0, "thumbnailGeneration": {"active": 3, "waiting": 1181, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 15.0, "thumbnailGeneration": {"active": 3, "waiting": 880, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 20.0, "thumbnailGeneration": {"active": 3, "waiting": 765, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 25.0, "thumbnailGeneration": {"active": 3, "waiting": 651, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 30.0, "thumbnailGeneration": {"active": 3, "waiting": 520, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 35.1, "thumbnailGeneration": {"active": 3, "waiting": 224, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 40.1, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 45.1, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 50.1, "thumbnailGeneration": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "metadataExtraction": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}

@@ -1,0 +1,16 @@
+{"t": 0.0, "smartSearch": {"active": 1, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 1, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 5.0, "smartSearch": {"active": 8, "waiting": 1867, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1877, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 10.0, "smartSearch": {"active": 8, "waiting": 1706, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1729, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 15.0, "smartSearch": {"active": 8, "waiting": 1542, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1578, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 20.1, "smartSearch": {"active": 8, "waiting": 1373, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1422, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 25.1, "smartSearch": {"active": 8, "waiting": 1208, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1267, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 30.1, "smartSearch": {"active": 8, "waiting": 1048, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 1116, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 35.1, "smartSearch": {"active": 8, "waiting": 870, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 954, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 40.1, "smartSearch": {"active": 8, "waiting": 707, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 805, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 45.1, "smartSearch": {"active": 8, "waiting": 541, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 651, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 50.1, "smartSearch": {"active": 8, "waiting": 372, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 497, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 55.1, "smartSearch": {"active": 8, "waiting": 217, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 360, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 60.1, "smartSearch": {"active": 8, "waiting": 60, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 8, "waiting": 216, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 65.1, "smartSearch": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 70.1, "smartSearch": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}
+{"t": 75.2, "smartSearch": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}, "faceDetection": {"active": 0, "waiting": 0, "delayed": 0, "failed": 0, "paused": false}}

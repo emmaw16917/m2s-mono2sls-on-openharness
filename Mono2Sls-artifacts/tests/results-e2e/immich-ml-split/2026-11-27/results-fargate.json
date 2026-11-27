@@ -1,0 +1,1766 @@
+{
+  "date": "2026-11-27",
+  "region": "us-east-1",
+  "variant": "M1-single-Fargate",
+  "task": {
+    "taskArn": "arn:aws:ecs:us-east-1:882112174488:task/m2s-e2e-immich-m1-fargate-Cluster-95HzPdLwoD8Q/c4807a1379994fdd977082fe3cd94cba",
+    "createdAt": "2026-11-27T10:22:38.524000+08:00",
+    "stoppedAt": "2026-11-27T10:32:39.832000+08:00",
+    "stoppedReason": "Essential container in task exited",
+    "containers": [
+      {
+        "name": "server",
+        "exitCode": 143,
+        "reason": null
+      },
+      {
+        "name": "ml",
+        "exitCode": 143,
+        "reason": null
+      },
+      {
+        "name": "harness",
+        "exitCode": 0,
+        "reason": null
+      },
+      {
+        "name": "database",
+        "exitCode": 0,
+        "reason": null
+      },
+      {
+        "name": "redis",
+        "exitCode": 0,
+        "reason": null
+      }
+    ]
+  },
+  "task_seconds": 601.308,
+  "batches": [
+    {
+      "variant": "single",
+      "run_id": "run-1",
+      "ml_url": "http://127.0.0.1:3003",
+      "started_utc": "2026-11-27T02:28:06Z",
+      "ended_utc": "2026-11-27T02:29:21Z",
+      "wall_seconds": 75.16,
+      "drain": {
+        "seconds": 75.153,
+        "failed": 0,
+        "samples": 16,
+        "first_active_s": 0.004,
+        "last": {
+          "t": 75.2,
+          "smartSearch": {
+            "active": 0,
+            "waiting": 0,
+            "delayed": 0,
+            "failed": 0,
+            "paused": false
+          },
+          "faceDetection": {
+            "active": 0,
+            "waiting": 0,
+            "delayed": 0,
+            "failed": 0,
+            "paused": false
+          }
+        }
+      },
+      "counts_before": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081,
+        "thumbhash": 2020
+      },
+      "counts_after": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081,
+        "thumbhash": 2020
+      },
+      "queues": [
+        "smartSearch",
+        "faceDetection"
+      ],
+      "job_concurrency": {
+        "smartSearch": 8,
+        "faceDetection": 8,
+        "facialRecognition": 1,
+        "thumbnailGeneration": 4,
+        "metadataExtraction": 8,
+        "videoConversion": 1
+      }
+    },
+    {
+      "variant": "single",
+      "run_id": "run-2",
+      "ml_url": "http://127.0.0.1:3003",
+      "started_utc": "2026-11-27T02:29:21Z",
+      "ended_utc": "2026-11-27T02:30:36Z",
+      "wall_seconds": 75.16,
+      "drain": {
+        "seconds": 75.154,
+        "failed": 0,
+        "samples": 16,
+        "first_active_s": 0.004,
+        "last": {
+          "t": 75.2,
+          "smartSearch": {
+            "active": 0,
+            "waiting": 0,
+            "delayed": 0,
+            "failed": 0,
+            "paused": false
+          },
+          "faceDetection": {
+            "active": 0,
+            "waiting": 0,
+            "delayed": 0,
+            "failed": 0,
+            "paused": false
+          }
+        }
+      },
+      "counts_before": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081,
+        "thumbhash": 2020
+      },
+      "counts_after": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081,
+        "thumbhash": 2020
+      },
+      "queues": [
+        "smartSearch",
+        "faceDetection"
+      ],
+      "job_concurrency": {
+        "smartSearch": 8,
+        "faceDetection": 8,
+        "facialRecognition": 1,
+        "thumbnailGeneration": 4,
+        "metadataExtraction": 8,
+        "videoConversion": 1
+      }
+    },
+    {
+      "variant": "single",
+      "run_id": "run-3",
+      "ml_url": "http://127.0.0.1:3003",
+      "started_utc": "2026-11-27T02:30:36Z",
+      "ended_utc": "2026-11-27T02:31:52Z",
+      "wall_seconds": 75.304,
+      "drain": {
+        "seconds": 75.297,
+        "failed": 0,
+        "samples": 16,
+        "first_active_s": 0.004,
+        "last": {
+          "t": 75.3,
+          "smartSearch": {
+            "active": 0,
+            "waiting": 0,
+            "delayed": 0,
+            "failed": 0,
+            "paused": false
+          },
+          "faceDetection": {
+            "active": 0,
+            "waiting": 0,
+            "delayed": 0,
+            "failed": 0,
+            "paused": false
+          }
+        }
+      },
+      "counts_before": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081,
+        "thumbhash": 2020
+      },
+      "counts_after": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081,
+        "thumbhash": 2020
+      },
+      "queues": [
+        "smartSearch",
+        "faceDetection"
+      ],
+      "job_concurrency": {
+        "smartSearch": 8,
+        "faceDetection": 8,
+        "facialRecognition": 1,
+        "thumbnailGeneration": 4,
+        "metadataExtraction": 8,
+        "videoConversion": 1
+      }
+    }
+  ],
+  "median_s": 75.16,
+  "walls": [
+    75.16,
+    75.16,
+    75.304
+  ],
+  "units": 6060,
+  "fargate_rate_usd_hour": 0.39829,
+  "batch_cost_usd": 0.024962,
+  "batch_usd_per_1000_assets": 0.004119,
+  "task_cost_usd": 0.066526,
+  "idle_usd_month_24x7": 290.75,
+  "verification": {
+    "assets": 2020,
+    "smart_search": 2020,
+    "asset_faces": 1081,
+    "failed": 0
+  },
+  "prior": {
+    "date": "2026-11-24",
+    "prior": {
+      "date": "2026-11-24",
+      "region": "us-east-1",
+      "image_uri": "882112174488.dkr.ecr.us-east-1.amazonaws.com/m2s-immich-ml:v1",
+      "infra": {
+        "ServerId": "i-09a7ee21bc3ecb6b3",
+        "Bucket": "m2s-e2e-immich-infra-resultsbucket-9dvqlkyruyjy",
+        "ServerPrivateIp": "172.31.12.137",
+        "EcrUri": "882112174488.dkr.ecr.us-east-1.amazonaws.com/m2s-immich-ml",
+        "MlId": "i-060f69fa3b211157a",
+        "MlPrivateIp": "172.31.1.20",
+        "RoleArn": "arn:aws:iam::882112174488:role/m2s-e2e-immich-infra-InstanceRole-LXdtXZXyn9Ek"
+      },
+      "baseline": [
+        {
+          "variant": "baseline",
+          "run_id": "run-1",
+          "ml_url": "http://ml-baseline-gateway:3003",
+          "started_utc": "2026-11-24T14:46:14Z",
+          "ended_utc": "2026-11-24T14:48:49Z",
+          "wall_seconds": 155.221,
+          "drain": {
+            "seconds": 155.214,
+            "failed": 0,
+            "samples": 32,
+            "last": {
+              "t": 155.2,
+              "smartSearch": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              },
+              "faceDetection": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              }
+            }
+          },
+          "counts_before": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "counts_after": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queues": [
+            "smartSearch",
+            "faceDetection"
+          ],
+          "job_concurrency": {
+            "smartSearch": 8,
+            "faceDetection": 8,
+            "facialRecognition": 1,
+            "thumbnailGeneration": 4,
+            "metadataExtraction": 8,
+            "videoConversion": 1
+          }
+        },
+        {
+          "variant": "baseline",
+          "run_id": "run-2",
+          "ml_url": "http://ml-baseline-gateway:3003",
+          "started_utc": "2026-11-24T14:49:33Z",
+          "ended_utc": "2026-11-24T14:52:09Z",
+          "wall_seconds": 155.191,
+          "drain": {
+            "seconds": 155.184,
+            "failed": 0,
+            "samples": 32,
+            "last": {
+              "t": 155.2,
+              "smartSearch": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              },
+              "faceDetection": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              }
+            }
+          },
+          "counts_before": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "counts_after": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queues": [
+            "smartSearch",
+            "faceDetection"
+          ],
+          "job_concurrency": {
+            "smartSearch": 8,
+            "faceDetection": 8,
+            "facialRecognition": 1,
+            "thumbnailGeneration": 4,
+            "metadataExtraction": 8,
+            "videoConversion": 1
+          }
+        },
+        {
+          "variant": "baseline",
+          "run_id": "run-3",
+          "ml_url": "http://ml-baseline-gateway:3003",
+          "started_utc": "2026-11-24T14:53:22Z",
+          "ended_utc": "2026-11-24T14:56:02Z",
+          "wall_seconds": 160.222,
+          "drain": {
+            "seconds": 160.198,
+            "failed": 0,
+            "samples": 33,
+            "last": {
+              "t": 160.2,
+              "smartSearch": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              },
+              "faceDetection": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              }
+            }
+          },
+          "counts_before": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "counts_after": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queues": [
+            "smartSearch",
+            "faceDetection"
+          ],
+          "job_concurrency": {
+            "smartSearch": 8,
+            "faceDetection": 8,
+            "facialRecognition": 1,
+            "thumbnailGeneration": 4,
+            "metadataExtraction": 8,
+            "videoConversion": 1
+          }
+        }
+      ],
+      "serverless": [
+        {
+          "variant": "serverless",
+          "run_id": "run-1",
+          "ml_url": "http://ml-lambda-gateway:3003",
+          "started_utc": "2026-11-24T15:00:43Z",
+          "ended_utc": "2026-11-24T15:01:48Z",
+          "wall_seconds": 65.089,
+          "drain": {
+            "seconds": 65.081,
+            "failed": 0,
+            "samples": 14,
+            "last": {
+              "t": 65.1,
+              "smartSearch": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              },
+              "faceDetection": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              }
+            }
+          },
+          "counts_before": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "counts_after": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queues": [
+            "smartSearch",
+            "faceDetection"
+          ],
+          "job_concurrency": {
+            "smartSearch": 8,
+            "faceDetection": 8,
+            "facialRecognition": 1,
+            "thumbnailGeneration": 4,
+            "metadataExtraction": 8,
+            "videoConversion": 1
+          }
+        },
+        {
+          "variant": "serverless",
+          "run_id": "run-2",
+          "ml_url": "http://ml-lambda-gateway:3003",
+          "started_utc": "2026-11-24T15:02:44Z",
+          "ended_utc": "2026-11-24T15:03:34Z",
+          "wall_seconds": 50.091,
+          "drain": {
+            "seconds": 50.073,
+            "failed": 0,
+            "samples": 11,
+            "last": {
+              "t": 50.1,
+              "smartSearch": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              },
+              "faceDetection": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              }
+            }
+          },
+          "counts_before": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "counts_after": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queues": [
+            "smartSearch",
+            "faceDetection"
+          ],
+          "job_concurrency": {
+            "smartSearch": 8,
+            "faceDetection": 8,
+            "facialRecognition": 1,
+            "thumbnailGeneration": 4,
+            "metadataExtraction": 8,
+            "videoConversion": 1
+          }
+        },
+        {
+          "variant": "serverless",
+          "run_id": "run-3",
+          "ml_url": "http://ml-lambda-gateway:3003",
+          "started_utc": "2026-11-24T15:04:28Z",
+          "ended_utc": "2026-11-24T15:05:18Z",
+          "wall_seconds": 50.102,
+          "drain": {
+            "seconds": 50.08,
+            "failed": 0,
+            "samples": 11,
+            "last": {
+              "t": 50.1,
+              "smartSearch": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              },
+              "faceDetection": {
+                "active": 0,
+                "waiting": 0,
+                "delayed": 0,
+                "failed": 0,
+                "paused": false
+              }
+            }
+          },
+          "counts_before": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "counts_after": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queues": [
+            "smartSearch",
+            "faceDetection"
+          ],
+          "job_concurrency": {
+            "smartSearch": 8,
+            "faceDetection": 8,
+            "facialRecognition": 1,
+            "thumbnailGeneration": 4,
+            "metadataExtraction": 8,
+            "videoConversion": 1
+          }
+        }
+      ],
+      "lambda_metrics": {
+        "invocations_logs": 12120,
+        "warm_n": 12108,
+        "cold_n": 12,
+        "warm_p50_ms": 106.5,
+        "warm_p90_ms": 163.7,
+        "init_p50_ms": 3661.6,
+        "init_max_ms": 4001.5,
+        "init_timeout_count": 0,
+        "init_reports": [],
+        "lambda_gb_seconds": 3974.367,
+        "max_memory_mb": 3008,
+        "cloudwatch_invocations": 12120.0,
+        "cloudwatch_errors": 0.0,
+        "cloudwatch_throttles": 0.0,
+        "max_concurrency": 17.0,
+        "avg_concurrency": 15.5
+      },
+      "ec2_metrics": {
+        "server": {
+          "avg_cpu": 5.92,
+          "max_cpu": 15.22,
+          "datapoints": 4
+        },
+        "ml": {
+          "avg_cpu": 23.2,
+          "max_cpu": 99.69,
+          "datapoints": 4
+        }
+      },
+      "cost": {
+        "baseline_ml_usd": 0.022224,
+        "server_ec2_usd": 0.054022,
+        "lambda_usd": 0.068664,
+        "ebs_usd": 0.003482,
+        "ecr_usd": 0.000218,
+        "total_usd": 0.14861,
+        "lambda_gb_seconds": 3974.367,
+        "lambda_invocations": 12120.0,
+        "baseline_units": 6060,
+        "serverless_units": 6060,
+        "serverless_predict_requests": 12120,
+        "baseline_usd_per_1000_assets": 0.003667,
+        "serverless_usd_per_1000_assets": 0.011331,
+        "prices": {
+          "ec2_c5_xlarge_hourly": 0.17,
+          "lambda_gb_s": 1.66667e-05,
+          "lambda_request": 2e-07
+        }
+      },
+      "verification": {
+        "assets": 2020,
+        "smart_search": 2020,
+        "asset_faces": 1081,
+        "lambda_max_concurrency": 17.0,
+        "lambda_errors": 0.0,
+        "lambda_throttles": 0.0,
+        "init_timeout_count": 0,
+        "failed_jobs": 0,
+        "semantic": {
+          "counts": {
+            "asset": 2020,
+            "smart_search": 2020,
+            "asset_face": 1081
+          },
+          "queries": {
+            "person": {
+              "ok": true,
+              "data": {
+                "albums": {
+                  "total": 0,
+                  "count": 0,
+                  "items": [],
+                  "facets": []
+                },
+                "assets": {
+                  "total": 10,
+                  "count": 10,
+                  "items": [
+                    {
+                      "id": "97666539-356e-4727-bd2e-6f026ee592f0",
+                      "createdAt": "2026-11-24T14:19:32.909Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/5e/bc/5ebcc21f-7103-4841-94ad-88c6913bf32b.jpg",
+                      "originalFileName": "synthetic_00003.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "ntoGPYgaR5OWd5dQmVqYh/Z4Tdr4",
+                      "fileCreatedAt": "2026-11-24T14:19:26.090Z",
+                      "fileModifiedAt": "2026-11-24T14:19:26.090Z",
+                      "localDateTime": "2026-11-24T14:19:26.090Z",
+                      "updatedAt": "2026-11-24T14:19:33.560Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "qLMffvgwi2+98GI4Pnswy/iGbtY=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 1024,
+                      "height": 768,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "729c3e59-c548-49fd-91a2-fc135e2068b8",
+                      "createdAt": "2026-11-24T14:19:32.931Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/83/0f/830f338d-3daa-4ae3-9ae9-d14e5e9f756d.jpg",
+                      "originalFileName": "synthetic_00005.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "2mcFDYR9ZFZAqYeFd6hniP6ZXQJ6",
+                      "fileCreatedAt": "2026-11-24T14:19:26.097Z",
+                      "fileModifiedAt": "2026-11-24T14:19:26.097Z",
+                      "localDateTime": "2026-11-24T14:19:26.097Z",
+                      "updatedAt": "2026-11-24T14:19:33.852Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "jSyGd1PrjVPS5tJKhnnSyC/yszE=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 1024,
+                      "height": 768,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "0c0c75c1-753c-4928-9c0d-a20e3b64484a",
+                      "createdAt": "2026-11-24T14:19:33.046Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/6d/4f/6d4fe57d-cdcf-47a8-b849-5b7149b3b3f8.jpg",
+                      "originalFileName": "synthetic_00014.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "IWcGFYr0cm/Dd2lspOV0gjuFsL90",
+                      "fileCreatedAt": "2026-11-24T14:19:26.127Z",
+                      "fileModifiedAt": "2026-11-24T14:19:26.127Z",
+                      "localDateTime": "2026-11-24T14:19:26.127Z",
+                      "updatedAt": "2026-11-24T14:19:34.566Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "KKLRrdYdWFOaEZv8UTYAN68zYA8=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 1024,
+                      "height": 768,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "7bb00769-f96d-4940-8c2f-11fa62c6acb3",
+                      "createdAt": "2026-11-24T14:38:20.638Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/43/54/43543093-67fa-418e-87bb-02834f3de194.jpg",
+                      "originalFileName": "coco_000000164883.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "GvgJFYSgdmpaZYWCdnmViC+q9ZJb",
+                      "fileCreatedAt": "2026-11-24T14:37:07.329Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.329Z",
+                      "localDateTime": "2026-11-24T14:37:07.329Z",
+                      "updatedAt": "2026-11-24T14:39:21.963Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "XHo7JeTlYeWQgtpRItijY+8Pt3w=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 500,
+                      "height": 375,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "91b19f7c-3cc4-4729-967b-3b235cc71e5c",
+                      "createdAt": "2026-11-24T14:38:22.387Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/01/2b/012bbfb4-2b43-494e-98ab-735194265ea3.jpg",
+                      "originalFileName": "coco_000000181816.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "KAgKBYLYuoWAdph2d5h2aR/hgCMI",
+                      "fileCreatedAt": "2026-11-24T14:37:07.386Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.386Z",
+                      "localDateTime": "2026-11-24T14:37:07.386Z",
+                      "updatedAt": "2026-11-24T14:39:28.131Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "fo/pS1ixhc17KXJ/9tYKkcgDBYY=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "214267f2-afe2-42c7-8da7-d63c437ade3d",
+                      "createdAt": "2026-11-24T14:38:16.319Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/24/18/24186417-2b2f-4962-bf82-089f645b3ffb.jpg",
+                      "originalFileName": "coco_000000121153.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "kvcJDYJfiHapiIh2rWaZfPMkm0/D",
+                      "fileCreatedAt": "2026-11-24T14:37:07.198Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.198Z",
+                      "localDateTime": "2026-11-24T14:37:07.198Z",
+                      "updatedAt": "2026-11-24T14:39:06.671Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "OEAoWvAxbrp0//yVWSJhd6mq278=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "ac881ef6-c5cc-49f4-b01c-3374b61fd175",
+                      "createdAt": "2026-11-24T14:38:10.038Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/ce/e8/cee8c518-b84c-4fd9-9ef8-287101c774e9.jpg",
+                      "originalFileName": "coco_000000050145.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "JwgSBYCneHd/h4h6d3d4mAAAAAAA",
+                      "fileCreatedAt": "2026-11-24T14:37:06.974Z",
+                      "fileModifiedAt": "2026-11-24T14:37:06.974Z",
+                      "localDateTime": "2026-11-24T14:37:06.974Z",
+                      "updatedAt": "2026-11-24T14:38:44.023Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "rKXkMZzwqEbjaIHXcI3dRtCEqiU=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 480,
+                      "height": 320,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "9c9cae4a-e32c-4948-a40c-28a6ad07fb14",
+                      "createdAt": "2026-11-24T14:38:13.247Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/67/c7/67c708d8-f971-436b-bd05-a4e409834735.jpg",
+                      "originalFileName": "coco_000000085329.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "CggKBYICnnWEiWWVOXl4djCIApQo",
+                      "fileCreatedAt": "2026-11-24T14:37:07.094Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.094Z",
+                      "localDateTime": "2026-11-24T14:37:07.094Z",
+                      "updatedAt": "2026-11-24T14:38:56.288Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "k/ttR4rUEW3pEmOZwdpm5yMsk/Q=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 449,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "3eaf4294-bec2-4ea4-b8c8-4db98df59293",
+                      "createdAt": "2026-11-24T14:19:33.043Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/c8/5c/c85ca822-868c-4e4c-aa83-b1b8dde2230f.jpg",
+                      "originalFileName": "synthetic_00012.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "l+YFHYrDp4RTV2ngdjY3SWVzD5s6",
+                      "fileCreatedAt": "2026-11-24T14:19:26.120Z",
+                      "fileModifiedAt": "2026-11-24T14:19:26.120Z",
+                      "localDateTime": "2026-11-24T14:19:26.120Z",
+                      "updatedAt": "2026-11-24T14:19:34.384Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "Dir3dc6v5Z/gJBCS16irrb74eG8=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 1024,
+                      "height": 768,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "78937f10-66be-4714-8dba-ce89c2789dd0",
+                      "createdAt": "2026-11-24T14:38:06.724Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/cb/ae/cbaecaa3-1aa2-4ad4-bdab-dbfdc6c78d51.jpg",
+                      "originalFileName": "coco_000000007888.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "LwgKBwD5SIh5hXmJhUinl2d4BgAAAAAA",
+                      "fileCreatedAt": "2026-11-24T14:37:06.828Z",
+                      "fileModifiedAt": "2026-11-24T14:37:06.828Z",
+                      "localDateTime": "2026-11-24T14:37:06.828Z",
+                      "updatedAt": "2026-11-24T14:38:14.649Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "gpw+dazl4IzF/aFEK4YUWhCC6mY=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 638,
+                      "height": 640,
+                      "isEdited": false
+                    }
+                  ],
+                  "facets": [],
+                  "nextPage": "2",
+                  "nextCursor": null
+                }
+              }
+            },
+            "dog": {
+              "ok": true,
+              "data": {
+                "albums": {
+                  "total": 0,
+                  "count": 0,
+                  "items": [],
+                  "facets": []
+                },
+                "assets": {
+                  "total": 10,
+                  "count": 10,
+                  "items": [
+                    {
+                      "id": "e13c4a77-11c3-4175-9266-83cdaee5438d",
+                      "createdAt": "2026-11-24T14:38:21.351Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/63/bc/63bc79be-e1d3-4524-9602-2806e37121fd.jpg",
+                      "originalFileName": "coco_000000170893.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "JAgGDYCtgp1PiXSaooiXhhDTJCBc",
+                      "fileCreatedAt": "2026-11-24T14:37:07.345Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.345Z",
+                      "localDateTime": "2026-11-24T14:37:07.345Z",
+                      "updatedAt": "2026-11-24T14:39:24.179Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "+9WeySbAXOasLTG21q14b28QJQU=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "61a27193-23c0-49dc-8f2d-280ca7e334fa",
+                      "createdAt": "2026-11-24T14:38:19.236Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/ee/6e/ee6e10a5-7b84-4281-8a40-e816af1e705b.jpg",
+                      "originalFileName": "coco_000000153217.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "megJDQRFp5p294dYd5hGh+fzz/Z2",
+                      "fileCreatedAt": "2026-11-24T14:37:07.289Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.289Z",
+                      "localDateTime": "2026-11-24T14:37:07.289Z",
+                      "updatedAt": "2026-11-24T14:39:17.593Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "Zp8KGQwoXlCgDHGiMVC4FWYhwlQ=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 375,
+                      "height": 500,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "b92482fc-99e3-4498-aad7-25b43912da95",
+                      "createdAt": "2026-11-24T14:38:17.215Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/31/cf/31cf0837-7b55-4807-aac7-601de40e6a4a.jpg",
+                      "originalFileName": "coco_000000131273.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "VugFDQIZesCKeIxlc2WJeHrvivU0",
+                      "fileCreatedAt": "2026-11-24T14:37:07.231Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.231Z",
+                      "localDateTime": "2026-11-24T14:37:07.231Z",
+                      "updatedAt": "2026-11-24T14:39:10.637Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "t3DhlVGb2uudBxghFJz7IwAz7fI=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 480,
+                      "height": 640,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "fc191012-813f-4135-8c3d-7f7a97407645",
+                      "createdAt": "2026-11-24T14:38:22.434Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/79/5a/795a9703-b350-451e-861a-90645a4045dc.jpg",
+                      "originalFileName": "coco_000000181969.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "UioGDgD22ryGl9jGpop2eZmWwzX/wS0=",
+                      "fileCreatedAt": "2026-11-24T14:37:07.388Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.388Z",
+                      "localDateTime": "2026-11-24T14:37:07.388Z",
+                      "updatedAt": "2026-11-24T14:39:28.491Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "vzxmL1LzMuRyPJJtbpUWRs4v1OY=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 573,
+                      "height": 640,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "481118c7-897e-4da5-aa9c-63caf3b366e7",
+                      "createdAt": "2026-11-24T14:38:11.118Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/80/ba/80bab10b-39db-4e0d-8f17-b56c5b0ac76d.jpg",
+                      "originalFileName": "coco_000000061471.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "JPgNDYD82IV4h4h4h5eHdyhw5wNG",
+                      "fileCreatedAt": "2026-11-24T14:37:07.026Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.026Z",
+                      "localDateTime": "2026-11-24T14:37:07.026Z",
+                      "updatedAt": "2026-11-24T14:38:49.552Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "c5KURUNC265C5/bYc1UMFqv4QPk=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "91dcfe4f-c48f-44cd-9a7f-b09e1bafa179",
+                      "createdAt": "2026-11-24T14:38:20.103Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/89/f6/89f6fd48-06a3-4db9-87ad-0c8852fb5abd.jpg",
+                      "originalFileName": "coco_000000161609.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "jhgGDYJ+o4mPl5ZQmCR0dX9v9tmE",
+                      "fileCreatedAt": "2026-11-24T14:37:07.318Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.318Z",
+                      "localDateTime": "2026-11-24T14:37:07.318Z",
+                      "updatedAt": "2026-11-24T14:39:20.549Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "0TeGTxpLFpXFFx13v6gRuq/HQhI=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "240907a5-9b99-41eb-8341-141bf9848601",
+                      "createdAt": "2026-11-24T14:38:18.090Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/2c/f6/2cf6a008-a470-469e-ade7-a6c66ece8541.jpg",
+                      "originalFileName": "coco_000000138492.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "mPkFHQI78Z1FK8WJlopSZ/p3WoBY",
+                      "fileCreatedAt": "2026-11-24T14:37:07.251Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.251Z",
+                      "localDateTime": "2026-11-24T14:37:07.251Z",
+                      "updatedAt": "2026-11-24T14:39:13.272Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "4Ffy8EzxNrU23z21lV+fLiNyuBo=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 427,
+                      "height": 640,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "b4202972-e5d9-4309-a667-17fe683311d7",
+                      "createdAt": "2026-11-24T14:38:22.183Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/11/7a/117a4fea-f549-4ad6-8f10-d8471534762d.jpg",
+                      "originalFileName": "coco_000000179392.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "VAgaDQKWd294t3eXeIeGh/7C1wu6",
+                      "fileCreatedAt": "2026-11-24T14:37:07.373Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.373Z",
+                      "localDateTime": "2026-11-24T14:37:07.373Z",
+                      "updatedAt": "2026-11-24T14:39:27.312Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "aKk110c1xaMAe7SzzqH0WhnsxK4=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 480,
+                      "height": 640,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "af62a3b4-7ce9-4f01-aa76-46e98d65ce02",
+                      "createdAt": "2026-11-24T14:38:26.490Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/bc/85/bc858bb4-c2ae-48b8-8131-8f57b9c1f13c.jpg",
+                      "originalFileName": "coco_000000222317.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "3BgGFYRNhqn7OJd0YnhldWd/e/e2",
+                      "fileCreatedAt": "2026-11-24T14:37:07.502Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.502Z",
+                      "localDateTime": "2026-11-24T14:37:07.502Z",
+                      "updatedAt": "2026-11-24T14:39:41.089Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "TeI5In0IBnisPLxvp5/ltLwJbSQ=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "d8400d4a-7196-4a7e-9eae-f81dc2efbb45",
+                      "createdAt": "2026-11-24T14:38:21.268Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/95/b3/95b3f438-4454-4822-bdfb-966bb04a15c9.jpg",
+                      "originalFileName": "coco_000000170278.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "0/cFHoS6taU5bGVwaCeG16WoNa9m81w=",
+                      "fileCreatedAt": "2026-11-24T14:37:07.344Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.344Z",
+                      "localDateTime": "2026-11-24T14:37:07.344Z",
+                      "updatedAt": "2026-11-24T14:39:23.978Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "9Sg8J7Hxtz88rDqBG6I2Bq9yqmI=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 504,
+                      "isEdited": false
+                    }
+                  ],
+                  "facets": [],
+                  "nextPage": "2",
+                  "nextCursor": null
+                }
+              }
+            },
+            "car": {
+              "ok": true,
+              "data": {
+                "albums": {
+                  "total": 0,
+                  "count": 0,
+                  "items": [],
+                  "facets": []
+                },
+                "assets": {
+                  "total": 10,
+                  "count": 10,
+                  "items": [
+                    {
+                      "id": "57d09a5e-5b99-4d7f-badb-6f35c7dc483e",
+                      "createdAt": "2026-11-24T14:38:14.354Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/68/35/68353386-3824-46c3-a599-eba3d3686b9f.jpg",
+                      "originalFileName": "coco_000000097679.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "4/cRFYB4eHd/eHeId2h3eHlwuRj3",
+                      "fileCreatedAt": "2026-11-24T14:37:07.133Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.133Z",
+                      "localDateTime": "2026-11-24T14:37:07.133Z",
+                      "updatedAt": "2026-11-24T14:38:59.927Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "FhGgXGAPDFhej8LaaPQMn5i7I1U=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "feaa05e2-a663-40a6-addb-d106db488a97",
+                      "createdAt": "2026-11-24T14:38:08.767Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/12/81/128155c7-d94e-417b-8ce2-600565c82ac9.jpg",
+                      "originalFileName": "coco_000000034071.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "TygSHYJaiIevd4iLh6iIikufdnEI",
+                      "fileCreatedAt": "2026-11-24T14:37:06.933Z",
+                      "fileModifiedAt": "2026-11-24T14:37:06.933Z",
+                      "localDateTime": "2026-11-24T14:37:06.933Z",
+                      "updatedAt": "2026-11-24T14:38:35.397Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "xw+KWwJXoqsn1hrsqXBk59SwSa4=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 426,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "55fe8120-6dee-4bf6-938d-f7602cc130d7",
+                      "createdAt": "2026-11-24T14:38:13.628Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/4f/7e/4f7e8ed6-3be9-4da8-982c-0dd59d534e00.jpg",
+                      "originalFileName": "coco_000000089556.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "3vcNDYJSh3jPh3del4iJfXKQHhf3",
+                      "fileCreatedAt": "2026-11-24T14:37:07.112Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.112Z",
+                      "localDateTime": "2026-11-24T14:37:07.112Z",
+                      "updatedAt": "2026-11-24T14:38:57.787Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "LN1ZyE/EZqAgL6aSoFc+VpijF8g=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "3efe1809-1255-4bd6-a369-7605d03a7e1b",
+                      "createdAt": "2026-11-24T14:38:24.889Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/be/e2/bee2c8b9-1e4e-43f3-81a1-524862d68b19.jpg",
+                      "originalFileName": "coco_000000205289.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "KggKBYCmeHeMeHiPdZh3dAAAAAAA",
+                      "fileCreatedAt": "2026-11-24T14:37:07.451Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.451Z",
+                      "localDateTime": "2026-11-24T14:37:07.451Z",
+                      "updatedAt": "2026-11-24T14:39:35.932Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "fuNsVUJPJqzpprjJpyshLTN38jc=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 451,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "ec6fffb0-d980-4954-a049-ccbd92c57a75",
+                      "createdAt": "2026-11-24T14:38:07.899Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/f3/d6/f3d67003-9995-49db-93bc-5ebd5f7ea456.jpg",
+                      "originalFileName": "coco_000000023272.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "XwgKFYKHmJuehXmfpaiol2yvR3CZ",
+                      "fileCreatedAt": "2026-11-24T14:37:06.891Z",
+                      "fileModifiedAt": "2026-11-24T14:37:06.891Z",
+                      "localDateTime": "2026-11-24T14:37:06.891Z",
+                      "updatedAt": "2026-11-24T14:38:28.775Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "xPB7ThiCRn1RYTs1/ONh18hkTZk=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 500,
+                      "height": 375,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "dbc3d88b-1569-4340-8e07-51a46e3b5be5",
+                      "createdAt": "2026-11-24T14:38:18.445Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/1f/ea/1fea5c60-9941-4e67-8ae7-7d5004b320c0.jpg",
+                      "originalFileName": "coco_000000141597.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "5fcRDYCKl4eNh3h/d1eHhmRyf1j4",
+                      "fileCreatedAt": "2026-11-24T14:37:07.260Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.260Z",
+                      "localDateTime": "2026-11-24T14:37:07.260Z",
+                      "updatedAt": "2026-11-24T14:39:13.874Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "EsZr5X9kxKio8Ei6meaiDakb/ks=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 427,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "cc513f3c-7a61-4fd6-a10a-7c7b1bd8c61f",
+                      "createdAt": "2026-11-24T14:38:15.131Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/6b/eb/6beb722d-3a0c-417c-910d-3d22720b978f.jpg",
+                      "originalFileName": "coco_000000107087.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "EggKDYCgp3k8aHZsibaGh4Bv6QAS",
+                      "fileCreatedAt": "2026-11-24T14:37:07.161Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.161Z",
+                      "localDateTime": "2026-11-24T14:37:07.161Z",
+                      "updatedAt": "2026-11-24T14:39:03.117Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "6/q3/cSWDx83MxPOtGciyPyL1Vo=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 427,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "49128237-a526-4495-8982-f0ac1f14b77a",
+                      "createdAt": "2026-11-24T14:38:12.570Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/86/c5/86c57284-5af6-4606-accf-cbe3143186d6.jpg",
+                      "originalFileName": "coco_000000080413.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "1vcRDYCLh2d/eIh4moiHh2mAYhYL",
+                      "fileCreatedAt": "2026-11-24T14:37:07.081Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.081Z",
+                      "localDateTime": "2026-11-24T14:37:07.081Z",
+                      "updatedAt": "2026-11-24T14:38:54.780Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "fA5JWwbEedMNOPIhjO2IfPGIslQ=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 480,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "a73e7ea6-da82-474e-97c0-7cfcdeb75150",
+                      "createdAt": "2026-11-24T14:38:09.489Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/36/e2/36e29b03-5ac2-4aa5-a7a8-2ed5e52cb40f.jpg",
+                      "originalFileName": "coco_000000041633.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "qfcVHYiViHiPd3eHd2eIeGdwmAVn",
+                      "fileCreatedAt": "2026-11-24T14:37:06.949Z",
+                      "fileModifiedAt": "2026-11-24T14:37:06.949Z",
+                      "localDateTime": "2026-11-24T14:37:06.949Z",
+                      "updatedAt": "2026-11-24T14:38:38.994Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "qnUehy0uPAQLLGhUnYJlssTF48Y=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 429,
+                      "isEdited": false
+                    },
+                    {
+                      "id": "0a5eae19-0a7e-4523-b4cd-e59a9f5c1623",
+                      "createdAt": "2026-11-24T14:38:13.318Z",
+                      "ownerId": "ee7b4954-a1e5-4f4c-b280-eb99976dc75f",
+                      "libraryId": null,
+                      "type": "IMAGE",
+                      "originalPath": "/data/upload/ee7b4954-a1e5-4f4c-b280-eb99976dc75f/de/18/de18b7fd-2848-42a1-a6e7-579c8a36efbb.jpg",
+                      "originalFileName": "coco_000000086220.jpg",
+                      "originalMimeType": "image/jpeg",
+                      "thumbhash": "qOcJFYRoeIe+hnifhleWl7NwZAlX",
+                      "fileCreatedAt": "2026-11-24T14:37:07.099Z",
+                      "fileModifiedAt": "2026-11-24T14:37:07.099Z",
+                      "localDateTime": "2026-11-24T14:37:07.099Z",
+                      "updatedAt": "2026-11-24T14:38:56.764Z",
+                      "isFavorite": false,
+                      "isArchived": false,
+                      "isTrashed": false,
+                      "visibility": "timeline",
+                      "duration": null,
+                      "livePhotoVideoId": null,
+                      "people": [],
+                      "checksum": "+GW/KUVRlKVW4WKFHgP/MZbfQi0=",
+                      "isOffline": false,
+                      "hasMetadata": true,
+                      "duplicateId": null,
+                      "resized": true,
+                      "width": 640,
+                      "height": 428,
+                      "isEdited": false
+                    }
+                  ],
+                  "facets": [],
+                  "nextPage": "2",
+                  "nextCursor": null
+                }
+              }
+            }
+          }
+        }
+      },
+      "conclusion": "median batch: baseline 155.2s, serverless 50.1s (-67.7%); max Lambda concurrency 17.0; estimated ML cost baseline $0.022224 vs Lambda $0.068664. See the limitations section before drawing broad conclusions."
+    },
+    "single": [
+      {
+        "variant": "single",
+        "run_id": "run-1",
+        "ml_url": "http://ml-baseline-gateway:3003",
+        "started_utc": "2026-11-24T15:47:48Z",
+        "ended_utc": "2026-11-24T15:49:24Z",
+        "wall_seconds": 95.225,
+        "drain": {
+          "seconds": 95.217,
+          "failed": 0,
+          "samples": 20,
+          "last": {
+            "t": 95.2,
+            "smartSearch": {
+              "active": 0,
+              "waiting": 0,
+              "delayed": 0,
+              "failed": 0,
+              "paused": false
+            },
+            "faceDetection": {
+              "active": 0,
+              "waiting": 0,
+              "delayed": 0,
+              "failed": 0,
+              "paused": false
+            }
+          }
+        },
+        "counts_before": {
+          "asset": 2020,
+          "smart_search": 2020,
+          "asset_face": 1081
+        },
+        "counts_after": {
+          "asset": 2020,
+          "smart_search": 2020,
+          "asset_face": 1081
+        },
+        "queues": [
+          "smartSearch",
+          "faceDetection"
+        ],
+        "job_concurrency": {
+          "smartSearch": 8,
+          "faceDetection": 8,
+          "facialRecognition": 1,
+          "thumbnailGeneration": 4,
+          "metadataExtraction": 8,
+          "videoConversion": 1
+        }
+      },
+      {
+        "variant": "single",
+        "run_id": "run-2",
+        "ml_url": "http://ml-baseline-gateway:3003",
+        "started_utc": "2026-11-24T15:49:47Z",
+        "ended_utc": "2026-11-24T15:51:23Z",
+        "wall_seconds": 95.236,
+        "drain": {
+          "seconds": 95.228,
+          "failed": 0,
+          "samples": 20,
+          "last": {
+            "t": 95.2,
+            "smartSearch": {
+              "active": 0,
+              "waiting": 0,
+              "delayed": 0,
+              "failed": 0,
+              "paused": false
+            },
+            "faceDetection": {
+              "active": 0,
+              "waiting": 0,
+              "delayed": 0,
+              "failed": 0,
+              "paused": false
+            }
+          }
+        },
+        "counts_before": {
+          "asset": 2020,
+          "smart_search": 2020,
+          "asset_face": 1081
+        },
+        "counts_after": {
+          "asset": 2020,
+          "smart_search": 2020,
+          "asset_face": 1081
+        },
+        "queues": [
+          "smartSearch",
+          "faceDetection"
+        ],
+        "job_concurrency": {
+          "smartSearch": 8,
+          "faceDetection": 8,
+          "facialRecognition": 1,
+          "thumbnailGeneration": 4,
+          "metadataExtraction": 8,
+          "videoConversion": 1
+        }
+      },
+      {
+        "variant": "single",
+        "run_id": "run-3",
+        "ml_url": "http://ml-baseline-gateway:3003",
+        "started_utc": "2026-11-24T15:51:47Z",
+        "ended_utc": "2026-11-24T15:53:22Z",
+        "wall_seconds": 95.254,
+        "drain": {
+          "seconds": 95.247,
+          "failed": 0,
+          "samples": 20,
+          "last": {
+            "t": 95.2,
+            "smartSearch": {
+              "active": 0,
+              "waiting": 0,
+              "delayed": 0,
+              "failed": 0,
+              "paused": false
+            },
+            "faceDetection": {
+              "active": 0,
+              "waiting": 0,
+              "delayed": 0,
+              "failed": 0,
+              "paused": false
+            }
+          }
+        },
+        "counts_before": {
+          "asset": 2020,
+          "smart_search": 2020,
+          "asset_face": 1081
+        },
+        "counts_after": {
+          "asset": 2020,
+          "smart_search": 2020,
+          "asset_face": 1081
+        },
+        "queues": [
+          "smartSearch",
+          "faceDetection"
+        ],
+        "job_concurrency": {
+          "smartSearch": 8,
+          "faceDetection": 8,
+          "facialRecognition": 1,
+          "thumbnailGeneration": 4,
+          "metadataExtraction": 8,
+          "videoConversion": 1
+        }
+      }
+    ],
+    "comparison": {
+      "m_s_median_s": 155.221,
+      "single_median_s": 95.236,
+      "s_opt_median_s": 50.102,
+      "m_s_usd_per_1000_assets": 0.007335,
+      "single_usd_per_1000_assets": 0.004453,
+      "s_opt_usd_per_1000_assets": 0.012619,
+      "m_s_idle_usd_month": 248.2,
+      "single_idle_usd_month": 248.2,
+      "s_opt_idle_usd_month": 124.1,
+      "m_s_cost_usd": 0.044449,
+      "single_cost_usd": 0.026984,
+      "s_opt_cost_usd": 0.076469,
+      "single_units": 6060,
+      "single_last_counts": {
+        "asset": 2020,
+        "smart_search": 2020,
+        "asset_face": 1081
+      },
+      "single_failed": 0
+    }
+  }
+}

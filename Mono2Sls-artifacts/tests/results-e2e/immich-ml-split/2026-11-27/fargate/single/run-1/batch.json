@@ -1,0 +1,55 @@
+{
+  "variant": "single",
+  "run_id": "run-1",
+  "ml_url": "http://127.0.0.1:3003",
+  "started_utc": "2026-11-27T02:28:06Z",
+  "ended_utc": "2026-11-27T02:29:21Z",
+  "wall_seconds": 75.16,
+  "drain": {
+    "seconds": 75.153,
+    "failed": 0,
+    "samples": 16,
+    "first_active_s": 0.004,
+    "last": {
+      "t": 75.2,
+      "smartSearch": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "faceDetection": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts_before": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081,
+    "thumbhash": 2020
+  },
+  "counts_after": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081,
+    "thumbhash": 2020
+  },
+  "queues": [
+    "smartSearch",
+    "faceDetection"
+  ],
+  "job_concurrency": {
+    "smartSearch": 8,
+    "faceDetection": 8,
+    "facialRecognition": 1,
+    "thumbnailGeneration": 4,
+    "metadataExtraction": 8,
+    "videoConversion": 1
+  }
+}

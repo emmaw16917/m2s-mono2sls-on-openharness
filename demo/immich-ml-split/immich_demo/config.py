@@ -8,7 +8,10 @@ REGION = "us-east-1"
 INFRA_STACK = "m2s-e2e-immich-infra"
 LAMBDA_STACK = "m2s-e2e-immich-lambda"
 SINGLE_STACK = "m2s-e2e-immich-single"
+THUMB_STACK = "m2s-e2e-immich-thumb"
+FARGATE_STACK = "m2s-e2e-immich-m1-fargate"
 LAMBDA_FUNCTION_NAME = "m2s-immich-ml"
+THUMB_FUNCTION_NAME = "m2s-immich-thumb"
 IMMICH_VERSION = "v3.4.2"
 
 SERVER_INSTANCE_TYPE = "c5.xlarge"
@@ -21,6 +24,42 @@ LAMBDA_TIMEOUT_S = 300
 LAMBDA_EPHEMERAL_MB = 4096
 LAMBDA_RESERVED_CONCURRENCY = 25
 LAMBDA_IMAGE_TAG = "v1"
+
+# Thumbnail-generation split (S-thumb): keep BullMQ on the server, offload only
+# the image CPU work to a separate small Node/sharp Lambda.
+THUMB_IMAGE_TAG = "v1"
+THUMB_MEMORY_MB = 2048
+THUMB_TIMEOUT_S = 120
+THUMB_EPHEMERAL_MB = 1024
+THUMB_RESERVED_CONCURRENCY = 25
+THUMB_CONCURRENCY = 4
+THUMB_QUEUES = ["thumbnailGeneration"]
+# Pause everything except the queue under test once metadata/thumbnails exist.
+THUMB_PAUSE_QUEUES = [
+    "smartSearch",
+    "faceDetection",
+    "facialRecognition",
+    "ocr",
+    "duplicateDetection",
+    "metadataExtraction",
+    "videoConversion",
+]
+
+# M1-single on Fargate: one 8 vCPU / 16 GB task runs all four containers.
+FARGATE_CPU = 8192
+FARGATE_MEMORY_MB = 16384
+FARGATE_EPHEMERAL_GB = 50
+FARGATE_CODE_KEY = "code/immich_demo.tgz"
+FARGATE_RESULTS_PREFIX = "results/"
+# us-east-1 Linux/x86 Fargate on-demand (verify before reporting).
+FARGATE_VCPU_HOUR = 0.04048
+FARGATE_GB_HOUR = 0.004445
+FARGATE_EPHEMERAL_GB_HOUR = 0.000111
+FARGATE_RATE_USD_HOUR = (
+    (FARGATE_CPU / 1024) * FARGATE_VCPU_HOUR
+    + (FARGATE_MEMORY_MB / 1024) * FARGATE_GB_HOUR
+    + max(FARGATE_EPHEMERAL_GB - 20, 0) * FARGATE_EPHEMERAL_GB_HOUR
+)
 
 # Immich job concurrency (system config, not env vars).
 JOB_CONCURRENCY = {
@@ -61,8 +100,17 @@ WORK = Path(os.environ.get("M2S_IMMICH_WORK", r"D:\tmp\immich-ml-split"))
 STATE = WORK / "state.json"
 ORCH_LOG = WORK / "orchestrator.log"
 
-_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+_date = os.environ.get("M2S_IMMICH_DATE") or datetime.now(timezone.utc).strftime("%Y-%m-%d")
 RESULTS = REPO / "Mono2Sls-artifacts" / "tests" / "results-e2e" / "immich-ml-split" / _date
+PRIOR_3WAY = (
+    REPO
+    / "Mono2Sls-artifacts"
+    / "tests"
+    / "results-e2e"
+    / "immich-ml-split"
+    / "2026-11-24"
+    / "results-3way.json"
+)
 
 
 def ensure_work() -> None:

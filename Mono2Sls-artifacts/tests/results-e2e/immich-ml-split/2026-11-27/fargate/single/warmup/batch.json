@@ -1,0 +1,51 @@
+{
+  "variant": "single",
+  "run_id": "warmup",
+  "ml_url": "http://127.0.0.1:3003",
+  "started_utc": "2026-11-27T02:25:10Z",
+  "ended_utc": "2026-11-27T02:28:06Z",
+  "wall_seconds": 175.328,
+  "drain": {
+    "seconds": 175.323,
+    "failed": 0,
+    "samples": 36,
+    "first_active_s": 0.003,
+    "last": {
+      "t": 175.3,
+      "smartSearch": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      },
+      "faceDetection": {
+        "active": 0,
+        "waiting": 0,
+        "delayed": 0,
+        "failed": 0,
+        "paused": false
+      }
+    }
+  },
+  "counts_before": {
+    "asset": 2020,
+    "smart_search": 0,
+    "asset_face": 0,
+    "thumbhash": 2020
+  },
+  "counts_after": {
+    "asset": 2020,
+    "smart_search": 2020,
+    "asset_face": 1081,
+    "thumbhash": 2020
+  },
+  "queues": [
+    "smartSearch",
+    "faceDetection"
+  ],
+  "job_concurrency": {
+    "smartSearch": 2,
+    "faceDetection": 2
+  }
+}
