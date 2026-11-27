@@ -1,0 +1,453 @@
+{
+  "steps": [
+    {
+      "step": "delete_stack:m2s-ecommerce-c1-std",
+      "ok": true
+    },
+    {
+      "step": "delete_stack:m2s-ecommerce-c1-exp",
+      "ok": true
+    },
+    {
+      "step": "delete_stack:m2s-ecommerce-c1-inl",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-std-products",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-std-orders",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-std-delivery",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-std-warehouse",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-std-payment-3p",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-exp-products",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-exp-orders",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-exp-delivery",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-exp-warehouse",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-exp-payment-3p",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-inl-products",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-inl-orders",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-inl-delivery",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-inl-warehouse",
+      "ok": true
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-inl-payment-3p",
+      "ok": true
+    },
+    {
+      "step": "delete_pool:us-east-1_wXX6XobUI",
+      "ok": true
+    },
+    {
+      "step": "delete_pool:us-east-1_TuwNYEjSh",
+      "ok": true
+    },
+    {
+      "step": "delete_pool:us-east-1_SOzsbHBiB",
+      "ok": true
+    },
+    {
+      "step": "terminate_loadgen",
+      "ok": true
+    },
+    {
+      "step": "delete_loadgen_sg",
+      "ok": true
+    },
+    {
+      "step": "delete_role_policy",
+      "ok": true
+    },
+    {
+      "step": "remove_profile_role",
+      "ok": true
+    },
+    {
+      "step": "delete_profile",
+      "ok": true
+    },
+    {
+      "step": "detach_ssm",
+      "ok": true
+    },
+    {
+      "step": "delete_role",
+      "ok": true
+    },
+    {
+      "step": "delete_bucket",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-DeliveryCompleteFunction-mrcRMqbMS1Qm",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-DeliveryCreateFunction-plnRc99Aa20M",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-DeliveryFailFunction-WlunpCSJ6GI7",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-DeliveryGetFunction-n8nZHDpxUazR",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-DeliveryListFunction-5Qk9cRXcnUgS",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-DeliveryStartFunction-bEjlLQYHvPrU",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-OrderDeleteFunction-Xd35BDAHnKJZ",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-OrderGetFunction-wrDkP68OltDc",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-OrderUpdateFunction-QXJLlp1pe7vF",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-OrdersCreateFunction-IA4CLDtcIMl7",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-OrdersDeliveryPricingFunction-mDizOpyOfd3m",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-OrdersListFunction-kL171oTkkp44",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PackagingRequestCompleteFunct-6SQovROUq1Na",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PackagingRequestFailFunction-05Jjdn1uNH2S",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PackagingRequestGetFunction-6S84NmlBY93F",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PackagingRequestStartFunction-NjElFhTj43aE",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PackagingRequestUpdateProduct-AXc7mDEIhtdb",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PackagingRequestsListFunction-3sbUKBdj7o0Q",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-Payment3pCheckFunction-gWrD8msHw4fl",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-Payment3pPreauthFunction-TemwSCHBUi3n",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-PaymentValidateFunction-K7ZeeP6NprQZ",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-ProductGetFunction-aWzCmcTJnPPT",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-ProductsByCategoryFunction-u57K5pFphmjS",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-ProductsListFunction-Fomb6lqCSimG",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-SettlementFunction-9kd8C7A3Az7u",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-exp-WarehouseCreateFunction-HkDiZR0i52Vk",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-DeliveryCompleteFunction-emvaF9begfgw",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-DeliveryCreateFunction-lcZbJDJVjjC8",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-DeliveryFailFunction-OOtj1ZQhbBbe",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-DeliveryGetFunction-AdtYscBzU9ek",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-DeliveryListFunction-mRKFLqRCQ4Pi",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-DeliveryStartFunction-eR1Wvgwkka1T",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-OrderDeleteFunction-XlulCvHSRbYh",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-OrderGetFunction-ezarfxTdVFzF",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-OrderUpdateFunction-0OcF0S7xbc74",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-OrdersCreateFunction-IgPwu9sBenbg",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-OrdersDeliveryPricingFunction-cQKzTzNkgeGP",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-OrdersListFunction-SAbzlKhG0hIJ",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PackagingRequestCompleteFunct-D1YixmYcgJrJ",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PackagingRequestFailFunction-6HgBREV5Usdj",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PackagingRequestGetFunction-YWy2wraYeSJI",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PackagingRequestStartFunction-3NXqatDY0ERk",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PackagingRequestUpdateProduct-ceMrCZBhK6B1",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PackagingRequestsListFunction-91uTyEUNAPR2",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-Payment3pCheckFunction-CRHZfZjl8UVU",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-Payment3pPreauthFunction-ZB3PXUJMC3Ep",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-PaymentValidateFunction-EtGt7BdBGchX",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-ProductGetFunction-R18EKa93oQtm",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-ProductsByCategoryFunction-ns5XPGfFf38m",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-ProductsListFunction-7ZI9Rq4wsZnw",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-SettlementFunction-W7n2Iy8lotiR",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-inl-WarehouseCreateFunction-OYiZT5Zshwnb",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-DeliveryCompleteFunction-WdWqqame80jv",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-DeliveryCreateFunction-LUZmOIqhJBon",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-DeliveryFailFunction-3zgbmFCHX2ux",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-DeliveryGetFunction-ac7BdoIh9ByM",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-DeliveryListFunction-7Sgp0Bb260cp",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-DeliveryStartFunction-Vec7O2uo3ucd",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-OrderDeleteFunction-yO0mvi7NBiS4",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-OrderGetFunction-LfnGBooxBLG0",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-OrderUpdateFunction-dWSbVvxHtlec",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-OrdersCreateFunction-mpyuigDp6TPM",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-OrdersDeliveryPricingFunction-W2BPe2hTL3UQ",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-OrdersListFunction-V5Xt5BWb1UrZ",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PackagingRequestCompleteFunct-9NfaJSzAItH4",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PackagingRequestFailFunction-nqurh9up9bcE",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PackagingRequestGetFunction-EwyXG9oSwh5a",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PackagingRequestStartFunction-aye1JnfUS95V",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PackagingRequestUpdateProduct-FeRb3gVhdJZL",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PackagingRequestsListFunction-CAULuuFrcpGC",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-Payment3pCheckFunction-GZoy0wXTrALT",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-Payment3pPreauthFunction-z8W7iykL8T7c",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-PaymentValidateFunction-BxIJH4o6d7fw",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-ProductGetFunction-tIiBf0YG0tEx",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-ProductsByCategoryFunction-LLVl3evoKTkN",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-ProductsListFunction-GRSGMhYQ3RmR",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-SettlementFunction-BWtWwP1C0rVL",
+      "ok": true
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-std-WarehouseCreateFunction-WcNyjivdOEHP",
+      "ok": true
+    }
+  ],
+  "errors": [],
+  "ended": 1795788919.4434958,
+  "verification": {
+    "stacks": [],
+    "tables": [],
+    "buckets": [],
+    "log_groups": [],
+    "user_pools": [],
+    "apis": [],
+    "lambdas": [],
+    "event_buses": [],
+    "state_machines": [],
+    "queues": [],
+    "instances": [
+      {
+        "id": "i-048ebc3f91db2f8d6",
+        "state": "terminated"
+      }
+    ]
+  },
+  "verified_at": 1795789078.727072
+}

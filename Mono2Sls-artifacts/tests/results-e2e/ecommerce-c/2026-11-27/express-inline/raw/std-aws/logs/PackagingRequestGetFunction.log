@@ -1,0 +1,158 @@
+1795787593197	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	INIT_START Runtime Version: python:3.12.mainlinev2.v86	Runtime Version ARN: arn:aws:lambda:us-east-1::runtime:528a1f62ceab48183d548f944f99fe9d473db6131852b6f56d94482c6f07c61d
+1795787593453	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 806e9467-2e88-4b77-b5aa-9dd2266a2e1d Version: $LATEST
+1795787593974	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 806e9467-2e88-4b77-b5aa-9dd2266a2e1d
+1795787593974	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 806e9467-2e88-4b77-b5aa-9dd2266a2e1d	Duration: 519.94 ms	Billed Duration: 774 ms	Memory Size: 512 MB	Max Memory Used: 92 MB	Init Duration: 253.50 ms	
+XRAY TraceId: 1-6b098b49-0061ea0104c4cd8725d3a441	SegmentId: 8754c7fc88867402	Sampled: true
+1795787594228	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 2b8878db-f8a9-469f-9ce6-85969327eaa2 Version: $LATEST
+1795787594235	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 2b8878db-f8a9-469f-9ce6-85969327eaa2
+1795787594235	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 2b8878db-f8a9-469f-9ce6-85969327eaa2	Duration: 6.79 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 92 MB	
+XRAY TraceId: 1-6b098b4a-6996535d0c0447f00fdf355d	SegmentId: 8a32449cb5dd533e	Sampled: true
+1795787606280	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: c03d58ee-e9ea-43f2-9e55-0801b67ce257 Version: $LATEST
+1795787606287	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: c03d58ee-e9ea-43f2-9e55-0801b67ce257
+1795787606287	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: c03d58ee-e9ea-43f2-9e55-0801b67ce257	Duration: 6.51 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b56-1e8fb7467004e03b4732bdb4	SegmentId: 66e9e590067fddd5	Sampled: true
+1795787606531	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 3acc626f-726a-4206-88f2-9baaf81744f0 Version: $LATEST
+1795787606538	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 3acc626f-726a-4206-88f2-9baaf81744f0
+1795787606538	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 3acc626f-726a-4206-88f2-9baaf81744f0	Duration: 6.78 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB
+1795787608185	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 2eb99448-5ff1-447c-9c18-fad72533f9fe Version: $LATEST
+1795787608192	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 2eb99448-5ff1-447c-9c18-fad72533f9fe
+1795787608192	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 2eb99448-5ff1-447c-9c18-fad72533f9fe	Duration: 6.43 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b58-029a419e2895b798741972a5	SegmentId: 4cad95698dadefeb	Sampled: true
+1795787608438	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 2869638e-517f-41e5-a6c2-17c5ea93c12a Version: $LATEST
+1795787608445	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 2869638e-517f-41e5-a6c2-17c5ea93c12a
+1795787608445	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 2869638e-517f-41e5-a6c2-17c5ea93c12a	Duration: 6.92 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b58-376c6a7f62ce9eaa77a95342	SegmentId: 99e471125edaba26	Sampled: true
+1795787609888	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: cd6d5e27-42a4-4e25-9bbf-81defdd43388 Version: $LATEST
+1795787609896	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: cd6d5e27-42a4-4e25-9bbf-81defdd43388
+1795787609896	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: cd6d5e27-42a4-4e25-9bbf-81defdd43388	Duration: 7.47 ms	Billed Duration: 8 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b59-2b4dbb40044082903fccaebe	SegmentId: 7db4d6e560541609	Sampled: true
+1795787610148	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 9538cffe-6dc9-4d95-9b0c-aeb4fbfdbe14 Version: $LATEST
+1795787610154	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 9538cffe-6dc9-4d95-9b0c-aeb4fbfdbe14
+1795787610154	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 9538cffe-6dc9-4d95-9b0c-aeb4fbfdbe14	Duration: 6.01 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5a-769c40e523d527c470474b05	SegmentId: 4f84231ff2a41fe1	Sampled: true
+1795787611666	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: f9ee2d42-2ddb-482b-bacd-88ec436bc30e Version: $LATEST
+1795787611672	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: f9ee2d42-2ddb-482b-bacd-88ec436bc30e
+1795787611672	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: f9ee2d42-2ddb-482b-bacd-88ec436bc30e	Duration: 5.73 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5b-20cbe1952ff8bd7a47073893	SegmentId: fcff225d846822bf	Sampled: true
+1795787611894	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: cf5ea706-5397-4dfe-853f-e57b32147fbb Version: $LATEST
+1795787611900	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: cf5ea706-5397-4dfe-853f-e57b32147fbb
+1795787611900	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: cf5ea706-5397-4dfe-853f-e57b32147fbb	Duration: 6.16 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5b-7a5b185b10e310fa6f8915ec	SegmentId: e7394d32564db22c	Sampled: true
+1795787613346	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 3b09edc9-89a9-4729-b37c-7c3d8d30b157 Version: $LATEST
+1795787613353	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 3b09edc9-89a9-4729-b37c-7c3d8d30b157
+1795787613353	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 3b09edc9-89a9-4729-b37c-7c3d8d30b157	Duration: 6.87 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5d-3966bf7a1120a61b29cdb2f4	SegmentId: 16f64aab61194b87	Sampled: true
+1795787613572	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: cf09fe2a-a7a8-4780-b733-b3994866093f Version: $LATEST
+1795787613578	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: cf09fe2a-a7a8-4780-b733-b3994866093f
+1795787613578	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: cf09fe2a-a7a8-4780-b733-b3994866093f	Duration: 5.66 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5d-2fefcdf420ae5cf30087e5a8	SegmentId: 351de58ec8a7d28e	Sampled: true
+1795787615008	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 798c888b-d4b6-40b9-931c-e2a93dc90b4b Version: $LATEST
+1795787615015	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 798c888b-d4b6-40b9-931c-e2a93dc90b4b
+1795787615015	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 798c888b-d4b6-40b9-931c-e2a93dc90b4b	Duration: 5.93 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5e-011b3bb85e96725a0ecda494	SegmentId: 606702bf8ed824e3	Sampled: true
+1795787615261	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 1b6d52a5-5e55-4fa2-8cba-681a5280a05a Version: $LATEST
+1795787615267	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 1b6d52a5-5e55-4fa2-8cba-681a5280a05a
+1795787615267	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 1b6d52a5-5e55-4fa2-8cba-681a5280a05a	Duration: 6.04 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 94 MB	
+XRAY TraceId: 1-6b098b5f-4f7ff617284757a6542ee217	SegmentId: dd22a4e8ebed160e	Sampled: true
+1795787616654	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 53cb7599-58a8-45b7-8803-f256703bd81b Version: $LATEST
+1795787616660	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 53cb7599-58a8-45b7-8803-f256703bd81b
+1795787616660	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 53cb7599-58a8-45b7-8803-f256703bd81b	Duration: 5.75 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b60-7fa75f530882089c61bcd931	SegmentId: b3775b8e748faaed	Sampled: true
+1795787616895	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: cd4508dd-1af1-450b-b242-1bbb7d6bf1da Version: $LATEST
+1795787616902	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: cd4508dd-1af1-450b-b242-1bbb7d6bf1da
+1795787616902	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: cd4508dd-1af1-450b-b242-1bbb7d6bf1da	Duration: 6.49 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b60-1d9874167d3a3f554bbfddbf	SegmentId: 92f3df0868f69a78	Sampled: true
+1795787618336	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 39418cef-e20b-481c-9c56-2ce8d1b07a5e Version: $LATEST
+1795787618342	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 39418cef-e20b-481c-9c56-2ce8d1b07a5e
+1795787618342	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 39418cef-e20b-481c-9c56-2ce8d1b07a5e	Duration: 5.94 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787618593	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 4af7653e-2497-44f5-b353-3e545bc371d3 Version: $LATEST
+1795787618600	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 4af7653e-2497-44f5-b353-3e545bc371d3
+1795787618600	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 4af7653e-2497-44f5-b353-3e545bc371d3	Duration: 6.16 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b62-40a9787932e92f83336d640d	SegmentId: 588de412b07c6b84	Sampled: true
+1795787620087	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 0ae01b9c-fda5-4816-8046-842ded62543e Version: $LATEST
+1795787620093	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 0ae01b9c-fda5-4816-8046-842ded62543e
+1795787620093	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 0ae01b9c-fda5-4816-8046-842ded62543e	Duration: 5.67 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b64-1fb736b90a5edd240866439b	SegmentId: ace1b38029b86db7	Sampled: true
+1795787620342	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 67a1f161-1d4c-4287-81e5-9f8696f0dbe5 Version: $LATEST
+1795787620352	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 67a1f161-1d4c-4287-81e5-9f8696f0dbe5
+1795787620352	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 67a1f161-1d4c-4287-81e5-9f8696f0dbe5	Duration: 9.94 ms	Billed Duration: 10 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b64-04acfad07a37ef8c4d3d2545	SegmentId: 8d2fae5d1be717a3	Sampled: true
+1795787621617	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: cb53d5e1-4edd-4ee8-b8dd-55943f370ed8 Version: $LATEST
+1795787621623	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: cb53d5e1-4edd-4ee8-b8dd-55943f370ed8
+1795787621623	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: cb53d5e1-4edd-4ee8-b8dd-55943f370ed8	Duration: 5.51 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b65-2d08057c57c4bd6243ebfed8	SegmentId: 807503684cc1883b	Sampled: true
+1795787621854	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: c7928450-7573-468e-ae07-c8818ac49368 Version: $LATEST
+1795787621861	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: c7928450-7573-468e-ae07-c8818ac49368
+1795787621861	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: c7928450-7573-468e-ae07-c8818ac49368	Duration: 6.00 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b65-2b625a07057611c71ab3e930	SegmentId: 93bee1d4556e3e5c	Sampled: true
+1795787623174	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: acdf03f1-d150-42df-9006-15abb65030e5 Version: $LATEST
+1795787623180	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: acdf03f1-d150-42df-9006-15abb65030e5
+1795787623180	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: acdf03f1-d150-42df-9006-15abb65030e5	Duration: 5.66 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b67-5595b3cd42f28c242a8fba8d	SegmentId: c0b5c221375e5ebd	Sampled: true
+1795787623427	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 76865ef7-4810-47a2-877a-e92c3aff3db8 Version: $LATEST
+1795787623434	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 76865ef7-4810-47a2-877a-e92c3aff3db8
+1795787623434	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 76865ef7-4810-47a2-877a-e92c3aff3db8	Duration: 6.29 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b67-3f9f2f63717a04794350a6c2	SegmentId: b375993befc32ff1	Sampled: true
+1795787624825	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: afa67d27-f9d9-4855-b502-53909e7c84b6 Version: $LATEST
+1795787624831	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: afa67d27-f9d9-4855-b502-53909e7c84b6
+1795787624831	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: afa67d27-f9d9-4855-b502-53909e7c84b6	Duration: 5.94 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b68-303da8e42eec480e0a877bd6	SegmentId: 825d93400d79b43c	Sampled: true
+1795787625086	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 1e54ab74-0528-417b-a58b-8e8e25fa83c1 Version: $LATEST
+1795787625093	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 1e54ab74-0528-417b-a58b-8e8e25fa83c1
+1795787625093	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 1e54ab74-0528-417b-a58b-8e8e25fa83c1	Duration: 6.75 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b69-483b82000f4a463b75f615fb	SegmentId: 1c0a84121c4ca14b	Sampled: true
+1795787626492	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 4a70276b-4c0a-415a-9374-09ecc5181629 Version: $LATEST
+1795787626498	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 4a70276b-4c0a-415a-9374-09ecc5181629
+1795787626498	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 4a70276b-4c0a-415a-9374-09ecc5181629	Duration: 5.57 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b6a-1c866cc55fead3f059089d6c	SegmentId: 8be684a485fbd347	Sampled: true
+1795787626720	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 66179308-2203-4563-88bc-2ed9c9a06e2c Version: $LATEST
+1795787626727	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 66179308-2203-4563-88bc-2ed9c9a06e2c
+1795787626727	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 66179308-2203-4563-88bc-2ed9c9a06e2c	Duration: 5.94 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787628003	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 17e704b3-b67c-4ec0-b1c0-85c90212bbae Version: $LATEST
+1795787628009	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 17e704b3-b67c-4ec0-b1c0-85c90212bbae
+1795787628009	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 17e704b3-b67c-4ec0-b1c0-85c90212bbae	Duration: 5.82 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787628425	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: d95d272c-23c5-462e-805b-c08187408800 Version: $LATEST
+1795787628431	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: d95d272c-23c5-462e-805b-c08187408800
+1795787628431	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: d95d272c-23c5-462e-805b-c08187408800	Duration: 6.05 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787629704	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: cf367de5-e1d8-443c-9aa7-617570eeadc0 Version: $LATEST
+1795787629711	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: cf367de5-e1d8-443c-9aa7-617570eeadc0
+1795787629711	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: cf367de5-e1d8-443c-9aa7-617570eeadc0	Duration: 5.83 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b6d-2b037c1d4f41b7a72d889d37	SegmentId: 68a01c670829a648	Sampled: true
+1795787629935	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 9da23b35-799d-4cb2-858a-08f4c94d08eb Version: $LATEST
+1795787629942	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 9da23b35-799d-4cb2-858a-08f4c94d08eb
+1795787629942	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 9da23b35-799d-4cb2-858a-08f4c94d08eb	Duration: 5.88 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787631247	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: fd8dbbc4-89be-4c08-9761-718ce96bdbcc Version: $LATEST
+1795787631253	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: fd8dbbc4-89be-4c08-9761-718ce96bdbcc
+1795787631253	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: fd8dbbc4-89be-4c08-9761-718ce96bdbcc	Duration: 5.35 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787631474	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 98ea9d48-3c3f-41d9-b69f-4a16f90bda74 Version: $LATEST
+1795787631481	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 98ea9d48-3c3f-41d9-b69f-4a16f90bda74
+1795787631481	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 98ea9d48-3c3f-41d9-b69f-4a16f90bda74	Duration: 5.84 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787632896	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 1168e7f4-f1e6-4f4f-b7ad-a31fa418dac2 Version: $LATEST
+1795787632902	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 1168e7f4-f1e6-4f4f-b7ad-a31fa418dac2
+1795787632902	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 1168e7f4-f1e6-4f4f-b7ad-a31fa418dac2	Duration: 5.79 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b70-65fc4fc83a9fb0997d309a16	SegmentId: ff77eb13487487e4	Sampled: true
+1795787633124	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 48e1146a-c996-4406-88d4-abff8c3c2954 Version: $LATEST
+1795787633131	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 48e1146a-c996-4406-88d4-abff8c3c2954
+1795787633131	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 48e1146a-c996-4406-88d4-abff8c3c2954	Duration: 5.76 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b71-0cdf4bff03194f666ab2ca49	SegmentId: 9a2c210140b452e7	Sampled: true
+1795787634402	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 70002bdc-b8ea-478f-8f2a-76dfe7b90c4c Version: $LATEST
+1795787634417	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 70002bdc-b8ea-478f-8f2a-76dfe7b90c4c
+1795787634417	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 70002bdc-b8ea-478f-8f2a-76dfe7b90c4c	Duration: 14.32 ms	Billed Duration: 15 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787634642	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: c738e02e-1205-4c61-aa1d-91be7c1c0fb8 Version: $LATEST
+1795787634648	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: c738e02e-1205-4c61-aa1d-91be7c1c0fb8
+1795787634648	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: c738e02e-1205-4c61-aa1d-91be7c1c0fb8	Duration: 5.79 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB
+1795787635932	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: e94f79f9-4675-47f0-88d9-c3af2f7f1d01 Version: $LATEST
+1795787635939	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: e94f79f9-4675-47f0-88d9-c3af2f7f1d01
+1795787635940	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: e94f79f9-4675-47f0-88d9-c3af2f7f1d01	Duration: 7.05 ms	Billed Duration: 8 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b73-41c05fb24a02ae132e422adf	SegmentId: 47fdefb5030d3220	Sampled: true
+1795787636171	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: c2cd497e-6f2f-4d29-b1ab-f03c1a481939 Version: $LATEST
+1795787636178	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: c2cd497e-6f2f-4d29-b1ab-f03c1a481939
+1795787636178	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: c2cd497e-6f2f-4d29-b1ab-f03c1a481939	Duration: 5.72 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b74-202b0cc11491749d2e9f97e1	SegmentId: 6123a72c3a13ad9f	Sampled: true
+1795787637644	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 863ab9fd-1a01-435a-b963-5b8512635a10 Version: $LATEST
+1795787637650	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 863ab9fd-1a01-435a-b963-5b8512635a10
+1795787637650	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 863ab9fd-1a01-435a-b963-5b8512635a10	Duration: 5.47 ms	Billed Duration: 6 ms	Memory Size: 512 MB	Max Memory Used: 95 MB	
+XRAY TraceId: 1-6b098b75-3b38333377424bd931ae20d5	SegmentId: 04742fe79fbb77c6	Sampled: true
+1795787637874	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	START RequestId: 9afc2e55-92fa-4faa-82ea-a83968e88464 Version: $LATEST
+1795787637880	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	END RequestId: 9afc2e55-92fa-4faa-82ea-a83968e88464
+1795787637880	2026/11/27/[$LATEST]ad3c3fc10ddf461fbd1caff29b2ee963	REPORT RequestId: 9afc2e55-92fa-4faa-82ea-a83968e88464	Duration: 6.05 ms	Billed Duration: 7 ms	Memory Size: 512 MB	Max Memory Used: 95 MB

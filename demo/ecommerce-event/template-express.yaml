@@ -1,0 +1,1476 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+# Description is kept under 1024 characters on purpose (cfn-lint E1003 fails
+# the S3c validate_sam check above that length).
+Description: >
+  ecommerce C1 event-driven variant: same REST API / Cognito / DynamoDB
+  surface as ecommerce-e0, but order fulfillment is asynchronous.  OrderCreated
+  and PackagingCompleted are published to EventBridge and consumed through SQS;
+  DeliveryCompleted starts a Step Functions settlement workflow that captures
+  the payment and completes the order.  The REST handlers no longer inline
+  warehouse/delivery/payment side effects.  This is a benchmark variant, not a
+  production deployment: there is no outbox in v1, and the public API contract
+  has eventual-consistency semantics instead of the monolith's synchronous
+  side-effect failures.
+
+Metadata:
+  # Narrow, documented lint suppression. The two gateway responses below are
+  # standalone AWS::ApiGateway::GatewayResponse resources, which is the ONLY
+  # shape that survives both the SAM transform and cfn-lint for this template:
+  # nesting `GatewayResponses:` inside AWS::Serverless::Api (or Globals.Api)
+  # makes the transform abort with E0001 "GatewayResponses works only with
+  # inline Swagger specified in 'DefinitionBody' property" (verified locally
+  # with the same samtranslator the pipeline's validate_sam runs). W3660 only
+  # warns that a GatewayResponse attached to an API whose Body is generated
+  # elsewhere can drift -- the SAM-generated Body of EcommerceApi declares no
+  # gateway responses at all, so nothing actually drifts here.
+  cfn-lint:
+    config:
+      ignore_checks:
+        - W3660
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Deployment stage name, also the prefix of the API/Cognito names.
+
+Globals:
+  Function:
+    # [R5] Graviton: 20% lower GB-second price, as fast or faster in real-AWS A/B
+    Architectures:
+      - arm64
+    # No Handler here on purpose: blueprint handler values are architect
+    # placeholders and S3b sets the real per-function Handler from the code on
+    # disk (gate C3 rejects a Globals handler that resolves to nothing).
+    Runtime: python3.12
+    Timeout: 30
+    MemorySize: 512
+    Tracing: Active
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        LOG_LEVEL: INFO
+        # Table names are NOT global: each function declares exactly the
+        # *_TABLE variables its blueprint entry lists (DynamoDBCrudPolicy
+        # follows the same set) -- DECISIONS.md D-11.
+
+Resources:
+  # ==================== API Gateway (REST, single API) ====================
+  # blueprint api_gateway.type=REST, DECISIONS.md D-10 (one API, authorizer
+  # mounted per route). Paths/methods live on the Function Api events (S3b);
+  # they are kept identical to the monolith blueprints ('/api/...' prefix,
+  # Flask <order_id>/<product_id>/<category> converted to {order_id} etc.).
+  EcommerceApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: !Ref Environment
+      TracingEnabled: true
+      # blueprint api_gateway.cors: allow_origins ["*"] (monolith CORS_ORIGINS
+      # default '*', app/__init__.py:34 + config.py:60), allow_methods
+      # GET,POST,PUT,DELETE (what the monolith registers) + OPTIONS (browser
+      # preflight answered by flask-cors). Simple quoted strings only -- the
+      # KB forbids a !Sub over a list/object here. No AllowCredentials: the
+      # pair (wildcard origin, credentials) is rejected by the SAM transform,
+      # and the monolith sends no cookies (Authorization header bearer token).
+      Cors:
+        AllowOrigin: "'*'"
+        AllowHeaders: "'*'"
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+      # 18 protected routes inherit this default authorizer; the 8 public
+      # routes (GET /api/products, GET /api/products/{product_id},
+      # GET /api/products/category/{category} and the 5 POST
+      # /api/payment-3p/* operations) must override it with
+      # Auth: { Authorizer: NONE } on their event, else gate C7b fails and
+      # anonymous callers get a 401. Authorizer name: CognitoAuthorizer.
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt CognitoUserPool.Arn
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiLogGroup.Arn
+        Format: '$context.requestId $context.error.message'
+
+  # Companion resource for AccessLogSetting (KB pattern).
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/apigateway/${EcommerceApi}
+      RetentionInDays: 30
+
+  # ---------- Gateway responses (mechanism dropped, bodies preserved) ------
+  # DECISIONS.md D-6 / SI-2: flask_jwt_extended's 401 is replaced by the
+  # gateway's own answer, with the generic body API Gateway never customised.
+  # The 18 protected routes therefore contain zero token-checking code.
+  UnauthorizedGatewayResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      ResponseType: UNAUTHORIZED
+      RestApiId: !Ref EcommerceApi
+      StatusCode: '401'
+      ResponseTemplates:
+        application/json: '{"message": "Unauthorized"}'
+
+  # DECISIONS.md D-12 / D-14 SI-9: @app.errorhandler(404) of
+  # ecommerce/app/__init__.py:53-56 returned 404 + {'message': 'Resource not
+  # found'} for every unmatched method+path. No Lambda has 404 logic; the
+  # gateway answers it, so the body is reproduced here. CFN has no 'NOT_FOUND'
+  # response type -- the 404-for-unmatched-resource type is RESOURCE_NOT_FOUND
+  # (blueprint api_gateway.not_found_gateway_response / gateway_responses_
+  # required_in_template names it NOT_FOUND; this is that entry). Not
+  # reproducible as a verification case (a case event must match one of the 30
+  # integrations) -> owner is S4 static review of this resource: presence +
+  # the exact template string above.
+  NotFoundGatewayResponse:
+    Type: AWS::ApiGateway::GatewayResponse
+    Properties:
+      ResponseType: RESOURCE_NOT_FOUND
+      RestApiId: !Ref EcommerceApi
+      StatusCode: '404'
+      ResponseTemplates:
+        application/json: '{"message": "Resource not found"}'
+
+  # DEFAULT_4XX / DEFAULT_5XX are deliberately NOT customised (blueprint
+  # api_gateway.notes): the monolith has no handler for those classes (no
+  # abort() anywhere in app/), so the AWS defaults stand.
+
+  # ==================== Cognito (replaces the whole auth surface) ==========
+  # DECISIONS.md D-4: /api/auth/register + /login + /refresh + /me and the
+  # ecommerce-users table are dropped; ecommerce/app/models/user.py:45-56 maps
+  # email -> standard email (also the sign-in alias used by auth.py:48),
+  # passwordHash -> Cognito-managed password, role -> custom:role,
+  # createdDate/modifiedDate -> UserCreateDate/UserLastModifiedDate.
+  CognitoUserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-users"
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Schema:
+        # Only custom attributes belong in Schema (email is standard and must
+        # NOT be declared). Bare name 'role' -- Cognito exposes it to tokens
+        # and to AdminCreateUser/SignUp as 'custom:role', which is exactly the
+        # claim the 11 role-guarded handlers read (claims['custom:role'], with
+        # a claims['role'] fallback, DECISIONS.md D-5). Mutable because the
+        # monolith let the client submit a role at register time.
+        - Name: role
+          AttributeDataType: String
+          Mutable: true
+      # blueprint cognito.password_policy, all five fields (the monolith only
+      # hashed the password and enforced nothing, so POST
+      # /api/auth/register#business_rules[4] is replaced by this policy).
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      # cognito.notes: no trigger Lambda and no LambdaConfig here -- the role
+      # is supplied by the client through SignUp's custom:role attribute, and
+      # binding a trigger from this template would create the classic
+      # UserPool <-> Function circular dependency.
+
+  CognitoUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref CognitoUserPool
+      ClientName: !Sub "${AWS::StackName}-client"
+      # Public (no-secret) client: the monolith's login/refresh were called by
+      # a browser SPA, and API Gateway validates the id/access token issued to
+      # this client by the Cognito authorizer above.
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      # No OAuth / hosted-UI settings: they require an
+      # AWS::Cognito::UserPoolDomain that this application never had (KB rule).
+      # cognito.self_signup_enabled=true needs no property either -- Cognito's
+      # public SignUp operation is available unless the pool restricts it, and
+      # no trigger Lambda may write attributes the client already supplied.
+
+  # ==================== DynamoDB (5 tables, schema verbatim) ================
+  # DECISIONS.md D-3: schemas copied verbatim from ecommerce/init_dynamodb.py;
+  # physical names stay the monolith's so an existing local/DynamoDB dataset
+  # keeps working (the handlers get them through the *_TABLE env vars set per
+  # function in S3b). Every GSI key attribute is declared in
+  # AttributeDefinitions; no non-key attribute is declared (KB rule).
+  ProductsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${AWS::StackName}-products"
+      AttributeDefinitions:
+        - AttributeName: productId
+          AttributeType: S
+        - AttributeName: category
+          AttributeType: S
+      KeySchema:
+        - AttributeName: productId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: category-index
+          KeySchema:
+            - AttributeName: category
+              KeyType: HASH
+            - AttributeName: productId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # Orders.userId now carries the Cognito sub (attribute name/type unchanged,
+  # only the value origin moved -- blueprint dynamodb_tables[1].purpose).
+  OrdersTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${AWS::StackName}-orders"
+      AttributeDefinitions:
+        - AttributeName: orderId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: createdDate
+          AttributeType: S
+      KeySchema:
+        - AttributeName: orderId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: user-index
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+            - AttributeName: createdDate
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # orderId-new-index is unused by any code path (Delivery.get_new_deliveries
+  # scans status='NEW') but is kept for schema equivalence.
+  DeliveryTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${AWS::StackName}-delivery"
+      AttributeDefinitions:
+        - AttributeName: orderId
+          AttributeType: S
+        - AttributeName: isNew
+          AttributeType: S
+      KeySchema:
+        - AttributeName: orderId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: orderId-new-index
+          KeySchema:
+            - AttributeName: orderId
+              KeyType: HASH
+            - AttributeName: isNew
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: new-deliveries-index
+          KeySchema:
+            - AttributeName: isNew
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # One row per (order, product) plus a request-level '__metadata' row.
+  WarehouseTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${AWS::StackName}-warehouse"
+      AttributeDefinitions:
+        - AttributeName: orderId
+          AttributeType: S
+        - AttributeName: productId
+          AttributeType: S
+        - AttributeName: newDate
+          AttributeType: S
+      KeySchema:
+        - AttributeName: orderId
+          KeyType: HASH
+        - AttributeName: productId
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: product-index
+          KeySchema:
+            - AttributeName: productId
+              KeyType: HASH
+            - AttributeName: orderId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: orderId-new-index
+          KeySchema:
+            - AttributeName: orderId
+              KeyType: HASH
+            - AttributeName: newDate
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # Simulated third-party payments: written by the payment-3p endpoints and by
+  # the inline capture/refund/decrease side effects of orders, warehouse-fail
+  # and delivery-complete/fail (DECISIONS.md D-7: no async flow).
+  # SI-7/SI-10: POST /api/payment/validate and POST /api/orders each do exactly
+  # one GetItem here keyed by paymentToken, and an empty-string token must
+  # reach DynamoDB (ValidationException -> 500), so no short-circuit exists.
+  Payment3pTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${AWS::StackName}-payment-3p"
+      AttributeDefinitions:
+        - AttributeName: paymentToken
+          AttributeType: S
+      KeySchema:
+        - AttributeName: paymentToken
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # C1 adds the event-driven fulfillment resources below: one custom
+  # EventBridge bus, two SQS queues with DLQs, three rules, three event
+  # functions (warehouse-create, delivery-create, settlement) and one
+  # Step Functions settlement workflow.  There is no S3 bucket, no SNS topic
+  # and no Lambda-to-Lambda invoke permission; the only cross-function
+  # communication is through EventBridge/SQS/Step Functions.
+
+# --- SHARED_RESOURCES_METADATA ---
+# has_authentication: true
+# has_database: true
+# has_async_flows: true
+# runtime: python3.12
+# cognito_user_pool_logical_name: CognitoUserPool
+# dynamodb_table_logical_names: ProductsTable,OrdersTable,DeliveryTable,WarehouseTable,Payment3pTable
+# sqs_queue_logical_names: WarehouseCreateQueue,DeliveryCreateQueue,WarehouseCreateDLQ,DeliveryCreateDLQ
+# eventbridge_rule_names: OrderCreatedRule,PackagingCompletedRule,DeliveryCompletedRule
+# (extension keys below, same block -- for S3b/S3c/S4)
+# api_gateway_logical_name: EcommerceApi          (every Api event needs RestApiId: !Ref EcommerceApi)
+# api_gateway_authorizer_name: CognitoAuthorizer  (protected events may omit Auth and inherit it)
+# api_gateway_public_route_override: Auth: { Authorizer: NONE } on all 8 public routes (gate C7b)
+# api_gateway_table_env_var_names: PRODUCTS_TABLE->ProductsTable, ORDERS_TABLE->OrdersTable,
+#   DELIVERY_TABLE->DeliveryTable, WAREHOUSE_TABLE->WarehouseTable, PAYMENT_3P_TABLE->Payment3pTable
+#   (values are !Ref <LogicalName>; blueprint environment_variables uses the ${LogicalName} form)
+# gateway_responses_logical_names: UnauthorizedGatewayResponse (UNAUTHORIZED/401),
+#   NotFoundGatewayResponse (RESOURCE_NOT_FOUND/404, = blueprint's NOT_FOUND entry)
+# globals_function_handler: intentionally absent (S3b writes the real per-function Handler)
+# outputs_owned_by: template.part2.yaml
+# --- END METADATA ---
+
+# ===========================================================================
+# C1: the copied 26 API functions below plus the three event functions near
+# the end of Resources.  This is a benchmark fork of ecommerce-e0; the API
+# surface is intentionally unchanged.
+# part1's END-METADATA anchor line by m2s_merge.py, so everything here must be
+# indented as part of the SAME top-level Resources mapping (2 spaces) until the
+# top-level Outputs: key.
+#
+# Where the values come from (nothing here is guessed):
+#   CodeUri  = the directory S2 actually generated: output/lambdas/<domain>/<name>/
+#   Handler  = handler.lambda_handler -- verified on disk: each of the 26
+#              handler.py files defines exactly one top-level `lambda_handler`
+#   Path / Method / Auth / Environment.Variables = blueprint lambda_functions
+#   Policies = per table: DynamoDBReadPolicy when the handler contains only
+#              get_item/query/scan for that table, DynamoDBCrudPolicy when it
+#              also writes (verified by scanning every handler.py), so no
+#              function gets write rights it does not use.
+# Runtime / Timeout(30) / MemorySize(512) / Tracing / ENVIRONMENT / LOG_LEVEL
+# come from Globals.Function in part1 and are NOT repeated here.
+# All 26 functions are triggered by exactly one Api event: blueprint
+# has_async_flows=false, s3_buckets/sqs_queues/eventbridge_rules/
+# lambda_invoke_permissions are empty (DECISIONS.md D-7/D-9), so there is no
+# SQS/EventBridge/S3 event source, no FunctionResponseTypes (no handler returns
+# batchItemFailures) and no Lambda-to-Lambda invoke permission.
+# ===========================================================================
+
+  # ========== Domain: orders (6 functions) ==========
+  # orders + payment-3p style writes on the order aggregate. CodeUri points at the directory S2 generated;
+  # Handler matches the single `def lambda_handler` in that handler.py.
+
+  OrdersCreateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/orders/orders-create/
+      Handler: handler.lambda_handler
+      Description: "POST /api/orders - validate every line item, recompute deliveryPrice + total server-side, check the payment token, persist the order and publish OrderCreated; warehouse packaging is created asynchronously"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          PRODUCTS_TABLE: !Ref ProductsTable
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+          EVENT_BUS_NAME: !Ref EventBus
+      # reads/writes the tables its handler uses; publishes to the C1 event bus.
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ProductsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref EventBus
+      Events:
+        CreateOrderApi:
+          Type: Api
+          Properties:
+            Path: /api/orders
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  OrdersListFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/orders/orders-list/
+      Handler: handler.lambda_handler
+      Description: "GET /api/orders - Query user-index for the caller's Cognito sub, then pagination (page/per_page) over the Scan order of the monolith"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        ListOrdersApi:
+          Type: Api
+          Properties:
+            Path: /api/orders
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  OrderGetFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/orders/order-get/
+      Handler: handler.lambda_handler
+      Description: "GET /api/orders/{order_id} - GetItem + ownership check against claims.sub (403/404 like the monolith)"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        GetOrderApi:
+          Type: Api
+          Properties:
+            Path: /api/orders/{order_id}
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  OrderUpdateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/orders/order-update/
+      Handler: handler.lambda_handler
+      Description: "PUT /api/orders/{order_id} - ownership + status(PENDING) guards, re-validate products and delivery price, persist the order and inline-sync the warehouse/payment-3p rows"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          PRODUCTS_TABLE: !Ref ProductsTable
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 4 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ProductsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        UpdateOrderApi:
+          Type: Api
+          Properties:
+            Path: /api/orders/{order_id}
+            Method: PUT
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  OrderDeleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/orders/order-delete/
+      Handler: handler.lambda_handler
+      Description: "DELETE /api/orders/{order_id} - ownership + status(PENDING) guards, then delete the warehouse rows and cancel the payment-3p authorisation before deleting the order"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 3 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        DeleteOrderApi:
+          Type: Api
+          Properties:
+            Path: /api/orders/{order_id}
+            Method: DELETE
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  OrdersDeliveryPricingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/orders/orders-delivery-pricing/
+      Handler: handler.lambda_handler
+      Description: "POST /api/orders/delivery-pricing - pure computation (weight/distance rules of app/services/delivery_pricing.py); no DynamoDB, therefore no Policies block"
+      # No Environment.Variables: the handler reads no table name and no
+      # AWS env var; it only inherits ENVIRONMENT/LOG_LEVEL from Globals.
+      # No Policies: no AWS SDK call at all (the execution role needs nothing
+      # beyond the CloudWatch Logs basic policy SAM adds).
+      Events:
+        DeliveryPricingApi:
+          Type: Api
+          Properties:
+            Path: /api/orders/delivery-pricing
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  # ========== Domain: payment (6 functions) ==========
+  # payment / simulated third-party payment provider. CodeUri points at the directory S2 generated;
+  # Handler matches the single `def lambda_handler` in that handler.py.
+
+  PaymentValidateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/payment/payment-validate/
+      Handler: handler.lambda_handler
+      Description: "POST /api/payment/validate - GetItem on the payment-3p table by paymentToken and report whether the token exists / is authorized for the amount"
+      Environment:
+        Variables:
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        ValidatePaymentApi:
+          Type: Api
+          Properties:
+            Path: /api/payment/validate
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  Payment3pPreauthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/payment/payment3p-preauth/
+      Handler: handler.lambda_handler
+      Description: "POST /api/payment-3p/preauth (public) - simulate the third-party pre-authorisation and PutItem the AUTHORIZED payment row"
+      Environment:
+        Variables:
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        PreauthApi:
+          Type: Api
+          Properties:
+            Path: /api/payment-3p/preauth
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  Payment3pCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/payment/payment3p-check/
+      Handler: handler.lambda_handler
+      Description: "POST /api/payment-3p/check (public) - GetItem the token and return its status/amount to the simulated provider"
+      Environment:
+        Variables:
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        CheckPaymentApi:
+          Type: Api
+          Properties:
+            Path: /api/payment-3p/check
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  Payment3pProcessFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/payment/payment3p-process/
+      Handler: handler.lambda_handler
+      Description: "POST /api/payment-3p/processPayment (public) - capture an AUTHORIZED payment (GetItem then PutItem of the PROCESSED row)"
+      Environment:
+        Variables:
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        ProcessPaymentApi:
+          Type: Api
+          Properties:
+            Path: /api/payment-3p/processPayment
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  Payment3pCancelFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/payment/payment3p-cancel/
+      Handler: handler.lambda_handler
+      Description: "POST /api/payment-3p/cancelPayment (public) - cancel an AUTHORIZED payment (GetItem then PutItem of the CANCELLED row)"
+      Environment:
+        Variables:
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        CancelPaymentApi:
+          Type: Api
+          Properties:
+            Path: /api/payment-3p/cancelPayment
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  Payment3pUpdateAmountFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/payment/payment3p-update-amount/
+      Handler: handler.lambda_handler
+      Description: "POST /api/payment-3p/updateAmount (public) - adjust the authorised amount of an AUTHORIZED payment (GetItem then PutItem)"
+      Environment:
+        Variables:
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        UpdateAmountApi:
+          Type: Api
+          Properties:
+            Path: /api/payment-3p/updateAmount
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  # ========== Domain: products (3 functions) ==========
+  # product catalog (public reads). CodeUri points at the directory S2 generated;
+  # Handler matches the single `def lambda_handler` in that handler.py.
+
+  ProductsListFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/products/products-list/
+      Handler: handler.lambda_handler
+      Description: "GET /api/products (public) - Scan the products table, preserving the monolith's Scan order and pagination"
+      Environment:
+        Variables:
+          PRODUCTS_TABLE: !Ref ProductsTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ProductsTable
+      Events:
+        ListProductsApi:
+          Type: Api
+          Properties:
+            Path: /api/products
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  ProductGetFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/products/product-get/
+      Handler: handler.lambda_handler
+      Description: "GET /api/products/{product_id} (public) - GetItem and 404 with the monolith's body when absent"
+      Environment:
+        Variables:
+          PRODUCTS_TABLE: !Ref ProductsTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ProductsTable
+      Events:
+        GetProductApi:
+          Type: Api
+          Properties:
+            Path: /api/products/{product_id}
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  ProductsByCategoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/products/products-by-category/
+      Handler: handler.lambda_handler
+      Description: "GET /api/products/category/{category} (public) - Query category-index for the category"
+      Environment:
+        Variables:
+          PRODUCTS_TABLE: !Ref ProductsTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ProductsTable
+      Events:
+        ListByCategoryApi:
+          Type: Api
+          Properties:
+            Path: /api/products/category/{category}
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='none' -> MUST override the API's DefaultAuthorizer,
+            # else the gateway 401s the public caller (gate C7b).
+            Auth:
+              Authorizer: NONE
+
+  # ========== Domain: delivery (5 functions) ==========
+  # delivery management (role-guarded). CodeUri points at the directory S2 generated;
+  # Handler matches the single `def lambda_handler` in that handler.py.
+
+  DeliveryListFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/delivery/delivery-list/
+      Handler: handler.lambda_handler
+      Description: "GET /api/delivery/deliveries - role guard (admin/delivery) then Scan of the delivery table filtered by status NEW with limit"
+      Environment:
+        Variables:
+          DELIVERY_TABLE: !Ref DeliveryTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DeliveryTable
+      Events:
+        ListDeliveriesApi:
+          Type: Api
+          Properties:
+            Path: /api/delivery/deliveries
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  DeliveryGetFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/delivery/delivery-get/
+      Handler: handler.lambda_handler
+      Description: "GET /api/delivery/deliveries/{order_id} - role guard then GetItem of the delivery row"
+      Environment:
+        Variables:
+          DELIVERY_TABLE: !Ref DeliveryTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DeliveryTable
+      Events:
+        GetDeliveryApi:
+          Type: Api
+          Properties:
+            Path: /api/delivery/deliveries/{order_id}
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  DeliveryStartFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/delivery/delivery-start/
+      Handler: handler.lambda_handler
+      Description: "POST /api/delivery/deliveries/{order_id}/start - role guard, DELIVERY_PENDING -> DELIVERY_IN_PROGRESS on both the delivery and the order row"
+      Environment:
+        Variables:
+          DELIVERY_TABLE: !Ref DeliveryTable
+          ORDERS_TABLE: !Ref OrdersTable
+      # reads and writes exactly the 2 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveryTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+      Events:
+        StartDeliveryApi:
+          Type: Api
+          Properties:
+            Path: /api/delivery/deliveries/{order_id}/start
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  DeliveryCompleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/delivery/delivery-complete/
+      Handler: handler.lambda_handler
+      Description: "POST /api/delivery/deliveries/{order_id}/complete - role guard, mark delivered and publish DeliveryCompleted; Step Functions handles payment capture and order completion"
+      Environment:
+        Variables:
+          DELIVERY_TABLE: !Ref DeliveryTable
+          EVENT_BUS_NAME: !Ref EventBus
+      # settlement is a separate Step Functions workflow; this handler only writes Delivery.
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveryTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref EventBus
+      Events:
+        CompleteDeliveryApi:
+          Type: Api
+          Properties:
+            Path: /api/delivery/deliveries/{order_id}/complete
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  DeliveryFailFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/delivery/delivery-fail/
+      Handler: handler.lambda_handler
+      Description: "POST /api/delivery/deliveries/{order_id}/fail - role guard, mark failed, DELIVERY_FAILED on the order and inline cancellation of the payment-3p authorisation"
+      Environment:
+        Variables:
+          DELIVERY_TABLE: !Ref DeliveryTable
+          ORDERS_TABLE: !Ref OrdersTable
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 3 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveryTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        FailDeliveryApi:
+          Type: Api
+          Properties:
+            Path: /api/delivery/deliveries/{order_id}/fail
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  # ========== Domain: warehouse (6 functions) ==========
+  # warehouse packaging requests (role-guarded). CodeUri points at the directory S2 generated;
+  # Handler matches the single `def lambda_handler` in that handler.py.
+
+  PackagingRequestsListFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/warehouse/packaging-requests-list/
+      Handler: handler.lambda_handler
+      Description: "GET /api/warehouse/packaging-requests - role guard (admin/warehouse), Scan of the request metadata rows plus one Query per request (N+1 as in the monolith)"
+      Environment:
+        Variables:
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WarehouseTable
+      Events:
+        ListPackagingRequestsApi:
+          Type: Api
+          Properties:
+            Path: /api/warehouse/packaging-requests
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  PackagingRequestGetFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/warehouse/packaging-request-get/
+      Handler: handler.lambda_handler
+      Description: "GET /api/warehouse/packaging-requests/{order_id} - role guard then Query of every product row of the request"
+      Environment:
+        Variables:
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+      # reads exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WarehouseTable
+      Events:
+        GetPackagingRequestApi:
+          Type: Api
+          Properties:
+            Path: /api/warehouse/packaging-requests/{order_id}
+            Method: GET
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  PackagingRequestStartFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/warehouse/packaging-request-start/
+      Handler: handler.lambda_handler
+      Description: "POST /api/warehouse/packaging-requests/{order_id}/start - role guard, REQUESTED -> PACKAGING on the metadata row and on every product row"
+      Environment:
+        Variables:
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+      # reads and writes exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+      Events:
+        StartPackagingRequestApi:
+          Type: Api
+          Properties:
+            Path: /api/warehouse/packaging-requests/{order_id}/start
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  PackagingRequestUpdateProductFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/warehouse/packaging-request-update-product/
+      Handler: handler.lambda_handler
+      Description: "PUT /api/warehouse/packaging-requests/{order_id}/products - role guard, upsert one product row of an in-progress request"
+      Environment:
+        Variables:
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+      # reads and writes exactly the 1 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+      Events:
+        UpdatePackagingProductApi:
+          Type: Api
+          Properties:
+            Path: /api/warehouse/packaging-requests/{order_id}/products
+            Method: PUT
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  PackagingRequestCompleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/warehouse/packaging-request-complete/
+      Handler: handler.lambda_handler
+      Description: "POST /api/warehouse/packaging-requests/{order_id}/complete - role guard, mark the request COMPLETED and publish PackagingCompleted; delivery creation is asynchronous"
+      Environment:
+        Variables:
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+          EVENT_BUS_NAME: !Ref EventBus
+      # only the warehouse rows are touched here; delivery creation is a consumer.
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref EventBus
+      Events:
+        CompletePackagingRequestApi:
+          Type: Api
+          Properties:
+            Path: /api/warehouse/packaging-requests/{order_id}/complete
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+  PackagingRequestFailFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/warehouse/packaging-request-fail/
+      Handler: handler.lambda_handler
+      Description: "POST /api/warehouse/packaging-requests/{order_id}/fail - role guard, PACKAGING_FAILED on the request rows, inline order status update and inline payment cancellation"
+      Environment:
+        Variables:
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+          ORDERS_TABLE: !Ref OrdersTable
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+      # reads and writes exactly the 3 table(s) its environment declares:
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+      Events:
+        FailPackagingRequestApi:
+          Type: Api
+          Properties:
+            Path: /api/warehouse/packaging-requests/{order_id}/fail
+            Method: POST
+            RestApiId: !Ref EcommerceApi
+            # blueprint auth='required' -> inherits EcommerceApi's
+            # DefaultAuthorizer: CognitoAuthorizer (no Auth block on purpose).
+
+# --- FUNCTIONS_METADATA ---
+# total_functions: 26
+# logical_names: OrdersCreateFunction,OrdersListFunction,OrderGetFunction,OrderUpdateFunction,OrderDeleteFunction,OrdersDeliveryPricingFunction,PaymentValidateFunction,Payment3pPreauthFunction,Payment3pCheckFunction,Payment3pProcessFunction,Payment3pCancelFunction,Payment3pUpdateAmountFunction,ProductsListFunction,ProductGetFunction,ProductsByCategoryFunction,DeliveryListFunction,DeliveryGetFunction,DeliveryStartFunction,DeliveryCompleteFunction,DeliveryFailFunction,PackagingRequestsListFunction,PackagingRequestGetFunction,PackagingRequestStartFunction,PackagingRequestUpdateProductFunction,PackagingRequestCompleteFunction,PackagingRequestFailFunction
+# blueprint_names_in_same_order: orders-create,orders-list,order-get,order-update,order-delete,orders-delivery-pricing,payment-validate,payment3p-preauth,payment3p-check,payment3p-process,payment3p-cancel,payment3p-update-amount,products-list,product-get,products-by-category,delivery-list,delivery-get,delivery-start,delivery-complete,delivery-fail,packaging-requests-list,packaging-request-get,packaging-request-start,packaging-request-update-product,packaging-request-complete,packaging-request-fail
+# runtime: python3.12 (from Globals.Function; no per-function Runtime override)
+# handler: handler.lambda_handler on all 26 (verified: one `def lambda_handler` per handler.py)
+# code_uri_root: lambdas/<domain>/<blueprint name>/  (relative to output/, trailing slash)
+# api_event_count: 26 (one Api event per function; 26 blueprint entry_points, 26 routes)
+# cognito_protected_functions (auth=required, inherit DefaultAuthorizer, 18): OrdersCreateFunction,OrdersListFunction,OrderGetFunction,OrderUpdateFunction,OrderDeleteFunction,OrdersDeliveryPricingFunction,PaymentValidateFunction,DeliveryListFunction,DeliveryGetFunction,DeliveryStartFunction,DeliveryCompleteFunction,DeliveryFailFunction,PackagingRequestsListFunction,PackagingRequestGetFunction,PackagingRequestStartFunction,PackagingRequestUpdateProductFunction,PackagingRequestCompleteFunction,PackagingRequestFailFunction
+# public_functions (auth=none, Auth Authorizer NONE, 8): Payment3pPreauthFunction,Payment3pCheckFunction,Payment3pProcessFunction,Payment3pCancelFunction,Payment3pUpdateAmountFunction,ProductsListFunction,ProductGetFunction,ProductsByCategoryFunction
+# dynamodb_read_policy_functions (11): OrdersListFunction,OrderGetFunction,PaymentValidateFunction,Payment3pCheckFunction,ProductsListFunction,ProductGetFunction,ProductsByCategoryFunction,DeliveryListFunction,DeliveryGetFunction,PackagingRequestsListFunction,PackagingRequestGetFunction
+# dynamodb_crud_policy_functions (14): OrdersCreateFunction,OrderUpdateFunction,OrderDeleteFunction,Payment3pPreauthFunction,Payment3pProcessFunction,Payment3pCancelFunction,Payment3pUpdateAmountFunction,DeliveryStartFunction,DeliveryCompleteFunction,DeliveryFailFunction,PackagingRequestStartFunction,PackagingRequestUpdateProductFunction,PackagingRequestCompleteFunction,PackagingRequestFailFunction
+# no_policy_functions (1): OrdersDeliveryPricingFunction
+# environment_variables: exactly blueprint lambda_functions[].environment_variables, with ${LogicalTable} resolved to !Ref <LogicalTable> (part1 table logical names)
+# sqs_events: 0 | eventbridge_events: 0 | s3_events: 0 | cognito_trigger_events: 0 | layers: none | reserved_concurrency: none | auto_publish_alias: none
+# parts_owned_by: Outputs below are the only Outputs in the merged template (part1 has none)
+# --- END METADATA ---
+
+  # ==================== C1: event-driven order fulfillment ====================
+  # OrderCreated -> SQS -> warehouse-create; PackagingCompleted -> SQS ->
+  # delivery-create; DeliveryCompleted -> Step Functions settlement.  The
+  # queues have DLQs; the consumers return batchItemFailures so a single bad
+  # message is retried without redelivering the whole batch.
+  EventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: !Sub "${AWS::StackName}-orders"
+
+  WarehouseCreateDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${AWS::StackName}-warehouse-create-dlq"
+      MessageRetentionPeriod: 1209600
+
+  WarehouseCreateQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${AWS::StackName}-warehouse-create"
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt WarehouseCreateDLQ.Arn
+        maxReceiveCount: 3
+
+  DeliveryCreateDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${AWS::StackName}-delivery-create-dlq"
+      MessageRetentionPeriod: 1209600
+
+  DeliveryCreateQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${AWS::StackName}-delivery-create"
+      VisibilityTimeout: 60
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeliveryCreateDLQ.Arn
+        maxReceiveCount: 3
+
+  WarehouseCreateQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref WarehouseCreateQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt WarehouseCreateQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt OrderCreatedRule.Arn
+
+  DeliveryCreateQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref DeliveryCreateQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt DeliveryCreateQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt PackagingCompletedRule.Arn
+
+  OrderCreatedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${AWS::StackName}-order-created"
+      EventBusName: !Ref EventBus
+      EventPattern:
+        source:
+          - ecommerce.orders
+        detail-type:
+          - OrderCreated
+      Targets:
+        - Id: warehouse-create
+          Arn: !GetAtt WarehouseCreateQueue.Arn
+
+  PackagingCompletedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${AWS::StackName}-packaging-completed"
+      EventBusName: !Ref EventBus
+      EventPattern:
+        source:
+          - ecommerce.orders
+        detail-type:
+          - PackagingCompleted
+      Targets:
+        - Id: delivery-create
+          Arn: !GetAtt DeliveryCreateQueue.Arn
+
+  DeliveryCompletedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${AWS::StackName}-delivery-completed"
+      EventBusName: !Ref EventBus
+      EventPattern:
+        source:
+          - ecommerce.orders
+        detail-type:
+          - DeliveryCompleted
+      Targets:
+        - Id: settlement
+          Arn: !Ref SettlementStateMachine
+          RoleArn: !GetAtt EventBridgeStartSettlementRole.Arn
+
+  SettlementStateMachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-settlement
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt SettlementFunction.Arn
+
+  EventBridgeStartSettlementRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: start-settlement
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource: !Ref SettlementStateMachine
+
+  SettlementStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: !Sub "${AWS::StackName}-settlement"
+      StateMachineType: EXPRESS
+      RoleArn: !GetAtt SettlementStateMachineRole.Arn
+      Definition:
+        StartAt: CapturePayment
+        States:
+          CapturePayment:
+            Type: Task
+            Resource: !GetAtt SettlementFunction.Arn
+            Parameters:
+              action: capture_payment
+              orderId.$: "$.detail.orderId"
+            ResultPath: "$.capture"
+            Retry:
+              - ErrorEquals:
+                  - States.ALL
+                IntervalSeconds: 1
+                MaxAttempts: 2
+                BackoffRate: 2.0
+            Catch:
+              - ErrorEquals:
+                  - States.ALL
+                Next: MarkFailed
+                ResultPath: "$.error"
+            Next: CompleteOrder
+          CompleteOrder:
+            Type: Task
+            Resource: !GetAtt SettlementFunction.Arn
+            Parameters:
+              action: complete_order
+              orderId.$: "$.detail.orderId"
+            ResultPath: "$.complete"
+            Retry:
+              - ErrorEquals:
+                  - States.ALL
+                IntervalSeconds: 1
+                MaxAttempts: 2
+                BackoffRate: 2.0
+            Catch:
+              - ErrorEquals:
+                  - States.ALL
+                Next: MarkFailed
+                ResultPath: "$.error"
+            Next: PublishCompleted
+          PublishCompleted:
+            Type: Task
+            Resource: !GetAtt SettlementFunction.Arn
+            Parameters:
+              action: publish_completed
+              orderId.$: "$.detail.orderId"
+            ResultPath: "$.publish"
+            Retry:
+              - ErrorEquals:
+                  - States.ALL
+                IntervalSeconds: 1
+                MaxAttempts: 2
+                BackoffRate: 2.0
+            End: true
+          MarkFailed:
+            Type: Task
+            Resource: !GetAtt SettlementFunction.Arn
+            Parameters:
+              action: mark_failed
+              orderId.$: "$.detail.orderId"
+            ResultPath: "$.failure"
+            End: true
+
+  WarehouseCreateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/events/warehouse-create/
+      Handler: handler.lambda_handler
+      Description: "SQS consumer - OrderCreated -> create the warehouse packaging request (idempotent)"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          WAREHOUSE_TABLE: !Ref WarehouseTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WarehouseTable
+      Events:
+        WarehouseCreateQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt WarehouseCreateQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  DeliveryCreateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/events/delivery-create/
+      Handler: handler.lambda_handler
+      Description: "SQS consumer - PackagingCompleted -> create the NEW delivery row (idempotent)"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          DELIVERY_TABLE: !Ref DeliveryTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveryTable
+      Events:
+        DeliveryCreateQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt DeliveryCreateQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+  SettlementFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/events/settlement/
+      Handler: handler.lambda_handler
+      Description: "Step Functions task - capture payment, complete order, publish completion/failure"
+      Environment:
+        Variables:
+          ORDERS_TABLE: !Ref OrdersTable
+          PAYMENT_3P_TABLE: !Ref Payment3pTable
+          EVENT_BUS_NAME: !Ref EventBus
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OrdersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Payment3pTable
+        - EventBridgePutEventsPolicy:
+            EventBusName: !Ref EventBus
+
+Outputs:
+  ApiUrl:
+    Description: ecommerce REST API endpoint URL (stage path appended)
+    Value: !Sub "https://${EcommerceApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiUrl"
+
+  UserPoolId:
+    Description: Cognito User Pool replacing the monolith's /api/auth/register + /login + /refresh + /me
+    Value: !Ref CognitoUserPool
+    Export:
+      Name: !Sub "${AWS::StackName}-UserPoolId"
+
+  UserPoolClientId:
+    Description: Cognito User Pool Client ID (public client, GenerateSecret false)
+    Value: !Ref CognitoUserPoolClient
+    Export:
+      Name: !Sub "${AWS::StackName}-UserPoolClientId"
+
+  ProductsTableName:
+    Description: ecommerce-products (product catalog (GET /api/products*, warehouse/order reads))
+    Value: !Ref ProductsTable
+    Export:
+      Name: !Sub "${AWS::StackName}-ProductsTableName"
+
+  OrdersTableName:
+    Description: ecommerce-orders (orders, userId = Cognito sub)
+    Value: !Ref OrdersTable
+    Export:
+      Name: !Sub "${AWS::StackName}-OrdersTableName"
+
+  DeliveryTableName:
+    Description: ecommerce-delivery (delivery records keyed by orderId)
+    Value: !Ref DeliveryTable
+    Export:
+      Name: !Sub "${AWS::StackName}-DeliveryTableName"
+
+  WarehouseTableName:
+    Description: ecommerce-warehouse (packaging request rows (one per order+product plus __metadata))
+    Value: !Ref WarehouseTable
+    Export:
+      Name: !Sub "${AWS::StackName}-WarehouseTableName"
+
+  Payment3pTableName:
+    Description: ecommerce-payment-3p (simulated third-party payment authorisations)
+    Value: !Ref Payment3pTable
+    Export:
+      Name: !Sub "${AWS::StackName}-Payment3pTableName"
+
+  EventBusName:
+    Description: C1 order event bus
+    Value: !Ref EventBus
+    Export:
+      Name: !Sub "${AWS::StackName}-EventBusName"
+
+  WarehouseCreateQueueUrl:
+    Description: SQS queue for OrderCreated -> warehouse packaging
+    Value: !Ref WarehouseCreateQueue
+    Export:
+      Name: !Sub "${AWS::StackName}-WarehouseCreateQueueUrl"
+
+  DeliveryCreateQueueUrl:
+    Description: SQS queue for PackagingCompleted -> delivery creation
+    Value: !Ref DeliveryCreateQueue
+    Export:
+      Name: !Sub "${AWS::StackName}-DeliveryCreateQueueUrl"
+
+  SettlementStateMachineArn:
+    Description: Step Functions settlement workflow
+    Value: !Ref SettlementStateMachine
+    Export:
+      Name: !Sub "${AWS::StackName}-SettlementStateMachineArn"

@@ -1,0 +1,492 @@
+{
+  "prices": {
+    "lambda_gb": 1.33334e-05,
+    "lambda_req": 2e-07,
+    "ddb_r": 1.25e-07,
+    "ddb_w": 6.25e-07,
+    "api": 3.5e-06,
+    "sqs": 4e-07,
+    "event": 1e-06,
+    "sfn_std_transition": 2.5e-05,
+    "sfn_exp_req": 1e-06,
+    "sfn_exp_gbs": 1.667e-05
+  },
+  "api_requests": {
+    "std": 421,
+    "exp": 407,
+    "inl": 403
+  },
+  "cost": {
+    "std": {
+      "metrics": {
+        "functions": {
+          "DeliveryCompleteFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 24.4,
+            "warm_p90_ms": 34.9,
+            "warm_n": 20,
+            "init_p50_ms": 312.6,
+            "max_memory_mb": 94
+          },
+          "DeliveryCreateFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 14.2,
+            "warm_p90_ms": 23.0,
+            "warm_n": 20,
+            "init_p50_ms": 312.1,
+            "max_memory_mb": 92
+          },
+          "DeliveryGetFunction": {
+            "invocations": 42,
+            "cold": 1,
+            "warm_p50_ms": 6.7,
+            "warm_p90_ms": 7.7,
+            "warm_n": 41,
+            "init_p50_ms": 323.2,
+            "max_memory_mb": 94
+          },
+          "DeliveryStartFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 36.9,
+            "warm_p90_ms": 43.5,
+            "warm_n": 20,
+            "init_p50_ms": 265.3,
+            "max_memory_mb": 94
+          },
+          "OrderGetFunction": {
+            "invocations": 63,
+            "cold": 1,
+            "warm_p50_ms": 8.4,
+            "warm_p90_ms": 8.9,
+            "warm_n": 62,
+            "init_p50_ms": 334.8,
+            "max_memory_mb": 94
+          },
+          "OrdersCreateFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 48.3,
+            "warm_p90_ms": 132.2,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 98
+          },
+          "OrdersDeliveryPricingFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 1.8,
+            "warm_p90_ms": 2.1,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 36
+          },
+          "PackagingRequestCompleteFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 44.9,
+            "warm_p90_ms": 58.1,
+            "warm_n": 20,
+            "init_p50_ms": 318.1,
+            "max_memory_mb": 101
+          },
+          "PackagingRequestGetFunction": {
+            "invocations": 42,
+            "cold": 1,
+            "warm_p50_ms": 5.9,
+            "warm_p90_ms": 6.9,
+            "warm_n": 41,
+            "init_p50_ms": 253.5,
+            "max_memory_mb": 95
+          },
+          "PackagingRequestStartFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 31.5,
+            "warm_p90_ms": 41.3,
+            "warm_n": 20,
+            "init_p50_ms": 339.0,
+            "max_memory_mb": 97
+          },
+          "Payment3pCheckFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 6.9,
+            "warm_p90_ms": 8.7,
+            "warm_n": 20,
+            "init_p50_ms": 270.9,
+            "max_memory_mb": 94
+          },
+          "Payment3pPreauthFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 8.8,
+            "warm_p90_ms": 9.6,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 96
+          },
+          "ProductsListFunction": {
+            "invocations": 110,
+            "cold": 10,
+            "warm_p50_ms": 10.4,
+            "warm_p90_ms": 15.4,
+            "warm_n": 100,
+            "init_p50_ms": 311.4,
+            "max_memory_mb": 94
+          },
+          "SettlementFunction": {
+            "invocations": 63,
+            "cold": 1,
+            "warm_p50_ms": 9.5,
+            "warm_p90_ms": 25.3,
+            "warm_n": 62,
+            "init_p50_ms": 320.3,
+            "max_memory_mb": 94
+          },
+          "WarehouseCreateFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 31.0,
+            "warm_p90_ms": 39.7,
+            "warm_n": 20,
+            "init_p50_ms": 251.5,
+            "max_memory_mb": 94
+          }
+        },
+        "invocations": 530,
+        "lambda_gb_seconds": 14.121,
+        "rru": 430.0,
+        "wru": 777.0
+      },
+      "cost": {
+        "lambda_duration": 0.0001882809414,
+        "lambda_requests": 0.000106,
+        "dynamodb": 0.000539375,
+        "api_gateway": 0.0014735,
+        "sqs": 5.04e-05,
+        "eventbridge": 6.3e-05,
+        "step_functions": 0.001575,
+        "total": 0.0039955559414
+      },
+      "per_1k_orders": 0.1998,
+      "lifecycle_p50_run1": 1581.97
+    },
+    "exp": {
+      "metrics": {
+        "functions": {
+          "DeliveryCompleteFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 22.8,
+            "warm_p90_ms": 41.4,
+            "warm_n": 20,
+            "init_p50_ms": 232.1,
+            "max_memory_mb": 98
+          },
+          "DeliveryCreateFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 18.9,
+            "warm_p90_ms": 25.2,
+            "warm_n": 20,
+            "init_p50_ms": 352.3,
+            "max_memory_mb": 92
+          },
+          "DeliveryGetFunction": {
+            "invocations": 42,
+            "cold": 1,
+            "warm_p50_ms": 6.3,
+            "warm_p90_ms": 7.0,
+            "warm_n": 41,
+            "init_p50_ms": 308.5,
+            "max_memory_mb": 96
+          },
+          "DeliveryStartFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 38.2,
+            "warm_p90_ms": 43.2,
+            "warm_n": 20,
+            "init_p50_ms": 341.0,
+            "max_memory_mb": 95
+          },
+          "OrderGetFunction": {
+            "invocations": 44,
+            "cold": 1,
+            "warm_p50_ms": 6.5,
+            "warm_p90_ms": 7.3,
+            "warm_n": 43,
+            "init_p50_ms": 263.3,
+            "max_memory_mb": 94
+          },
+          "OrdersCreateFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 54.0,
+            "warm_p90_ms": 60.3,
+            "warm_n": 20,
+            "init_p50_ms": 357.2,
+            "max_memory_mb": 94
+          },
+          "OrdersDeliveryPricingFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 1.8,
+            "warm_p90_ms": 2.0,
+            "warm_n": 20,
+            "init_p50_ms": 81.5,
+            "max_memory_mb": 32
+          },
+          "PackagingRequestCompleteFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 38.1,
+            "warm_p90_ms": 51.2,
+            "warm_n": 20,
+            "init_p50_ms": 315.0,
+            "max_memory_mb": 99
+          },
+          "PackagingRequestGetFunction": {
+            "invocations": 43,
+            "cold": 1,
+            "warm_p50_ms": 5.8,
+            "warm_p90_ms": 6.8,
+            "warm_n": 42,
+            "init_p50_ms": 199.6,
+            "max_memory_mb": 94
+          },
+          "PackagingRequestStartFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 34.4,
+            "warm_p90_ms": 38.5,
+            "warm_n": 20,
+            "init_p50_ms": 325.5,
+            "max_memory_mb": 95
+          },
+          "Payment3pCheckFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 6.9,
+            "warm_p90_ms": 7.6,
+            "warm_n": 20,
+            "init_p50_ms": 336.1,
+            "max_memory_mb": 92
+          },
+          "Payment3pPreauthFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 8.2,
+            "warm_p90_ms": 9.4,
+            "warm_n": 20,
+            "init_p50_ms": 320.0,
+            "max_memory_mb": 96
+          },
+          "ProductsListFunction": {
+            "invocations": 110,
+            "cold": 10,
+            "warm_p50_ms": 11.6,
+            "warm_p90_ms": 15.5,
+            "warm_n": 100,
+            "init_p50_ms": 320.3,
+            "max_memory_mb": 94
+          },
+          "SettlementFunction": {
+            "invocations": 63,
+            "cold": 1,
+            "warm_p50_ms": 9.0,
+            "warm_p90_ms": 26.2,
+            "warm_n": 62,
+            "init_p50_ms": 316.8,
+            "max_memory_mb": 96
+          },
+          "WarehouseCreateFunction": {
+            "invocations": 21,
+            "cold": 1,
+            "warm_p50_ms": 34.0,
+            "warm_p90_ms": 38.9,
+            "warm_n": 20,
+            "init_p50_ms": 307.9,
+            "max_memory_mb": 94
+          }
+        },
+        "invocations": 512,
+        "lambda_gb_seconds": 15.385,
+        "rru": 421.0,
+        "wru": 777.0
+      },
+      "cost": {
+        "lambda_duration": 0.000205134359,
+        "lambda_requests": 0.0001024,
+        "dynamodb": 0.0005382500000000001,
+        "api_gateway": 0.0014245,
+        "sqs": 5.04e-05,
+        "eventbridge": 6.3e-05,
+        "step_functions": 2.545713499875e-05,
+        "total": 0.00240914149399875
+      },
+      "per_1k_orders": 0.1205,
+      "lifecycle_p50_run1": 1300.06
+    },
+    "inl": {
+      "metrics": {
+        "functions": {
+          "DeliveryCompleteFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 25.4,
+            "warm_p90_ms": 30.1,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 98
+          },
+          "DeliveryCreateFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 15.0,
+            "warm_p90_ms": 23.1,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 95
+          },
+          "DeliveryGetFunction": {
+            "invocations": 42,
+            "cold": 0,
+            "warm_p50_ms": 6.2,
+            "warm_p90_ms": 6.8,
+            "warm_n": 42,
+            "init_p50_ms": null,
+            "max_memory_mb": 94
+          },
+          "DeliveryStartFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 38.8,
+            "warm_p90_ms": 44.9,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 96
+          },
+          "OrderGetFunction": {
+            "invocations": 42,
+            "cold": 0,
+            "warm_p50_ms": 5.9,
+            "warm_p90_ms": 6.5,
+            "warm_n": 42,
+            "init_p50_ms": null,
+            "max_memory_mb": 94
+          },
+          "OrdersCreateFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 50.4,
+            "warm_p90_ms": 71.9,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 97
+          },
+          "OrdersDeliveryPricingFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 1.8,
+            "warm_p90_ms": 1.9,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 32
+          },
+          "PackagingRequestCompleteFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 46.3,
+            "warm_p90_ms": 55.5,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 100
+          },
+          "PackagingRequestGetFunction": {
+            "invocations": 41,
+            "cold": 0,
+            "warm_p50_ms": 8.2,
+            "warm_p90_ms": 8.9,
+            "warm_n": 41,
+            "init_p50_ms": null,
+            "max_memory_mb": 96
+          },
+          "PackagingRequestStartFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 35.3,
+            "warm_p90_ms": 40.3,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 100
+          },
+          "Payment3pCheckFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 6.1,
+            "warm_p90_ms": 9.7,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 94
+          },
+          "Payment3pPreauthFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 7.7,
+            "warm_p90_ms": 9.6,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 97
+          },
+          "ProductsListFunction": {
+            "invocations": 110,
+            "cold": 9,
+            "warm_p50_ms": 10.3,
+            "warm_p90_ms": 15.1,
+            "warm_n": 101,
+            "init_p50_ms": 321.8,
+            "max_memory_mb": 94
+          },
+          "SettlementFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 41.1,
+            "warm_p90_ms": 46.7,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 96
+          },
+          "WarehouseCreateFunction": {
+            "invocations": 21,
+            "cold": 0,
+            "warm_p50_ms": 34.1,
+            "warm_p90_ms": 44.3,
+            "warm_n": 21,
+            "init_p50_ms": null,
+            "max_memory_mb": 95
+          }
+        },
+        "invocations": 466,
+        "lambda_gb_seconds": 9.17,
+        "rru": 419.0,
+        "wru": 777.0
+      },
+      "cost": {
+        "lambda_duration": 0.000122267278,
+        "lambda_requests": 9.32e-05,
+        "dynamodb": 0.0005380000000000001,
+        "api_gateway": 0.0014105,
+        "sqs": 5.04e-05,
+        "eventbridge": 6.3e-05,
+        "step_functions": 0.0,
+        "total": 0.002277367278
+      },
+      "per_1k_orders": 0.1139,
+      "lifecycle_p50_run1": 1309.93
+    }
+  }
+}

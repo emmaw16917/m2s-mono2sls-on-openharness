@@ -1,0 +1,1085 @@
+{
+  "started": 1795785130.645231,
+  "steps": [
+    {
+      "step": "delete_stack:m2s-ecommerce-b",
+      "ok": true,
+      "result": "m2s-ecommerce-b"
+    },
+    {
+      "step": "delete_stack:m2s-ecommerce-c1",
+      "ok": true,
+      "result": "m2s-ecommerce-c1"
+    },
+    {
+      "step": "stack_deleted:m2s-ecommerce-b",
+      "ok": true
+    },
+    {
+      "step": "stack_deleted:m2s-ecommerce-c1",
+      "ok": true
+    },
+    {
+      "step": "delete_table:ecommerce-products",
+      "ok": true,
+      "result": "ecommerce-products"
+    },
+    {
+      "step": "delete_table:ecommerce-orders",
+      "ok": true,
+      "result": "ecommerce-orders"
+    },
+    {
+      "step": "delete_table:ecommerce-delivery",
+      "ok": true,
+      "result": "ecommerce-delivery"
+    },
+    {
+      "step": "delete_table:ecommerce-warehouse",
+      "ok": true,
+      "result": "ecommerce-warehouse"
+    },
+    {
+      "step": "delete_table:ecommerce-payment-3p",
+      "ok": true,
+      "result": "ecommerce-payment-3p"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-products",
+      "ok": true,
+      "result": "m2s-ecommerce-c1-products"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-orders",
+      "ok": true,
+      "result": "m2s-ecommerce-c1-orders"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-delivery",
+      "ok": true,
+      "result": "m2s-ecommerce-c1-delivery"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-warehouse",
+      "ok": true,
+      "result": "m2s-ecommerce-c1-warehouse"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-c1-payment-3p",
+      "ok": true,
+      "result": "m2s-ecommerce-c1-payment-3p"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-a-users",
+      "ok": true,
+      "result": "m2s-ecommerce-a-users"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-a-products",
+      "ok": true,
+      "result": "m2s-ecommerce-a-products"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-a-orders",
+      "ok": true,
+      "result": "m2s-ecommerce-a-orders"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-a-delivery",
+      "ok": true,
+      "result": "m2s-ecommerce-a-delivery"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-a-warehouse",
+      "ok": true,
+      "result": "m2s-ecommerce-a-warehouse"
+    },
+    {
+      "step": "delete_table:m2s-ecommerce-a-payment-3p",
+      "ok": true,
+      "result": "m2s-ecommerce-a-payment-3p"
+    },
+    {
+      "step": "delete_cognito:us-east-1_9DJSuEW3R",
+      "ok": true,
+      "result": "us-east-1_9DJSuEW3R"
+    },
+    {
+      "step": "delete_cognito:us-east-1_6t10LTDjl",
+      "ok": true,
+      "result": "us-east-1_6t10LTDjl"
+    },
+    {
+      "step": "terminate_instances",
+      "ok": true,
+      "result": [
+        "i-080fc84fd37de2bf1",
+        "i-0aebba376c63a37de"
+      ]
+    },
+    {
+      "step": "instances_terminated",
+      "ok": true
+    },
+    {
+      "step": "delete_sg:sg-0351df84de75e43a4",
+      "ok": true,
+      "result": "sg-0351df84de75e43a4"
+    },
+    {
+      "step": "delete_sg:sg-07c7f1b74f39fce9e",
+      "ok": true,
+      "result": "sg-07c7f1b74f39fce9e"
+    },
+    {
+      "step": "delete_role_policy:ecommerce-a-runtime",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "9fb26655-c2a0-4700-9a30-2a23a7f1d4a7",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "date": "Fri, 27 Nov 2026 13:16:31 GMT",
+            "x-amzn-requestid": "9fb26655-c2a0-4700-9a30-2a23a7f1d4a7",
+            "content-type": "text/xml",
+            "content-length": "212"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "remove_role_from_profile",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "154db5be-684b-4d46-90d1-66485415fe6c",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "date": "Fri, 27 Nov 2026 13:16:32 GMT",
+            "x-amzn-requestid": "154db5be-684b-4d46-90d1-66485415fe6c",
+            "content-type": "text/xml",
+            "content-length": "238"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_instance_profile",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "9a3d9f9a-438d-47c8-82b1-1361e7737593",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "date": "Fri, 27 Nov 2026 13:16:33 GMT",
+            "x-amzn-requestid": "9a3d9f9a-438d-47c8-82b1-1361e7737593",
+            "content-type": "text/xml",
+            "content-length": "222"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "detach_ssm",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "fe6d5f14-609c-4e00-9c8c-60d66ae92309",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "date": "Fri, 27 Nov 2026 13:16:36 GMT",
+            "x-amzn-requestid": "fe6d5f14-609c-4e00-9c8c-60d66ae92309",
+            "content-type": "text/xml",
+            "content-length": "212"
+          },
+          "RetryAttempts": 1
+        }
+      }
+    },
+    {
+      "step": "delete_role",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "d0cedb1b-c898-4c65-9ce2-e8316bb2bee5",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "date": "Fri, 27 Nov 2026 13:16:36 GMT",
+            "x-amzn-requestid": "d0cedb1b-c898-4c65-9ce2-e8316bb2bee5",
+            "content-type": "text/xml",
+            "content-length": "200"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_bucket",
+      "ok": true,
+      "result": "m2s-ecommerce-a-code-882112174488-us-east-1"
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-DeliveryCompleteFunction-c1nCxYxBDKcZ",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "29a7864c-dfbe-44fd-8623-f5e4fbc4500b",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "29a7864c-dfbe-44fd-8623-f5e4fbc4500b",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:47 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-DeliveryFailFunction-sgHCSCDDq8uX",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "e53138f0-6943-4f68-bdc8-7b2396f08ef7",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "e53138f0-6943-4f68-bdc8-7b2396f08ef7",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:47 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-DeliveryGetFunction-6qI5xiOWm6E3",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "92e411ab-34f4-4baa-b473-19e409d350d1",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "92e411ab-34f4-4baa-b473-19e409d350d1",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:48 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-DeliveryListFunction-UozFrtn3e14E",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "c73a9abc-f7e7-4915-858e-a5211e8f5407",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "c73a9abc-f7e7-4915-858e-a5211e8f5407",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:49 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-DeliveryStartFunction-sXZzYnB46XZe",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "d4cbce07-7c9e-4b64-bc91-a6d35ea33beb",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "d4cbce07-7c9e-4b64-bc91-a6d35ea33beb",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:49 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-OrderDeleteFunction-DfhcQMA4gziJ",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "93511c88-9cc7-4215-8529-b05f9b781c61",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "93511c88-9cc7-4215-8529-b05f9b781c61",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:50 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-OrderGetFunction-FxRZq8D5NWlP",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "7a4735ab-b397-425a-8d98-cdb24f0a1bda",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "7a4735ab-b397-425a-8d98-cdb24f0a1bda",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:50 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-OrderUpdateFunction-c1YuhdGwDbbd",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "f28bdafc-c5ca-40dd-9247-fca6a45e26e3",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "f28bdafc-c5ca-40dd-9247-fca6a45e26e3",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:51 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-OrdersCreateFunction-r1z4QpIvjHjf",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "1d7e68ec-3a60-44f1-8829-c9f0e1e46c5a",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "1d7e68ec-3a60-44f1-8829-c9f0e1e46c5a",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:51 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-OrdersDeliveryPricingFunction-V7muNey2XQ5n",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "98de0f30-239e-40b6-8090-6bbe213bf271",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "98de0f30-239e-40b6-8090-6bbe213bf271",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:52 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-OrdersListFunction-kZWNUEQZd9si",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "6c7df449-a0a0-49c0-96a9-be15779d118c",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "6c7df449-a0a0-49c0-96a9-be15779d118c",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:52 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PackagingRequestCompleteFunction-WQwZGQsFfaS2",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "23e61078-9835-4604-82b6-c5d61c8d9188",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "23e61078-9835-4604-82b6-c5d61c8d9188",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:52 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PackagingRequestFailFunction-aZS63b3q2pEA",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "b5147243-679c-452a-a194-b3bb3b4ca76b",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "b5147243-679c-452a-a194-b3bb3b4ca76b",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:53 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PackagingRequestGetFunction-JoRn2q1DmszS",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "de0c3e94-77c2-47ea-8aa9-343ada7f889b",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "de0c3e94-77c2-47ea-8aa9-343ada7f889b",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:53 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PackagingRequestStartFunction-f4T4T7Ayb49B",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "aa115c88-fb74-46f4-bd6b-2966e3efcc65",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "aa115c88-fb74-46f4-bd6b-2966e3efcc65",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:54 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PackagingRequestUpdateProductFunct-kQHPGm7VA0n1",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "64aa8ac8-a280-4865-90a7-faa37ba7be60",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "64aa8ac8-a280-4865-90a7-faa37ba7be60",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:54 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PackagingRequestsListFunction-91J8BRTbgfb9",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "63b23b9d-ff05-4b04-98b8-a8c255cf8bda",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "63b23b9d-ff05-4b04-98b8-a8c255cf8bda",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:54 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-Payment3pCheckFunction-HKb80cSo4vWZ",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "13918b2c-cb38-4aa8-9c40-01ed8af993f9",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "13918b2c-cb38-4aa8-9c40-01ed8af993f9",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:55 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-Payment3pPreauthFunction-WUFlCF8tlgzX",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "8d52141d-9511-4055-958f-2843ba5a4ec8",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "8d52141d-9511-4055-958f-2843ba5a4ec8",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:56 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-PaymentValidateFunction-CLXjPa81IvIP",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "4e22993b-7233-4ae9-aae3-284d09d35d76",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "4e22993b-7233-4ae9-aae3-284d09d35d76",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:56 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-ProductGetFunction-Iwg1KFUGzuWY",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "bc0df7cd-ca99-49f4-981b-4af8aec6946b",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "bc0df7cd-ca99-49f4-981b-4af8aec6946b",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:56 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-ProductsByCategoryFunction-JCAAobq6PMdF",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "8d0065f9-9cab-46f0-b645-830f56961742",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "8d0065f9-9cab-46f0-b645-830f56961742",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:57 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-b-ProductsListFunction-PHz4tIvamY2i",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "02072f85-4215-4cf4-9e47-11751f65a3bd",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "02072f85-4215-4cf4-9e47-11751f65a3bd",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:16:57 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-DeliveryCompleteFunction-zc9tmfK15Lsd",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "c5586b99-7f38-4d4e-a8a4-d3a061edae14",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "c5586b99-7f38-4d4e-a8a4-d3a061edae14",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:00 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-DeliveryCreateFunction-oCYZqEZM7r2G",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "8c9cf7bb-3fbc-4aa8-a13f-6b8dc506f688",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "8c9cf7bb-3fbc-4aa8-a13f-6b8dc506f688",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:00 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-DeliveryFailFunction-MLxU5QQj2UCv",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "7cbcf2d2-be38-478f-8001-1ef4d6044f48",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "7cbcf2d2-be38-478f-8001-1ef4d6044f48",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:01 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-DeliveryGetFunction-Q51LhLv57Q3Z",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "c2b26ddc-f4fe-4ff6-9f0d-7758bb302dd1",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "c2b26ddc-f4fe-4ff6-9f0d-7758bb302dd1",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:01 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-DeliveryListFunction-PWcE9g486xHe",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "f9c99d1d-7d98-4705-bfd6-7295d3071f1f",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "f9c99d1d-7d98-4705-bfd6-7295d3071f1f",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:02 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-DeliveryStartFunction-z2fZPYdakStn",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "ae2e84d3-35ee-471c-a2e5-cd748a70b4cc",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "ae2e84d3-35ee-471c-a2e5-cd748a70b4cc",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:02 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-OrderDeleteFunction-rLbFjdQ07DDg",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "39f1694e-b73b-44f8-b430-d460115e120a",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "39f1694e-b73b-44f8-b430-d460115e120a",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:02 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-OrderGetFunction-XFpAOAD159zk",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "8656f605-0309-4fc5-820c-87c4e8ca911a",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "8656f605-0309-4fc5-820c-87c4e8ca911a",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:03 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-OrderUpdateFunction-hE8IIcrBjr4o",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "602db32d-3f54-48f8-9729-b16000163ea2",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "602db32d-3f54-48f8-9729-b16000163ea2",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:03 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-OrdersCreateFunction-sGwzuthJb2ai",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "3ab49edd-9f3c-4dc9-81e6-1f8c9b22c64c",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "3ab49edd-9f3c-4dc9-81e6-1f8c9b22c64c",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:04 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-OrdersDeliveryPricingFunction-siBaYVnNtmxX",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "066c07fc-100f-4916-b950-61be5dffbe27",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "066c07fc-100f-4916-b950-61be5dffbe27",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:05 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-OrdersListFunction-5ElJYQA00LGM",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "57722e43-ce41-4cc7-ae0a-6b76d1b896a6",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "57722e43-ce41-4cc7-ae0a-6b76d1b896a6",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:05 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PackagingRequestCompleteFunction-QDiqNISgWePm",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "1a3975e5-6a3a-439c-a63a-98f3b1b7740c",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "1a3975e5-6a3a-439c-a63a-98f3b1b7740c",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:06 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PackagingRequestFailFunction-0e8UC2xvpUO8",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "be6bed90-4433-47ee-9609-f98bac063aa5",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "be6bed90-4433-47ee-9609-f98bac063aa5",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:06 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PackagingRequestGetFunction-qRi7DGT9UMoR",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "df539d8b-d975-470b-a0c8-7592796050e7",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "df539d8b-d975-470b-a0c8-7592796050e7",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:06 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PackagingRequestStartFunction-SMX2M3r9TbOf",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "5eaca66b-bdac-4b22-900d-8d614ba8a4c6",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "5eaca66b-bdac-4b22-900d-8d614ba8a4c6",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:07 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PackagingRequestUpdateProductFunc-y2BM76cUYG0H",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "f532993a-1b29-474e-b71a-874ac572051f",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "f532993a-1b29-474e-b71a-874ac572051f",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:08 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PackagingRequestsListFunction-F7Rch7ywSpZt",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "21e13d7d-2d0d-45f4-bbde-ca92262eab46",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "21e13d7d-2d0d-45f4-bbde-ca92262eab46",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:08 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-Payment3pCheckFunction-tfwYH8GJ8ous",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "4dea5aac-5309-454b-ba64-8252d355b32f",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "4dea5aac-5309-454b-ba64-8252d355b32f",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:08 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-Payment3pPreauthFunction-zJh5UeNQCuRp",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "72390346-bd81-4066-a15b-c3d8dc226fcc",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "72390346-bd81-4066-a15b-c3d8dc226fcc",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:09 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-PaymentValidateFunction-UzFbxCM8zhzl",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "a8782f87-db73-4a25-b78a-e78bd6ee916c",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "a8782f87-db73-4a25-b78a-e78bd6ee916c",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:10 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-ProductGetFunction-DGyhqx6tfdtU",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "264eba91-1c55-44fe-9e9b-4fe52b603a68",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "264eba91-1c55-44fe-9e9b-4fe52b603a68",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:11 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-ProductsByCategoryFunction-daHZ4JJL0eoX",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "ced97d1f-abde-49f0-be0d-f3d52a3853c6",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "ced97d1f-abde-49f0-be0d-f3d52a3853c6",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:12 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-ProductsListFunction-9O5tlBrBNHyD",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "2d5e7cb8-5281-4d33-9d34-e1f0e41da579",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "2d5e7cb8-5281-4d33-9d34-e1f0e41da579",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:13 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-SettlementFunction-WbKvJBYogUBx",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "5ee8fe25-0f53-42f5-962b-f39134904674",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "5ee8fe25-0f53-42f5-962b-f39134904674",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:13 GMT",
+            "connection": "close"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    },
+    {
+      "step": "delete_log:/aws/lambda/m2s-ecommerce-c1-WarehouseCreateFunction-2RtKiEArkSFr",
+      "ok": true,
+      "result": {
+        "ResponseMetadata": {
+          "RequestId": "64b4eb8d-28f1-49be-8121-dbe632b2339e",
+          "HTTPStatusCode": 200,
+          "HTTPHeaders": {
+            "x-amzn-requestid": "64b4eb8d-28f1-49be-8121-dbe632b2339e",
+            "content-type": "application/x-amz-json-1.1",
+            "content-length": "0",
+            "date": "Fri, 27 Nov 2026 13:17:15 GMT"
+          },
+          "RetryAttempts": 0
+        }
+      }
+    }
+  ],
+  "errors": [],
+  "ended": 1795785436.7659192,
+  "verification": {
+    "stacks": [],
+    "instances": [
+      {
+        "id": "i-080fc84fd37de2bf1",
+        "state": "terminated"
+      },
+      {
+        "id": "i-0aebba376c63a37de",
+        "state": "terminated"
+      }
+    ],
+    "tables": [],
+    "buckets": [],
+    "log_groups": [],
+    "user_pools": [],
+    "apis": [],
+    "lambdas": [],
+    "queues": [],
+    "event_buses": [],
+    "state_machines": [],
+    "security_groups": []
+  },
+  "verified_at": 1795785472.5307248
+}

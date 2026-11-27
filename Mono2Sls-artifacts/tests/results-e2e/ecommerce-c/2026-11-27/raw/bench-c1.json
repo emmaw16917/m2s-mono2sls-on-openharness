@@ -1,0 +1,343 @@
+{
+  "target": "ecommerce_c1",
+  "config": "ecommerce-c1.json",
+  "started": 1795784319.5502896,
+  "read_warm": {
+    "requests": 10,
+    "workers": 2,
+    "wall_s": 0.22,
+    "throughput_per_s": 45.53,
+    "statuses": {
+      "200": 10
+    },
+    "latency_ms": {
+      "n": 10,
+      "p50": 32.93,
+      "p90": 47.78,
+      "p99": 47.78,
+      "mean": 41.71,
+      "max": 111.13
+    }
+  },
+  "reads": {
+    "requests": 100,
+    "workers": 10,
+    "wall_s": 1.139,
+    "throughput_per_s": 87.83,
+    "statuses": {
+      "200": 100
+    },
+    "latency_ms": {
+      "n": 100,
+      "p50": 36.72,
+      "p90": 84.42,
+      "p99": 795.85,
+      "mean": 69.03,
+      "max": 943.93
+    }
+  },
+  "orders": {
+    "n": 20,
+    "errors": [],
+    "create_ms": {
+      "n": 20,
+      "p50": 69.54,
+      "p90": 92.54,
+      "p99": 101.33,
+      "mean": 77.19,
+      "max": 149.75
+    },
+    "packaging_visible_ms": {
+      "n": 20,
+      "p50": 265.2,
+      "p90": 292.01,
+      "p99": 309.13,
+      "mean": 272.15,
+      "max": 312.49
+    },
+    "packaging_complete_ms": {
+      "n": 20,
+      "p50": 73.26,
+      "p90": 93.74,
+      "p99": 95.08,
+      "mean": 75.67,
+      "max": 101.26
+    },
+    "delivery_visible_ms": {
+      "n": 20,
+      "p50": 270.53,
+      "p90": 297.63,
+      "p99": 323.32,
+      "mean": 277.5,
+      "max": 373.29
+    },
+    "delivery_complete_ms": {
+      "n": 20,
+      "p50": 49.11,
+      "p90": 62.34,
+      "p99": 72.03,
+      "mean": 52.98,
+      "max": 75.99
+    },
+    "settle_ms": {
+      "n": 20,
+      "p50": 535.73,
+      "p90": 570.93,
+      "p99": 576.5,
+      "mean": 535.6,
+      "max": 604.66
+    },
+    "lifecycle_ms": {
+      "n": 20,
+      "p50": 1416.39,
+      "p90": 1508.81,
+      "p99": 1510.66,
+      "mean": 1419.97,
+      "max": 1570.48
+    },
+    "raw": [
+      {
+        "orderId": "f190b53f-e7ea-44a0-8e00-3c43b66bc1af",
+        "create_ms": 101.33,
+        "packaging_visible_ms": 265.98,
+        "packaging_start_ms": 77.77,
+        "packaging_complete_ms": 95.08,
+        "delivery_visible_ms": 297.63,
+        "delivery_start_ms": 65.52,
+        "delivery_complete_ms": 62.34,
+        "settle_ms": 604.66,
+        "lifecycle_ms": 1570.48
+      },
+      {
+        "orderId": "e5c85dcc-b849-4747-a612-f1745f555406",
+        "create_ms": 68.51,
+        "packaging_visible_ms": 291.47,
+        "packaging_start_ms": 57.58,
+        "packaging_complete_ms": 101.26,
+        "delivery_visible_ms": 323.32,
+        "delivery_start_ms": 54.78,
+        "delivery_complete_ms": 75.99,
+        "settle_ms": 535.73,
+        "lifecycle_ms": 1508.81
+      },
+      {
+        "orderId": "d29c3601-d286-4003-8b51-85f73427b2d4",
+        "create_ms": 70.42,
+        "packaging_visible_ms": 312.49,
+        "packaging_start_ms": 68.76,
+        "packaging_complete_ms": 59.89,
+        "delivery_visible_ms": 287.73,
+        "delivery_start_ms": 87.08,
+        "delivery_complete_ms": 47.51,
+        "settle_ms": 507.56,
+        "lifecycle_ms": 1441.61
+      },
+      {
+        "orderId": "a15413b3-b49d-47a5-9e5f-bfdcb911650b",
+        "create_ms": 64.96,
+        "packaging_visible_ms": 309.13,
+        "packaging_start_ms": 53.13,
+        "packaging_complete_ms": 85.04,
+        "delivery_visible_ms": 278.25,
+        "delivery_start_ms": 82.89,
+        "delivery_complete_ms": 52.86,
+        "settle_ms": 550.29,
+        "lifecycle_ms": 1476.74
+      },
+      {
+        "orderId": "db9f5fe5-789d-4a7e-8350-4a7cfef9f86c",
+        "create_ms": 74.74,
+        "packaging_visible_ms": 264.53,
+        "packaging_start_ms": 81.51,
+        "packaging_complete_ms": 84.11,
+        "delivery_visible_ms": 270.53,
+        "delivery_start_ms": 53.6,
+        "delivery_complete_ms": 48.08,
+        "settle_ms": 576.5,
+        "lifecycle_ms": 1453.77
+      },
+      {
+        "orderId": "30704751-342e-445b-83d3-9af9eda93c80",
+        "create_ms": 63.82,
+        "packaging_visible_ms": 268.6,
+        "packaging_start_ms": 59.11,
+        "packaging_complete_ms": 82.96,
+        "delivery_visible_ms": 281.92,
+        "delivery_start_ms": 70.38,
+        "delivery_complete_ms": 49.11,
+        "settle_ms": 544.16,
+        "lifecycle_ms": 1420.24
+      },
+      {
+        "orderId": "6c823877-1846-4f7c-861d-3d49107797be",
+        "create_ms": 69.54,
+        "packaging_visible_ms": 267.85,
+        "packaging_start_ms": 58.09,
+        "packaging_complete_ms": 64.81,
+        "delivery_visible_ms": 279.69,
+        "delivery_start_ms": 93.25,
+        "delivery_complete_ms": 45.83,
+        "settle_ms": 537.15,
+        "lifecycle_ms": 1416.39
+      },
+      {
+        "orderId": "de7e3fd4-b6c1-4fc9-b7aa-f9547427485a",
+        "create_ms": 149.75,
+        "packaging_visible_ms": 255.01,
+        "packaging_start_ms": 44.28,
+        "packaging_complete_ms": 62.46,
+        "delivery_visible_ms": 250.54,
+        "delivery_start_ms": 71.08,
+        "delivery_complete_ms": 72.03,
+        "settle_ms": 547.44,
+        "lifecycle_ms": 1452.74
+      },
+      {
+        "orderId": "fa2875e1-fb26-48b2-8d93-3a537c60b559",
+        "create_ms": 63.0,
+        "packaging_visible_ms": 259.4,
+        "packaging_start_ms": 45.59,
+        "packaging_complete_ms": 86.37,
+        "delivery_visible_ms": 280.35,
+        "delivery_start_ms": 112.35,
+        "delivery_complete_ms": 44.57,
+        "settle_ms": 517.42,
+        "lifecycle_ms": 1409.21
+      },
+      {
+        "orderId": "ac227de1-f389-4f31-9897-22add6152725",
+        "create_ms": 73.96,
+        "packaging_visible_ms": 259.71,
+        "packaging_start_ms": 64.19,
+        "packaging_complete_ms": 78.92,
+        "delivery_visible_ms": 253.21,
+        "delivery_start_ms": 88.03,
+        "delivery_complete_ms": 60.76,
+        "settle_ms": 442.94,
+        "lifecycle_ms": 1321.95
+      },
+      {
+        "orderId": "38888805-d390-41bd-9738-47727e34f310",
+        "create_ms": 77.87,
+        "packaging_visible_ms": 282.43,
+        "packaging_start_ms": 43.16,
+        "packaging_complete_ms": 93.74,
+        "delivery_visible_ms": 261.05,
+        "delivery_start_ms": 103.1,
+        "delivery_complete_ms": 53.76,
+        "settle_ms": 550.01,
+        "lifecycle_ms": 1465.28
+      },
+      {
+        "orderId": "1ebba6ce-84b4-4bef-ad2a-9576f9490996",
+        "create_ms": 70.61,
+        "packaging_visible_ms": 260.19,
+        "packaging_start_ms": 56.02,
+        "packaging_complete_ms": 66.77,
+        "delivery_visible_ms": 264.1,
+        "delivery_start_ms": 67.19,
+        "delivery_complete_ms": 47.39,
+        "settle_ms": 530.3,
+        "lifecycle_ms": 1362.74
+      },
+      {
+        "orderId": "98bcdd53-a612-4b85-a4c6-7240809b3ac2",
+        "create_ms": 84.02,
+        "packaging_visible_ms": 292.01,
+        "packaging_start_ms": 52.91,
+        "packaging_complete_ms": 74.04,
+        "delivery_visible_ms": 373.29,
+        "delivery_start_ms": 68.42,
+        "delivery_complete_ms": 42.05,
+        "settle_ms": 523.74,
+        "lifecycle_ms": 1510.66
+      },
+      {
+        "orderId": "8c56a207-52af-4bc9-94e0-6cc2eee56240",
+        "create_ms": 83.84,
+        "packaging_visible_ms": 254.51,
+        "packaging_start_ms": 49.32,
+        "packaging_complete_ms": 59.09,
+        "delivery_visible_ms": 254.06,
+        "delivery_start_ms": 48.76,
+        "delivery_complete_ms": 55.33,
+        "settle_ms": 550.74,
+        "lifecycle_ms": 1355.81
+      },
+      {
+        "orderId": "aa9ef6e8-a122-410a-83bb-6afd2c0ddc0d",
+        "create_ms": 64.49,
+        "packaging_visible_ms": 265.2,
+        "packaging_start_ms": 47.24,
+        "packaging_complete_ms": 70.21,
+        "delivery_visible_ms": 276.62,
+        "delivery_start_ms": 64.96,
+        "delivery_complete_ms": 53.81,
+        "settle_ms": 544.13,
+        "lifecycle_ms": 1386.83
+      },
+      {
+        "orderId": "f8a60e4b-e04e-4f7f-917c-ac9171d28ead",
+        "create_ms": 65.98,
+        "packaging_visible_ms": 250.17,
+        "packaging_start_ms": 78.28,
+        "packaging_complete_ms": 73.26,
+        "delivery_visible_ms": 292.22,
+        "delivery_start_ms": 70.48,
+        "delivery_complete_ms": 44.13,
+        "settle_ms": 524.54,
+        "lifecycle_ms": 1399.24
+      },
+      {
+        "orderId": "d624d905-5704-4ee5-9e81-83be92c369f2",
+        "create_ms": 69.23,
+        "packaging_visible_ms": 288.37,
+        "packaging_start_ms": 53.88,
+        "packaging_complete_ms": 75.7,
+        "delivery_visible_ms": 256.31,
+        "delivery_start_ms": 53.83,
+        "delivery_complete_ms": 46.14,
+        "settle_ms": 524.45,
+        "lifecycle_ms": 1368.09
+      },
+      {
+        "orderId": "6ad7315d-08fd-492f-9469-b9406662b7ee",
+        "create_ms": 67.77,
+        "packaging_visible_ms": 258.31,
+        "packaging_start_ms": 51.07,
+        "packaging_complete_ms": 72.49,
+        "delivery_visible_ms": 251.15,
+        "delivery_start_ms": 51.36,
+        "delivery_complete_ms": 54.15,
+        "settle_ms": 515.05,
+        "lifecycle_ms": 1321.51
+      },
+      {
+        "orderId": "b7a9a350-d71b-45a7-a67a-0e65075ce603",
+        "create_ms": 92.54,
+        "packaging_visible_ms": 276.99,
+        "packaging_start_ms": 51.45,
+        "packaging_complete_ms": 63.92,
+        "delivery_visible_ms": 260.74,
+        "delivery_start_ms": 71.26,
+        "delivery_complete_ms": 60.72,
+        "settle_ms": 570.93,
+        "lifecycle_ms": 1448.71
+      },
+      {
+        "orderId": "f60b0198-d62e-4417-99b8-1d25bf5237a4",
+        "create_ms": 67.37,
+        "packaging_visible_ms": 260.7,
+        "packaging_start_ms": 47.13,
+        "packaging_complete_ms": 63.34,
+        "delivery_visible_ms": 257.32,
+        "delivery_start_ms": 55.32,
+        "delivery_complete_ms": 43.01,
+        "settle_ms": 514.26,
+        "lifecycle_ms": 1308.65
+      }
+    ]
+  },
+  "ended": 1795784356.206506,
+  "wall_s": 36.66
+}

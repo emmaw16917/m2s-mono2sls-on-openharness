@@ -1,0 +1,353 @@
+{
+  "target": "ecommerce-b",
+  "timestamp": "2026-11-27T13:07:57.395Z",
+  "totalTests": 34,
+  "passed": 30,
+  "failed": 1,
+  "pending": 3,
+  "applicable": 31,
+  "passRate": "96.8",
+  "core": {
+    "total": 24,
+    "applicable": 24,
+    "passed": 23,
+    "failed": 1,
+    "pending": 0,
+    "passRate": "95.8"
+  },
+  "authCompatibility": {
+    "total": 3,
+    "applicable": 0,
+    "passed": 0,
+    "failed": 0,
+    "pending": 3,
+    "passRate": null
+  },
+  "asyncSemantics": {
+    "total": 2,
+    "applicable": 2,
+    "passed": 2,
+    "failed": 0,
+    "pending": 0,
+    "passRate": "100.0"
+  },
+  "robustness": {
+    "total": 5,
+    "applicable": 5,
+    "passed": 5,
+    "failed": 0,
+    "pending": 0,
+    "passRate": "100.0"
+  },
+  "duration": 117195,
+  "tests": [
+    {
+      "suite": "Auth Compatibility",
+      "name": "AUTH-01a: should register a user through the generated auth endpoint",
+      "tcId": "AUTH-01a",
+      "category": "auth",
+      "status": "pending",
+      "duration": null,
+      "failureMessages": []
+    },
+    {
+      "suite": "Auth Compatibility",
+      "name": "AUTH-02a: should login through the generated auth endpoint",
+      "tcId": "AUTH-02a",
+      "category": "auth",
+      "status": "pending",
+      "duration": null,
+      "failureMessages": []
+    },
+    {
+      "suite": "Auth Compatibility",
+      "name": "AUTH-03a: should return the current user through /auth/me",
+      "tcId": "AUTH-03a",
+      "category": "auth",
+      "status": "pending",
+      "duration": null,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract",
+      "name": "ROB-01: should deny warehouse access to a normal shopper",
+      "tcId": "ROB-01",
+      "category": "robustness",
+      "status": "passed",
+      "duration": 1321,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract",
+      "name": "ROB-02: should deny delivery access to a normal shopper",
+      "tcId": "ROB-02",
+      "category": "robustness",
+      "status": "passed",
+      "duration": 949,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-12a: should list packaging requests for warehouse staff",
+      "tcId": "TC-12a",
+      "category": "core",
+      "status": "failed",
+      "duration": 1162,
+      "failureMessages": [
+        "Error: expect(received).toContain(expected) // indexOf\n\nExpected value: \"47773726-5752-4bfd-aed7-47650a60d857\"\nReceived array: []\n    at Object.toContain (D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts\\tests\\e2e-test-suite-ecommerce\\tests\\warehouse-delivery.contract.test.js:71:19)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)"
+      ]
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-13a: should fetch a packaging request",
+      "tcId": "TC-13a",
+      "category": "core",
+      "status": "passed",
+      "duration": 657,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-14a: should start packaging",
+      "tcId": "TC-14a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1237,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-15a: should update packaging product quantity",
+      "tcId": "TC-15a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1975,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-16a: should complete packaging and create a delivery",
+      "tcId": "TC-16a",
+      "category": "core",
+      "status": "passed",
+      "duration": 3493,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-18a: should list deliveries for delivery staff",
+      "tcId": "TC-18a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1189,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-19a: should fetch a delivery",
+      "tcId": "TC-19a",
+      "category": "core",
+      "status": "passed",
+      "duration": 266,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-20a: should start delivery",
+      "tcId": "TC-20a",
+      "category": "core",
+      "status": "passed",
+      "duration": 2920,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Successful warehouse to delivery flow",
+      "name": "TC-21a: should complete delivery and finish the order",
+      "tcId": "TC-21a",
+      "category": "core",
+      "status": "passed",
+      "duration": 3576,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Failure paths",
+      "name": "TC-17a: should fail packaging and mark the order as PACKAGING_FAILED",
+      "tcId": "TC-17a",
+      "category": "core",
+      "status": "passed",
+      "duration": 4849,
+      "failureMessages": []
+    },
+    {
+      "suite": "Warehouse And Delivery Contract > Failure paths",
+      "name": "TC-22a: should fail delivery and mark the order as DELIVERY_FAILED",
+      "tcId": "TC-22a",
+      "category": "core",
+      "status": "passed",
+      "duration": 7470,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract",
+      "name": "TC-04a: should pre-authorize a payment token",
+      "tcId": "TC-04a",
+      "category": "core",
+      "status": "passed",
+      "duration": 715,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract",
+      "name": "TC-05a: should validate a fresh payment token through payment check",
+      "tcId": "TC-05a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1117,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract",
+      "name": "TC-06a: should reject delivery pricing without authentication",
+      "tcId": "TC-06a",
+      "category": "core",
+      "status": "passed",
+      "duration": 521,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract",
+      "name": "TC-06b: should compute delivery pricing for an authenticated user",
+      "tcId": "TC-06b",
+      "category": "core",
+      "status": "passed",
+      "duration": 596,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract > Authenticated order lifecycle",
+      "name": "TC-07b: should reject order creation without authentication",
+      "tcId": "TC-07b",
+      "category": "core",
+      "status": "passed",
+      "duration": 550,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract > Authenticated order lifecycle",
+      "name": "TC-07a: should create an order with a valid payment token",
+      "tcId": "TC-07a",
+      "category": "core",
+      "status": "passed",
+      "duration": 2640,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract > Authenticated order lifecycle",
+      "name": "TC-08a: should fetch the created order",
+      "tcId": "TC-08a",
+      "category": "core",
+      "status": "passed",
+      "duration": 350,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract > Authenticated order lifecycle",
+      "name": "TC-09a: should list the owner orders",
+      "tcId": "TC-09a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1636,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract > Authenticated order lifecycle",
+      "name": "TC-10a: should update an order and reduce the authorized amount",
+      "tcId": "TC-10a",
+      "category": "core",
+      "status": "passed",
+      "duration": 2870,
+      "failureMessages": []
+    },
+    {
+      "suite": "Orders Contract > Authenticated order lifecycle",
+      "name": "TC-11a: should delete an order that is still NEW",
+      "tcId": "TC-11a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1727,
+      "failureMessages": []
+    },
+    {
+      "suite": "Async Semantics",
+      "name": "ASYNC-01: should eventually materialize a packaging request after order creation",
+      "tcId": "ASYNC-01",
+      "category": "async",
+      "status": "passed",
+      "duration": 2618,
+      "failureMessages": []
+    },
+    {
+      "suite": "Async Semantics",
+      "name": "ASYNC-02: should eventually propagate delivery creation and final order completion",
+      "tcId": "ASYNC-02",
+      "category": "async",
+      "status": "passed",
+      "duration": 5430,
+      "failureMessages": []
+    },
+    {
+      "suite": "Robustness",
+      "name": "ROB-03: should reject invalid card numbers",
+      "tcId": "ROB-03",
+      "category": "robustness",
+      "status": "passed",
+      "duration": 712,
+      "failureMessages": []
+    },
+    {
+      "suite": "Robustness",
+      "name": "ROB-04: should reject an invalid payment token during order creation",
+      "tcId": "ROB-04",
+      "category": "robustness",
+      "status": "passed",
+      "duration": 1098,
+      "failureMessages": []
+    },
+    {
+      "suite": "Robustness",
+      "name": "ROB-05: should reject a wrong delivery price during order creation",
+      "tcId": "ROB-05",
+      "category": "robustness",
+      "status": "passed",
+      "duration": 1097,
+      "failureMessages": []
+    },
+    {
+      "suite": "Products Contract",
+      "name": "TC-01a: should list seeded products",
+      "tcId": "TC-01a",
+      "category": "core",
+      "status": "passed",
+      "duration": 635,
+      "failureMessages": []
+    },
+    {
+      "suite": "Products Contract",
+      "name": "TC-02a: should fetch a seeded product by id",
+      "tcId": "TC-02a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1750,
+      "failureMessages": []
+    },
+    {
+      "suite": "Products Contract",
+      "name": "TC-03a: should filter products by category",
+      "tcId": "TC-03a",
+      "category": "core",
+      "status": "passed",
+      "duration": 1444,
+      "failureMessages": []
+    }
+  ]
+}
