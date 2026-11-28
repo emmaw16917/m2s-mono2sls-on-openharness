@@ -1792,8 +1792,19 @@ class Dispatcher:
     def _task_by(self, *, mode: str | None = None, action: str | None = None, role: str | None = None,
                  upstream_of: str | None = None) -> str | None:
         pool = set(self.template.upstream(upstream_of)) if upstream_of else {t.id for t in self.template.tasks}
-        return next((t.id for t in self.template.tasks if t.id in pool and (mode is None or t.mode == mode)
-                     and (action is None or t.action == action) and (role is None or t.role == role)), None)
+        found = next((t.id for t in self.template.tasks if t.id in pool and (mode is None or t.mode == mode)
+                      and (action is None or t.action == action) and (role is None or t.role == role)), None)
+        if found is None and mode == "J1" and action is None:
+            # In split templates J1 is only a family; its shared child owns the
+            # assembled cases and is the task allowed to correct them after J2.
+            tasks = self.board.tasks()
+            for spec in self.template.tasks:
+                shared = f"{spec.id}-shared"
+                if (spec.mode == "J1" and spec.split != "none" and spec.split_shared
+                        and (role is None or spec.role == role) and shared in tasks
+                        and (upstream_of is None or upstream_of in self._downstream([shared]))):
+                    return shared
+        return found
 
     def _flow_action_failed(self, spec: TaskSpec, result: CheckResult) -> bool:
         """run_monolith FAIL is about the cases (a request or an identity preparation
@@ -1894,7 +1905,7 @@ class Dispatcher:
                            ids={k: [d["id"] for d in v] for k, v in groups.items() if v})
         j1 = self._task_by(mode="J1", upstream_of=j3)
         j2 = self._task_by(action="run_monolith", upstream_of=j3)
-        f2 = self._task_by(role="m2s-spec-annotator", upstream_of=j1) if j1 else None
+        f2 = self._task_by(role="m2s-spec-annotator", upstream_of=j1) if j1 in {t.id for t in self.template.tasks} else None
         fact_targets = {f2: groups["fact_error"]} if f2 else self._fact_targets(groups["fact_error"])
         keys = ("id", "case", "step", "request", "check", "predicted", "actual", "fact_refs", "reason", "fact_ref", "fix")
 
