@@ -445,6 +445,21 @@ class Dispatcher:
     # ------------------------------------------------------------------ main loop
 
     def run(self, max_cycles: int | None = None) -> int:
+        # A missing input dependency is an environment error, not a task for an
+        # LLM handler. Check before setup can launch mail/handlers/workers.
+        if any(t.action == "run_monolith" and self._in_stop_set(t.id) for t in self.template.tasks):
+            import judge
+
+            root = self.monolith
+            if root is None:
+                start = next((e for e in self.events.all() if e["type"] == "run_start"), {})
+                root = Path(start["monolith"]) if start.get("monolith") else None
+            if root is not None and not self._judge_settled():
+                try:
+                    judge.check_monolith_dependencies(root)
+                except judge.JudgeError as exc:
+                    self.log(f"Monolith dependency preflight failed: {exc}")
+                    return EXIT_ERROR
         self.setup()
         cycles = 0
         while True:
@@ -2102,12 +2117,16 @@ class Dispatcher:
             with coord_locks.hold_count("docker-rie", owner="run_monolith"):
                 r = judge.run_monolith(self.ws)
         except judge.JudgeError as exc:
-            return CheckResult("run_monolith", False, f"run_monolith: {exc}", detail={"status": "ERROR", "error": str(exc)})
+            return CheckResult("run_monolith", False, f"run_monolith: {exc}",
+                               detail={"status": "ERROR", "error": str(exc)}, relay=_clip(str(exc)))
         cov = (r.get("coverage") or {}).get("lines")
+        failure = {k: r[k] for k in ("error_log", "out_dir", "raw", "error", "stderr", "errors", "problems", "unstable")
+                   if r.get(k)}
         return CheckResult("run_monolith", r.get("status") == "PASS",
                            f"run_monolith {r.get('status')}: {r.get('cases')} cases, {r.get('fault_runs')} fault runs, "
                            f"{r.get('unstable_total', 0)} unstable, {len(r.get('problems') or [])} problems"
-                           + (f", coverage {cov}" if cov else ""), detail=r)
+                           + (f", coverage {cov}" if cov else ""), detail=r,
+                           relay="" if r.get("status") == "PASS" else _clip(json.dumps(failure, ensure_ascii=False, indent=1)))
 
     def _content_refusal(self, task_id: str) -> bool:
         spawn = self.events.last(task_id, "spawn")
