@@ -714,6 +714,30 @@ class Dispatcher:
                 if not in_scope(path, spec.scope) and not in_scope(path, ALWAYS_ALLOWED)
                 and not any(in_scope(path, scope) for scope in other_scopes)]
 
+    def _scope_peers(self, task_id: str, attempt: int, snapshot: str) -> list[str]:
+        """Other workers whose writes may occur in this whole-workspace diff.
+
+        Use durable events, not running handles: a peer may already have exited
+        or the dispatcher may have restarted before evaluating this snapshot.
+        The window ends at evaluation, not at the worker's exit.
+        """
+        events = self.events.all()
+        own = next((e for e in reversed(events) if e['type'] == 'spawn'
+                    and e.get('task') == task_id and e.get('attempt') == attempt
+                    and e.get('snapshot') == snapshot), None)
+        if own is None:
+            return ['unknown (missing spawn event)']
+        peers = set()
+        for i, start in enumerate(events):
+            if start['type'] != 'spawn' or start.get('task') == task_id:
+                continue
+            end = next((e for e in events[i + 1:] if e.get('task') == start['task']
+                        and ((e['type'] == 'worker_exit' and e.get('attempt') == start.get('attempt'))
+                             or e['type'] == 'cancelled')), None)
+            if end is None or end['seq'] > own['seq']:
+                peers.add(f"{start['task']}-a{start.get('attempt')}")
+        return sorted(peers)
+
     def _evaluate(self, spec: TaskSpec, attempt: int, sub: dict[str, Any] | None, snapshot: str, timed_out: bool) -> None:
         results: list[CheckResult] = []
 
@@ -724,7 +748,14 @@ class Dispatcher:
         for path in self._write_dispatcher_files():
             self.events.append("dispatcher_file_rewritten", task=spec.id, attempt=attempt, path=path)
         outside = self._write_scope_outside(spec, changes)
-        if outside:
+        peers = self._scope_peers(spec.id, attempt, snapshot) if outside else []
+        if outside and peers:
+            # A global diff is not write provenance. Do not restore somebody
+            # else's change or spend another attempt retrying an innocent task.
+            results.append(CheckResult("write_scope", False, "并发窗口内存在越界改动，写入归属无法确定",
+                                       detail={"paths": [p for _, p in outside], "peers": peers},
+                                       relay="保留越界改动供核查；不能仅凭共享快照认定当前 worker 写入。"))
+        elif outside:
             self.shadow.restore(snapshot, outside)
             shown = [p for _, p in outside if not (spec.line == "impl" and p.startswith("verification/"))]
             results.append(CheckResult("write_scope", False, f"{len(outside)} out-of-scope changes reverted",
@@ -779,6 +810,11 @@ class Dispatcher:
 
         if tools["repo_changed"] or tools["agents"]:
             self._escalate(spec.id, f"worker 修改了无法自动恢复的工具文件：{tools['repo_changed'] + tools['agents']}")
+            return
+        if outside and peers:
+            self.board.report_gate(spec.id, False)
+            self._escalate(spec.id, f"共享快照发现越界改动但写入归属不明；并发任务 {peers}。"
+                           "未按当前 worker 越界处理、未自动返工；具体路径见 checks 事件。")
             return
         if all(r.ok for r in results):
             self.log(f"{spec.id}: attempt {attempt} passed")
