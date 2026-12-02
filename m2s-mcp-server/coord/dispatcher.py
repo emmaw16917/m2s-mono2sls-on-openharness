@@ -1112,24 +1112,39 @@ class Dispatcher:
     def _on_handler_exit(self, handle: WorkerHandle, timed_out: bool) -> None:
         case: Case = handle.meta["case"]
         decision = case.decision()
+        if not isinstance(decision, dict):
+            decision = None
         task_id = case.task_id
         action = (decision or {}).get("action")
         if decision is not None and not timed_out:
             self._accept_rulings(case.case_id, 1)
         if case.kind == "review":
-            if action == "escalate":
-                self._human_gate(f"HUMAN_{task_id}", f"阶段复查要求人确认：{decision.get('rationale', '')}", self._next_tasks(task_id))
-                applied = "交给人确认后再继续"
-            elif action == "reroute" and decision.get("target") in {t.id for t in self.template.tasks} \
-                    and task_id in self.template.downstream(decision["target"]) \
-                    and self._rework_budget_ok(decision["target"]):
-                # A review finds a blocking defect in an earlier stage: send that
-                # stage back. _request_rework makes the reviewed task's closed
-                # downstream stale -> open, so it reruns once the target is fixed.
-                self._request_rework(decision["target"], decision.get("feedback", ""), reason="handler", by=case.case_id)
-                applied = f"退回 {decision['target']}"
+            reason = ""
+            if decision is None or timed_out:
+                reason = f"阶段复查没有有效完成（{case.case_id}，超时或决定缺失/无效）"
+            elif action == "ok":
+                applied = "继续"
+            elif action == "escalate":
+                reason = f"阶段复查要求人确认：{decision.get('rationale', '')}"
+            elif action == "reroute":
+                target = decision.get("target")
+                # Split children and their edges exist on the board, not in
+                # the template. Preserve upstream-only rework; an unsupported
+                # route must block rather than silently approve the review.
+                if not isinstance(target, str) or target not in self.board.tasks():
+                    reason = f"阶段复查无法退回 {target!r}：不是实际任务"
+                elif task_id not in self._downstream([target]):
+                    reason = f"阶段复查无法退回 {target}：不是 {task_id} 的上游任务"
+                elif not self._rework_budget_ok(target):
+                    reason = f"阶段复查无法退回 {target}：返工次数已用尽"
+                else:
+                    self._request_rework(target, decision.get("feedback", ""), reason="handler", by=case.case_id)
+                    applied = f"退回 {target}"
             else:
-                applied = "继续" if action == "ok" else f"处理者给出 {action!r}，复查只接受 ok/escalate/reroute，按继续处理"
+                reason = f"阶段复查决定 {action!r} 无效：只接受 ok/escalate/reroute"
+            if reason:
+                self._human_gate(f"HUMAN_{task_id}", reason, self.board.dependents(task_id))
+                applied = f"交给人确认后再继续：{reason}"
             self.cases.record(case, decision, applied)
             return
         if decision is None or timed_out:
