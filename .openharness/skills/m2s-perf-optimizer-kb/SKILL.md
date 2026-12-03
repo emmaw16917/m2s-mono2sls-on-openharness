@@ -32,6 +32,8 @@ disable-model-invocation: false
 
 不允许的改动写进 `perf_report.json` 的 `advisories`，附诊断数据；不要改。
 
+AWS 模式下，R5 的 run_config_verdict 仅作为配置预检，不能充当 evidence.aws；只有对应候选、基线和受影响函数均有真实 AWS 测量且判为 kept/kept_inconclusive 时才能保留。当前测量工具不能覆盖该纯配置变更时，回退该可选改动并写 advisory，保留预检证据；不要伪造 evidence.aws，也不要为触发测量而修改无关代码。M2S_AWS=0 时沿用原 A 档配置判决。
+
 ## 2. 四项正确性检查
 
 受影响的函数（改了代码的函数）每次都要跑完四项，不能第一项失败就停（分诊需要全部结果）：
