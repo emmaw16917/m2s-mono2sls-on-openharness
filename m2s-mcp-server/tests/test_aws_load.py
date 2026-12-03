@@ -3,6 +3,9 @@ The AWS calls themselves are not exercised here (no credentials in unit tests)."
 from __future__ import annotations
 
 import sys
+import json
+from types import SimpleNamespace
+import pytest
 from pathlib import Path
 
 M2S = Path(__file__).resolve().parent.parent
@@ -50,7 +53,7 @@ def test_output_finds_app_specific_cognito_keys():
 def test_load_dispatches_sqs_benchmarks(tmp_path: Path, monkeypatch):
     called = {}
 
-    def fake_sqs(bench, resources):
+    def fake_sqs(ws, bench, resources):
         called["resources"] = resources
         return {"samples": [1.0], "statuses": {"sent": 10}, "mode": "sqs"}
 
@@ -66,3 +69,55 @@ def test_app_name_follows_the_workspace(tmp_path: Path, monkeypatch):
     assert aws_load._app_name(tmp_path / "airline-o-aws") == "airline"
     monkeypatch.setenv("M2S_AWS_APP", "airline")
     assert aws_load._app_name(tmp_path / "bookstore-o-aws") == "airline"
+
+
+@pytest.mark.parametrize("queue_ref", ["!GetAtt WorkQueue.Arn", "{Fn::GetAtt: [WorkQueue, Arn]}",
+                                      "{Fn::GetAtt: WorkQueue.Arn}"])
+@pytest.mark.parametrize("refresh", [False, True])
+def test_sqs_load_targets_consumer_queue_not_first_queue(tmp_path, monkeypatch, queue_ref, refresh):
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output/template.yaml").write_text("""Resources:
+  Worker:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambdas/another-app/process-events/
+      Events:
+        Input:
+          Type: SQS
+          Properties:
+            Queue: """ + queue_ref + "\n", encoding="utf-8")
+    resources = {"DeadLetters": {"type": "AWS::SQS::Queue", "physical": "https://sqs.invalid/dead"},
+                 "WorkQueue": {"type": "AWS::SQS::Queue", "physical": "https://sqs.invalid/work"}}
+    sent = []
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *a, **k:
+        SimpleNamespace(send_message_batch=lambda **k: sent.append(k) or {})))
+    monkeypatch.setenv("M2S_AWS_WS", str(tmp_path))
+    monkeypatch.setenv("M2S_AWS_STACK", "test-stack")
+    monkeypatch.setenv("M2S_AWS_LOAD_REQUESTS", "1")
+    monkeypatch.setattr(aws_load.e2e_aws, "stack_info", lambda _: ({}, resources))
+    monkeypatch.setattr(aws_load.time, "sleep", lambda _: None)
+    bench = {"function": "process-events", "sqs": {"records": [{"body": {"orderId": "order"}}]}}
+    result = aws_load._load(tmp_path, bench, "https://api.invalid", {},
+                            {"DeadLetters": resources["DeadLetters"]} if refresh else resources)
+    assert result["queue"] == "https://sqs.invalid/work"
+    assert sent[0]["QueueUrl"] == result["queue"]
+    assert json.loads(sent[0]["Entries"][0]["MessageBody"])["orderId"].startswith("order-")
+
+
+@pytest.mark.parametrize("events", [{}, {"One": {"Type": "SQS", "Properties": {"Queue": "One.Arn"}},
+                                        "Two": {"Type": "SQS", "Properties": {"Queue": "Two.Arn"}}}])
+def test_sqs_load_refuses_missing_or_ambiguous_event_binding(tmp_path, monkeypatch, events):
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output/template.yaml").write_text(json.dumps({"Resources": {"Worker": {
+        "Type": "AWS::Serverless::Function", "Properties": {
+            "CodeUri": "lambdas/app/worker/", "Events": events}}}}), encoding="utf-8")
+    sent = []
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *a, **k:
+        SimpleNamespace(send_message_batch=lambda **k: sent.append(k) or {})))
+    monkeypatch.setenv("M2S_AWS_WS", str(tmp_path))
+    monkeypatch.setenv("M2S_AWS_LOAD_REQUESTS", "1")
+    monkeypatch.setattr(aws_load.time, "sleep", lambda _: None)
+    with pytest.raises(SystemExit, match="exactly one SQS"):
+        aws_load._load(tmp_path, {"function": "worker", "sqs": {"records": [{"body": {}}]}}, "", {},
+                        {"One": {"type": "AWS::SQS::Queue", "physical": "https://sqs.invalid/one"}})
+    assert not sent

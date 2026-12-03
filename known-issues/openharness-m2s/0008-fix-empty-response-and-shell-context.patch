@@ -1,0 +1,285 @@
+From 2102713d25d86be203cd888051ee6cd7fef685b3 Mon Sep 17 00:00:00 2001
+From: EchoWang-1 <3401290675@qq.com>
+Date: Sat, 28 Nov 2026 13:36:43 +0800
+Subject: [PATCH] fix: retry empty responses in place and report the execution
+ shell
+
+---
+ src/openharness/engine/query.py          | 23 +++++--
+ src/openharness/prompts/environment.py   | 14 +---
+ src/openharness/prompts/system_prompt.py |  7 +-
+ tests/test_engine/test_query_engine.py   | 81 ++++++++++++++++++++++++
+ tests/test_prompts/test_environment.py   | 12 +++-
+ tests/test_prompts/test_system_prompt.py |  8 +++
+ tests/test_utils/test_shell.py           |  1 +
+ 7 files changed, 127 insertions(+), 19 deletions(-)
+
+diff --git a/src/openharness/engine/query.py b/src/openharness/engine/query.py
+index 6ea99dd..4d6d7af 100644
+--- a/src/openharness/engine/query.py
++++ b/src/openharness/engine/query.py
+@@ -697,6 +697,7 @@ async def run_query(
+         return
+ 
+     turn_count = 0
++    empty_response_retried = False
+     while context.max_turns is None or turn_count < context.max_turns:
+         turn_count += 1
+         if effective_max_tokens != context.max_tokens and not reported_token_clamp:
+@@ -786,21 +787,31 @@ async def run_query(
+         if final_message is None:
+             raise RuntimeError("Model stream finished without a final message")
+ 
+-        coordinator_context_message: ConversationMessage | None = None
+-        if context.system_prompt.startswith("You are a **coordinator**."):
+-            if messages and messages[-1].role == "user" and messages[-1].text.startswith("# Coordinator User Context"):
+-                coordinator_context_message = messages.pop()
+-
+         if final_message.role == "assistant" and final_message.is_effectively_empty():
+             log.warning("dropping empty assistant message from provider response")
++            # A reasoning-only response can exhaust the output cap without any
++            # text or tools. Retry once in-place, retaining completed tool results
++            # and coordinator context. Count both usage and the attempted turn.
++            if not empty_response_retried and (context.max_turns is None or turn_count < context.max_turns):
++                empty_response_retried = True
++                yield StatusEvent(
++                    message="Model returned an empty assistant message; retrying once with the same context."
++                ), usage
++                continue
+             yield ErrorEvent(
+                 message=(
+                     "Model returned an empty assistant message. "
+-                    "The turn was ignored to keep the session healthy."
++                    "No further empty-response retry is available for this query."
+                 )
+             ), usage
+             return
+ 
++        empty_response_retried = False
++        coordinator_context_message: ConversationMessage | None = None
++        if context.system_prompt.startswith("You are a **coordinator**."):
++            if messages and messages[-1].role == "user" and messages[-1].text.startswith("# Coordinator User Context"):
++                coordinator_context_message = messages.pop()
++
+         messages.append(final_message)
+         yield AssistantTurnComplete(message=final_message, usage=usage), usage
+ 
+diff --git a/src/openharness/prompts/environment.py b/src/openharness/prompts/environment.py
+index af76f27..8b49fe2 100644
+--- a/src/openharness/prompts/environment.py
++++ b/src/openharness/prompts/environment.py
+@@ -7,7 +7,6 @@ from __future__ import annotations
+ 
+ import os
+ import platform
+-import shutil
+ import subprocess
+ import sys
+ from dataclasses import dataclass, field
+@@ -54,17 +53,10 @@ def detect_os() -> tuple[str, str]:
+ 
+ 
+ def detect_shell() -> str:
+-    """Detect the user's shell."""
+-    shell = os.environ.get("SHELL", "")
+-    if shell:
+-        return Path(shell).name
++    """Report the shell selected by the command tool, not the login shell."""
++    from openharness.utils.shell import resolve_shell_command
+ 
+-    # Fallback: check for common shells on PATH
+-    for candidate in ("bash", "zsh", "fish", "sh"):
+-        if shutil.which(candidate):
+-            return candidate
+-
+-    return "unknown"
++    return Path(resolve_shell_command("")[0]).name
+ 
+ 
+ def detect_git_info(cwd: str) -> tuple[bool, str | None]:
+diff --git a/src/openharness/prompts/system_prompt.py b/src/openharness/prompts/system_prompt.py
+index 7db8e3d..98fa474 100644
+--- a/src/openharness/prompts/system_prompt.py
++++ b/src/openharness/prompts/system_prompt.py
+@@ -5,6 +5,8 @@ Assembles the system prompt from environment info and user configuration.
+ 
+ from __future__ import annotations
+ 
++from pathlib import Path
++
+ from openharness.prompts.environment import EnvironmentInfo, get_environment_info
+ 
+ 
+@@ -66,13 +68,16 @@ def _format_environment_section(env: EnvironmentInfo) -> str:
+         "# Environment",
+         f"- OS: {env.os_name} {env.os_version}",
+         f"- Architecture: {env.platform_machine}",
+-        f"- Shell: {env.shell}",
++        f"- Shell: {env.shell} (used by the `bash` tool; the tool name does not imply Bash syntax)",
+         f"- Working directory: {env.cwd}",
+         f"- Date: {env.date}",
+         f"- Python: {env.python_version}",
+         f"- Python executable: {env.python_executable}",
+     ]
+ 
++    if Path(env.shell).stem.lower() in {"powershell", "pwsh"}:
++        lines.append("- Use PowerShell syntax: Get-Content / Select-Object / Select-String; "
++                     "Bash heredocs are not supported. Invoke a quoted executable path with &.")
+     if env.virtual_env:
+         lines.append(f"- Virtual environment: {env.virtual_env}")
+ 
+diff --git a/tests/test_engine/test_query_engine.py b/tests/test_engine/test_query_engine.py
+index 5e710ac..0c3f5b0 100644
+--- a/tests/test_engine/test_query_engine.py
++++ b/tests/test_engine/test_query_engine.py
+@@ -1549,3 +1549,84 @@ async def test_query_engine_drops_empty_assistant_messages(tmp_path: Path):
+     assert not any(isinstance(event, AssistantTurnComplete) for event in events)
+     assert len(engine.messages) == 1
+     assert engine.messages[0].role == "user"
++    assert engine.total_usage.input_tokens == 2
++    assert engine.total_usage.output_tokens == 2
++    assert sum(isinstance(event, StatusEvent) and "empty" in event.message for event in events) == 1
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("empty_content", [[], [TextBlock(text=" \n")]])
++async def test_empty_reply_retries_same_context_without_replaying_tools(tmp_path, empty_content):
++    registry = ToolRegistry()
++    registry.register(_OkTool())
++
++    class Client(FakeApiClient):
++        def __init__(self):
++            super().__init__([
++                _FakeResponse(ConversationMessage(role="assistant", content=[
++                    ToolUseBlock(id="once", name="ok_tool", input={})]), UsageSnapshot(input_tokens=2, output_tokens=3)),
++                _FakeResponse(ConversationMessage(role="assistant", content=empty_content),
++                              UsageSnapshot(input_tokens=5, output_tokens=16384)),
++                _FakeResponse(ConversationMessage(role="assistant", content=[TextBlock(text="done")]),
++                              UsageSnapshot(input_tokens=7, output_tokens=11)),
++            ])
++            self.histories = []
++            self.limits = []
++
++        async def stream_message(self, request):
++            self.histories.append([m.model_dump() for m in request.messages])
++            self.limits.append(request.max_tokens)
++            async for event in super().stream_message(request):
++                yield event
++
++    client = Client()
++    engine = QueryEngine(api_client=client, tool_registry=registry,
++                         permission_checker=PermissionChecker(PermissionSettings(mode=PermissionMode.FULL_AUTO)),
++                         cwd=tmp_path, model="fake", system_prompt="system")
++    events = [event async for event in engine.submit_message("run once")]
++    assert not any(isinstance(e, ErrorEvent) for e in events)
++    assert engine.messages[-1].text == "done"
++    assert sum(isinstance(e, ToolExecutionCompleted) for e in events) == 1
++    assert client.histories[1] == client.histories[2]
++    assert len(set(client.limits)) == 1
++    assert engine.total_usage.input_tokens == 14
++    assert engine.total_usage.output_tokens == 16398
++    assert all(not m.is_effectively_empty() for m in engine.messages)
++
++
++@pytest.mark.asyncio
++async def test_empty_reply_does_not_exceed_turn_limit(tmp_path):
++    engine = QueryEngine(api_client=EmptyAssistantApiClient(), tool_registry=ToolRegistry(),
++                         permission_checker=PermissionChecker(PermissionSettings(mode=PermissionMode.FULL_AUTO)),
++                         cwd=tmp_path, model="fake", system_prompt="system", max_turns=1)
++    events = [event async for event in engine.submit_message("hello")]
++    assert any(isinstance(e, ErrorEvent) for e in events)
++    assert engine.total_usage.input_tokens == 1
++
++
++@pytest.mark.asyncio
++async def test_empty_retry_preserves_coordinator_context(tmp_path):
++    from openharness.engine.query import run_query
++
++    messages = [ConversationMessage.from_user_text("hello"),
++                ConversationMessage.from_user_text("# Coordinator User Context\nworker context")]
++    before = [m.model_dump() for m in messages]
++
++    class Client(FakeApiClient):
++        async def stream_message(self, request):
++            assert [m.model_dump() for m in request.messages] == before
++            async for event in super().stream_message(request):
++                yield event
++
++    client = Client([
++        _FakeResponse(ConversationMessage(role="assistant", content=[]), UsageSnapshot(input_tokens=1)),
++        _FakeResponse(ConversationMessage(role="assistant", content=[TextBlock(text="done")]), UsageSnapshot(input_tokens=1)),
++    ])
++    context = QueryContext(api_client=client, tool_registry=ToolRegistry(),
++                           permission_checker=PermissionChecker(PermissionSettings(mode=PermissionMode.FULL_AUTO)),
++                           cwd=tmp_path, model="fake", system_prompt="You are a **coordinator**.",
++                           max_tokens=1024, tool_metadata={})
++    events = [e async for e, _ in run_query(context, messages)]
++    assert not any(isinstance(e, ErrorEvent) for e in events)
++    assert any(isinstance(e, AssistantTurnComplete) and e.message.text == "done" for e in events)
++    assert messages[-1].text.startswith("# Coordinator User Context")
+diff --git a/tests/test_prompts/test_environment.py b/tests/test_prompts/test_environment.py
+index 7466af5..61edca5 100644
+--- a/tests/test_prompts/test_environment.py
++++ b/tests/test_prompts/test_environment.py
+@@ -4,6 +4,7 @@ from __future__ import annotations
+ 
+ import subprocess
+ from pathlib import Path
++import pytest
+ 
+ from openharness.prompts.environment import (
+     EnvironmentInfo,
+@@ -23,12 +24,21 @@ def test_detect_os_returns_tuple():
+ 
+ def test_detect_shell_returns_string(monkeypatch):
+     monkeypatch.setenv("SHELL", "/bin/bash")
++    monkeypatch.setattr("openharness.utils.shell.resolve_shell_command", lambda _: ["/bin/bash", "-lc", ""])
+     assert detect_shell() == "bash"
+ 
+ 
+ def test_detect_shell_zsh(monkeypatch):
+     monkeypatch.setenv("SHELL", "/usr/bin/zsh")
+-    assert detect_shell() == "zsh"
++    monkeypatch.setattr("openharness.utils.shell.resolve_shell_command", lambda _: ["/bin/bash", "-lc", ""])
++    assert detect_shell() == "bash"  # the tool does not use the login shell
++
++
++@pytest.mark.parametrize("executable", ["C:/tools/pwsh.exe", "C:/Windows/cmd.exe", "/bin/sh", "/bin/bash"])
++def test_prompt_shell_matches_tool_resolution(monkeypatch, executable):
++    monkeypatch.setenv("SHELL", "/bin/zsh")
++    monkeypatch.setattr("openharness.utils.shell.resolve_shell_command", lambda _: [executable, "", ""])
++    assert detect_shell() == Path(executable).name
+ 
+ 
+ def test_detect_shell_fallback(monkeypatch):
+diff --git a/tests/test_prompts/test_system_prompt.py b/tests/test_prompts/test_system_prompt.py
+index 44e0f0d..1e8a121 100644
+--- a/tests/test_prompts/test_system_prompt.py
++++ b/tests/test_prompts/test_system_prompt.py
+@@ -66,3 +66,11 @@ def test_build_system_prompt_default_includes_base():
+     env = _make_env()
+     prompt = build_system_prompt(env=env)
+     assert "OpenHarness" in prompt
++
++
++def test_custom_worker_prompt_reports_powershell_tool_syntax():
++    prompt = build_system_prompt(custom_prompt="M2S worker", env=_make_env(shell="pwsh.exe", os_name="Windows"))
++    assert "Shell: pwsh.exe" in prompt and "used by the `bash` tool" in prompt
++    assert "Get-Content" in prompt and "Bash heredocs are not supported" in prompt
++    assert "Python executable:" in prompt
++    assert "Get-Content" not in build_system_prompt(env=_make_env(shell="bash"))
+diff --git a/tests/test_utils/test_shell.py b/tests/test_utils/test_shell.py
+index 14a6a52..6d75f3f 100644
+--- a/tests/test_utils/test_shell.py
++++ b/tests/test_utils/test_shell.py
+@@ -156,6 +156,7 @@ def test_bash_is_usable_returns_false_for_spawn_errors(monkeypatch):
+ @pytest.mark.asyncio
+ async def test_create_shell_subprocess_defaults_stdin_to_devnull(monkeypatch, tmp_path: Path):
+     captured: dict[str, object] = {}
++    monkeypatch.setattr("openharness.utils.shell.get_platform", lambda: "linux")
+ 
+     async def fake_create_subprocess_exec(*args, **kwargs):
+         captured["args"] = args
+-- 
+2.52.0.windows.1
+

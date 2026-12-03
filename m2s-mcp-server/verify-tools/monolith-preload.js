@@ -12,6 +12,7 @@
 
 const path = require('path');
 const http = require('http');
+const { pathToFileURL } = require('url');
 
 const endpoint = process.env.M2S_DDB_ENDPOINT;
 const appDir = process.cwd();
@@ -48,7 +49,8 @@ if (covPort) {
   const post = (method, params) => new Promise((resolve, reject) =>
     session.post(method, params || {}, (err, res) => (err ? reject(err) : resolve(res))));
   const ready = post('Profiler.enable').then(() => post('Profiler.startPreciseCoverage', { callCount: true, detailed: true }));
-  const appPrefix = 'file:///' + appDir.replace(/\\/g, '/').replace(/^\//, '');
+  // V8 reports encoded file URLs, including for Unicode, spaces, '#' and '%'.
+  const appPrefix = pathToFileURL(appDir + path.sep).href;
   const server = http.createServer(async (req, res) => {
     try {
       await ready;

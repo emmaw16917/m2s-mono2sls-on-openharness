@@ -1,0 +1,89 @@
+{
+  "kind": "curated publication copy, not full run archive",
+  "run": "bookstore-1127-a7c9",
+  "corrections": [
+    "machine paths and AWS account redacted",
+    "cost source wording",
+    "SQS latency guard wording",
+    "Removed two empty spec_relaxation objects and corrected matching ledger counts; no actual request deleted",
+    "Publication line endings normalized to LF; originals unchanged"
+  ],
+  "data_correction": "Removed two empty spec_relaxation objects; they are not actual requests. Matching ledger run requested/pending corrected to zero, totals recomputed. Original raw data retained locally.",
+  "files": [
+    {
+      "path": "output/final_report.md",
+      "original_sha256": "c684fee8b04cdf257195429e6253b841c145f7cf8eac47a96d357e9a81a4ec41",
+      "published_sha256": "8476acc48a9933be65794ccd882d3711d5c17576cb2fb405d233dc8b50de56c8"
+    },
+    {
+      "path": "output/perf_report.json",
+      "original_sha256": "f63bbc87d379a09f06f29398b9511da4ca8e603c77bd9c31b60e37be55568e74",
+      "published_sha256": "f1531e3bee46ef116bf2363d79042b5170291bf6f0d25afd381622e1a687cc4d"
+    },
+    {
+      "path": "storage/stage_reports/O2.json",
+      "original_sha256": "f551172475a8375efd737dad4bb4d02bf71dafa16b9a91814469ca1b1268751b",
+      "published_sha256": "196e16db3663e9df4517937e6c544f73bface092698fa2a3eaaa6d52ad28e34b"
+    },
+    {
+      "path": "verification/verdict_judge.json",
+      "original_sha256": "b2df4f702965d8e7c6344f63413ecd5a2850dac7c1d4b109cbd341093df68135",
+      "published_sha256": "c9bbe38fa7f3210e163cd23acc91223a20f1270722cbdd26ba294d4332e77107"
+    },
+    {
+      "path": "verification/verdict_delta.json",
+      "original_sha256": "efb21ef8baed212f1c9d28caa5aac1879111d623414872b099db512555ebf5c5",
+      "published_sha256": "4467fea6d6b688121f16f18417d11d9f4cf066c5146f63535309d5b8107e04c2"
+    },
+    {
+      "path": "verification/coverage/summary.json",
+      "original_sha256": "6fda907c8546f95e6186b21986501192c34e4e75b0c8b893ad759d3b554437eb",
+      "published_sha256": "3e664671a7a4b2fceef237176b24ab7913e480a48c7f0e8946a9c914c298b3d3"
+    },
+    {
+      "path": "perf/verdicts/config-20261203-155357.json",
+      "original_sha256": "7f227d91a0057ad99c45972b953438daf7d65c02066ee0063009f66736034c7e",
+      "published_sha256": "ee8a2531f762d2aa853dfdfe21251c01afac7ff5753b02752475758ab952a04d"
+    },
+    {
+      "path": "perf/proxy/O2-a3-verified-checks.json",
+      "original_sha256": "972fa0d60d08deeb9c4933926ef19fffa860c82e1d21384d8f0ef1151059871b",
+      "published_sha256": "dbe592fc867174167ec248814e33dd0bbda965a8ab1d7dc177364c0502e391c2"
+    },
+    {
+      "path": "perf/verdicts/bestsellers-batch-10-disjoint-aws-20261203-155141.json",
+      "original_sha256": "0b37ba1a112da48ef6143c6a153846533625b1d087c71e73e135b270a8e4fc7f",
+      "published_sha256": "31e34d54a8995e8dbe2110be1e447605e7eab242f75315d81cf8bb1ec87e2206"
+    },
+    {
+      "path": "perf/aws/candidate/pass1-b0.json",
+      "original_sha256": "4607c1348d7e4edf2259c7a3efbc4a0f244af7bf07231b6a8a0584344711d913",
+      "published_sha256": "7bcd266bbf112b45f26f842a20b83456743108d8b50cf73b77995b5cb055610b"
+    },
+    {
+      "path": "perf/aws/candidate/pass1-candidate.json",
+      "original_sha256": "e4eafbf3746528123d5eaaf69cd7408b19fd33f084fe4d5823996d2fc09e0d27",
+      "published_sha256": "1efc3a7feb3014ff76e2a781ec106343310e3968673bd70165d0ab7c629e9ad4"
+    },
+    {
+      "path": "perf/aws/candidate/pass2-b0.json",
+      "original_sha256": "ea9036061586dfcdd2d662a5e7ed6af73fe0b6f55bdd8d3aae4536f2ebecd00a",
+      "published_sha256": "eff63d6f875d117159a6d7f780fbb6984cffa39cd4fd4109eb300ff4361d072d"
+    },
+    {
+      "path": "perf/aws/candidate/pass2-candidate.json",
+      "original_sha256": "6c398bf6c89f7c098afa98454e2097dae03a0435d9ae384ad8e4f4a050739dbd",
+      "published_sha256": "6ff928f9655544b647706b563d57fa439081b8977bc610195b60b77f72da2e3d"
+    },
+    {
+      "path": "perf/aws/candidate/pass3-b0.json",
+      "original_sha256": "9f7e5f053c6952838052a5d950adf24703449d9926f22832a5fbd43fb19b2add",
+      "published_sha256": "920000bf40dcbec3bf38b1878f3780b875bfa1ef450f60c8931954f1b3dd2937"
+    },
+    {
+      "path": "perf/aws/candidate/pass3-candidate.json",
+      "original_sha256": "26cfce4d96b2e6a4e637631d06ac0ffeefac530e3134d256cd6bd96dee171af3",
+      "published_sha256": "08182d4e5fa0cd8e1c8717fd905e5c72319d49a113b9571668e60f6370654dd1"
+    }
+  ]
+}

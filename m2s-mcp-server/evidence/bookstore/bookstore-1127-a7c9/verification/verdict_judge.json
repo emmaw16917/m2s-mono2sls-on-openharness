@@ -1,0 +1,2617 @@
+{
+ "meta": {
+  "judge_version": 1,
+  "judge_frozen_at": "2026-11-28T06:09:30Z",
+  "code": {
+   "code": "working tree",
+   "head": "211fcef",
+   "uncommitted_output_changes": []
+  },
+  "mode": "rie",
+  "backend": "ddblocal",
+  "adapter_map_sha": "1d964de65a0824cbc4670a4ebdcbc4e6e0e96724329a040671f2077732757e8c",
+  "generated_at": "2026-12-03T08:12:18Z",
+  "seconds": 132.6,
+  "run_dir": "<project>\\.v\\bookstore-1127-a7c9\\judge\\20261203-161004-judge"
+ },
+ "status": "PASS",
+ "cases": {
+  "bestsellers-empty": {
+   "steps": {
+    "empty": {
+     "function": "bestsellers-list",
+     "endpoint": "GET /api/bestsellers",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/bestsellers",
+   "fact_refs": [
+    "GET /api/bestsellers#responses[0]",
+    "GET /api/bestsellers#business_rules[0]"
+   ]
+  },
+  "bestsellers-limit-20": {
+   "steps": {
+    "top20": {
+     "function": "bestsellers-list",
+     "endpoint": "GET /api/bestsellers",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/bestsellers",
+   "fact_refs": [
+    "GET /api/bestsellers#responses[0]",
+    "GET /api/bestsellers#business_rules[0]"
+   ]
+  },
+  "bestsellers-sorted": {
+   "steps": {
+    "ranking": {
+     "function": "bestsellers-list",
+     "endpoint": "GET /api/bestsellers",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/bestsellers",
+   "fact_refs": [
+    "GET /api/bestsellers#responses[0]",
+    "GET /api/bestsellers#business_rules[0]",
+    "GET /api/bestsellers#responses[1]",
+    "GET /api/bestsellers#business_rules[2]",
+    "GET /api/bestsellers#business_rules[1]"
+   ]
+  },
+  "book-by-id-404": {
+   "steps": {
+    "missing-book": {
+     "function": "books-get",
+     "endpoint": "GET /api/books/:id",
+     "status": {
+      "monolith": 404,
+      "target": 404
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/books/:id",
+   "fact_refs": [
+    "GET /api/books/:id#responses[1]",
+    "GET /api/books/:id#business_rules[1]"
+   ]
+  },
+  "book-by-id-happy": {
+   "steps": {
+    "get-book": {
+     "function": "books-get",
+     "endpoint": "GET /api/books/:id",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/books/:id",
+   "fact_refs": [
+    "GET /api/books/:id#responses[0]",
+    "GET /api/books/:id#business_rules[0]"
+   ]
+  },
+  "books-category-filter": {
+   "steps": {
+    "by-category": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "empty-category": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/books",
+   "fact_refs": [
+    "GET /api/books#responses[0]",
+    "GET /api/books#responses[1]",
+    "GET /api/books#business_rules[0]",
+    "GET /api/books#business_rules[1]"
+   ]
+  },
+  "books-scan-all": {
+   "steps": {
+    "all-books": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/books",
+   "fact_refs": [
+    "GET /api/books#responses[1]",
+    "GET /api/books#business_rules[0]",
+    "GET /api/books#business_rules[2]",
+    "GET /api/books#responses[2]",
+    "GET /api/books#business_rules[3]"
+   ]
+  },
+  "cart-add-and-read-back": {
+   "steps": {
+    "add": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-item": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-list": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/cart",
+   "fact_refs": [
+    "POST /api/cart#responses[1]",
+    "POST /api/cart#business_rules[1]",
+    "GET /api/cart/:bookId#responses[0]",
+    "GET /api/cart/:bookId#business_rules[0]",
+    "POST /api/cart#responses[2]",
+    "POST /api/cart#business_rules[3]"
+   ]
+  },
+  "cart-add-missing-fields": {
+   "steps": {
+    "missing-quantity": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "zero-quantity": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "missing-bookId": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "zero-price": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "cart-still-empty": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/cart",
+   "fact_refs": [
+    "POST /api/cart#responses[0]",
+    "POST /api/cart#business_rules[0]",
+    "GET /api/cart#responses[0]"
+   ]
+  },
+  "cart-add-overwrites-and-ignores-customerId": {
+   "steps": {
+    "add-first": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "add-again": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-list": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "other-user-cart-empty": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/cart",
+   "fact_refs": [
+    "POST /api/cart#responses[1]",
+    "POST /api/cart#business_rules[1]",
+    "POST /api/cart#business_rules[2]",
+    "GET /api/cart#responses[0]",
+    "GET /api/cart#business_rules[0]"
+   ]
+  },
+  "cart-delete-removes-item": {
+   "steps": {
+    "add": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "remove": {
+     "function": "cart-remove",
+     "endpoint": "DELETE /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-item": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 404,
+      "target": 404
+     },
+     "verdict": "pass"
+    },
+    "read-list": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "DELETE /api/cart",
+   "fact_refs": [
+    "DELETE /api/cart#responses[1]",
+    "DELETE /api/cart#business_rules[1]",
+    "DELETE /api/cart#business_rules[2]",
+    "POST /api/cart#responses[1]",
+    "GET /api/cart/:bookId#responses[1]",
+    "DELETE /api/cart#responses[2]",
+    "DELETE /api/cart#business_rules[3]"
+   ]
+  },
+  "cart-delete-validation-and-other-user": {
+   "steps": {
+    "delete-without-bookId": {
+     "function": "cart-remove",
+     "endpoint": "DELETE /api/cart",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "u2-adds": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u1-deletes": {
+     "function": "cart-remove",
+     "endpoint": "DELETE /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u2-cart-unchanged": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "DELETE /api/cart",
+   "fact_refs": [
+    "DELETE /api/cart#responses[0]",
+    "DELETE /api/cart#responses[1]",
+    "DELETE /api/cart#business_rules[0]",
+    "DELETE /api/cart#business_rules[1]",
+    "DELETE /api/cart#business_rules[2]",
+    "GET /api/cart#responses[0]"
+   ]
+  },
+  "cart-item-404-and-isolation": {
+   "steps": {
+    "not-in-my-cart": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 404,
+      "target": 404
+     },
+     "verdict": "pass"
+    },
+    "u2-adds": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "other-user-item-404": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 404,
+      "target": 404
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/cart/:bookId",
+   "fact_refs": [
+    "GET /api/cart/:bookId#responses[1]",
+    "GET /api/cart/:bookId#business_rules[0]",
+    "GET /api/cart/:bookId#business_rules[1]",
+    "POST /api/cart#responses[1]"
+   ]
+  },
+  "cart-item-happy": {
+   "steps": {
+    "add": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-item": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/cart/:bookId",
+   "fact_refs": [
+    "GET /api/cart/:bookId#responses[0]",
+    "GET /api/cart/:bookId#business_rules[0]",
+    "POST /api/cart#responses[1]"
+   ]
+  },
+  "cart-list-only-own-items": {
+   "steps": {
+    "empty-cart": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u2-adds": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u1-cart-still-empty": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u2-cart-has-item": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/cart",
+   "fact_refs": [
+    "GET /api/cart#responses[0]",
+    "GET /api/cart#business_rules[0]",
+    "GET /api/cart#business_rules[1]",
+    "POST /api/cart#responses[1]",
+    "POST /api/cart#business_rules[1]"
+   ]
+  },
+  "cart-put-keeps-price": {
+   "steps": {
+    "add": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "update": {
+     "function": "cart-update",
+     "endpoint": "PUT /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-item": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "PUT /api/cart",
+   "fact_refs": [
+    "PUT /api/cart#responses[1]",
+    "PUT /api/cart#business_rules[2]",
+    "PUT /api/cart#business_rules[3]",
+    "POST /api/cart#responses[1]",
+    "GET /api/cart/:bookId#responses[0]"
+   ]
+  },
+  "cart-put-upsert-and-validation": {
+   "steps": {
+    "put-zero": {
+     "function": "cart-update",
+     "endpoint": "PUT /api/cart",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "cart-empty": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "put-new": {
+     "function": "cart-update",
+     "endpoint": "PUT /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-item": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-list": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "PUT /api/cart",
+   "fact_refs": [
+    "PUT /api/cart#responses[0]",
+    "PUT /api/cart#responses[1]",
+    "PUT /api/cart#business_rules[0]",
+    "PUT /api/cart#business_rules[1]",
+    "GET /api/cart/:bookId#responses[0]"
+   ]
+  },
+  "login-success": {
+   "steps": {
+    "login": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+    },
+    "me": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/login",
+   "fact_refs": [
+    "POST /api/auth/login#responses[3]",
+    "POST /api/auth/login#business_rules[4]",
+    "GET /api/auth/me#responses[4]"
+   ]
+  },
+  "login-validation-and-failures": {
+   "steps": {
+    "missing-password": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+    },
+    "unknown-email": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+    },
+    "wrong-password": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/login",
+   "fact_refs": [
+    "POST /api/auth/login#responses[0]",
+    "POST /api/auth/login#responses[1]",
+    "POST /api/auth/login#responses[2]",
+    "POST /api/auth/login#business_rules[0]",
+    "POST /api/auth/login#business_rules[2]",
+    "POST /api/auth/login#business_rules[3]",
+    "POST /api/auth/login#business_rules[1]"
+   ]
+  },
+  "me-success": {
+   "steps": {
+    "me": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "GET /api/auth/me",
+   "fact_refs": [
+    "GET /api/auth/me#responses[4]",
+    "GET /api/auth/me#business_rules[2]",
+    "GET /api/auth/me#business_rules[4]"
+   ]
+  },
+  "orders-after-create-and-isolation": {
+   "steps": {
+    "u1-order": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u1-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u2-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/orders",
+   "fact_refs": [
+    "GET /api/orders#responses[0]",
+    "GET /api/orders#business_rules[0]",
+    "GET /api/orders#business_rules[1]",
+    "POST /api/orders#responses[1]",
+    "POST /api/orders#business_rules[2]"
+   ]
+  },
+  "orders-create-happy-with-cart-clear": {
+   "steps": {
+    "add-to-cart": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "place-order": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "cart-item-gone": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 404,
+      "target": 404
+     },
+     "verdict": "pass"
+    },
+    "read-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/orders",
+   "fact_refs": [
+    "POST /api/orders#responses[1]",
+    "POST /api/orders#business_rules[2]",
+    "POST /api/orders#business_rules[3]",
+    "GET /api/orders#responses[0]",
+    "GET /api/cart/:bookId#responses[1]",
+    "POST /api/cart#responses[1]",
+    "POST /api/orders#responses[2]"
+   ]
+  },
+  "orders-empty": {
+   "steps": {
+    "empty": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/orders",
+   "fact_refs": [
+    "GET /api/orders#responses[0]",
+    "GET /api/orders#business_rules[0]"
+   ]
+  },
+  "orders-invalid-books-and-ignored-customerId": {
+   "steps": {
+    "missing-books": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "books-not-array": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "empty-books": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "orders-still-empty": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "order-with-customerId-override": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "u2-still-no-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/orders",
+   "fact_refs": [
+    "POST /api/orders#responses[0]",
+    "POST /api/orders#responses[1]",
+    "POST /api/orders#business_rules[0]",
+    "POST /api/orders#business_rules[2]",
+    "GET /api/orders#responses[0]"
+   ]
+  },
+  "refresh-issues-new-access-token": {
+   "steps": {
+    "register": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    },
+    "refresh": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/refresh is not served by the target: The Cognito client refreshes with its own refresh token (DECISIONS.md D-2/D-16). (replaced by cognito)"
+    },
+    "me": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/refresh",
+   "fact_refs": [
+    "POST /api/auth/refresh#responses[3]",
+    "POST /api/auth/refresh#business_rules[3]",
+    "POST /api/auth/register#responses[4]",
+    "GET /api/auth/me#responses[4]"
+   ]
+  },
+  "refresh-missing-and-invalid": {
+   "steps": {
+    "missing-token": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/refresh is not served by the target: The Cognito client refreshes with its own refresh token (DECISIONS.md D-2/D-16). (replaced by cognito)"
+    },
+    "garbage-token": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/refresh is not served by the target: The Cognito client refreshes with its own refresh token (DECISIONS.md D-2/D-16). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/refresh",
+   "fact_refs": [
+    "POST /api/auth/refresh#responses[0]",
+    "POST /api/auth/refresh#responses[1]",
+    "POST /api/auth/refresh#business_rules[0]",
+    "POST /api/auth/refresh#business_rules[1]"
+   ]
+  },
+  "register-duplicate-email": {
+   "steps": {
+    "duplicate": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    },
+    "me-still-original": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/register",
+   "fact_refs": [
+    "POST /api/auth/register#responses[3]",
+    "POST /api/auth/register#business_rules[3]"
+   ]
+  },
+  "register-success-then-me": {
+   "steps": {
+    "register": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    },
+    "me": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/register",
+   "fact_refs": [
+    "POST /api/auth/register#responses[4]",
+    "POST /api/auth/register#business_rules[4]",
+    "POST /api/auth/register#business_rules[5]",
+    "GET /api/auth/me#responses[4]",
+    "GET /api/auth/me#business_rules[4]"
+   ]
+  },
+  "register-validation-errors": {
+   "steps": {
+    "missing-password": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    },
+    "invalid-email": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    },
+    "short-password": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/register",
+   "fact_refs": [
+    "POST /api/auth/register#responses[0]",
+    "POST /api/auth/register#responses[1]",
+    "POST /api/auth/register#responses[2]",
+    "POST /api/auth/register#business_rules[0]",
+    "POST /api/auth/register#business_rules[1]",
+    "POST /api/auth/register#business_rules[2]"
+   ]
+  },
+  "search-by-name-and-author": {
+   "steps": {
+    "by-name": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "by-author-uppercase": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "by-category": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "by-category-unique": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/search",
+   "fact_refs": [
+    "GET /api/search#responses[1]",
+    "GET /api/search#business_rules[1]",
+    "GET /api/search#business_rules[2]",
+    "GET /api/search#business_rules[3]"
+   ]
+  },
+  "search-no-match-and-missing-q": {
+   "steps": {
+    "no-hit": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "missing-q": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    },
+    "empty-q": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 400,
+      "target": 400
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "GET /api/search",
+   "fact_refs": [
+    "GET /api/search#responses[0]",
+    "GET /api/search#responses[1]",
+    "GET /api/search#business_rules[0]",
+    "GET /api/search#business_rules[3]"
+   ]
+  },
+  "shared-auth-middleware-rejects-anonymous": {
+   "steps": {
+    "books-anon": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.books-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "book-by-id-anon": {
+     "function": "books-get",
+     "endpoint": "GET /api/books/:id",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.book-by-id-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "bestsellers-anon": {
+     "function": "bestsellers-list",
+     "endpoint": "GET /api/bestsellers",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.bestsellers-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "cart-anon": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.cart-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "cart-item-anon": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.cart-item-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "orders-anon": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.orders-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "search-anon": {
+     "function": "search-books",
+     "endpoint": "GET /api/search",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.search-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "cart-post-anon": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.cart-post-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "cart-put-anon": {
+     "function": "cart-update",
+     "endpoint": "PUT /api/cart",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.cart-put-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "cart-delete-anon": {
+     "function": "cart-remove",
+     "endpoint": "DELETE /api/cart",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.cart-delete-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "orders-post-anon": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a2-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.orders-post-anon.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "me-no-token": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    },
+    "me-bad-token": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "migration-change",
+   "endpoint": "GET /api/books",
+   "fact_refs": [
+    "GET /api/books#responses[3]",
+    "GET /api/books#business_rules[4]",
+    "GET /api/books/:id#responses[3]",
+    "GET /api/bestsellers#responses[2]",
+    "GET /api/cart#responses[2]",
+    "GET /api/cart/:bookId#responses[3]",
+    "GET /api/orders#responses[2]",
+    "GET /api/search#responses[3]",
+    "POST /api/cart#responses[3]",
+    "PUT /api/cart#responses[3]",
+    "DELETE /api/cart#responses[3]",
+    "POST /api/orders#responses[3]",
+    "GET /api/auth/me#responses[0]",
+    "GET /api/auth/me#responses[1]",
+    "GET /api/auth/me#business_rules[0]"
+   ]
+  },
+  "wb-books-malformed-authorization-header": {
+   "steps": {
+    "basic-scheme": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a3-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.basic-scheme.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "scheme-only": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a3-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.scheme-only.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "three-parts": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a3-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.three-parts.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    },
+    "lowercase-scheme": {
+     "function": "books-list",
+     "endpoint": "GET /api/books",
+     "status": {
+      "monolith": 401,
+      "target": 401
+     },
+     "answered_by": "API Gateway (unauthorized)",
+     "verdict": "migration-change",
+     "rulings": [
+      "R-A1-a3-1"
+     ],
+     "mismatches": [
+      {
+       "path": "steps.lowercase-scheme.body",
+       "why": "keys differ",
+       "missing": [
+        "error"
+       ],
+       "extra": [
+        "message"
+       ]
+      }
+     ]
+    }
+   },
+   "verdict": "migration-change",
+   "endpoint": "GET /api/books",
+   "fact_refs": [
+    "GET /api/books#responses[3]",
+    "GET /api/books#business_rules[4]"
+   ]
+  },
+  "wb-orders-duplicate-book-ids": {
+   "steps": {
+    "add-book-001": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "add-book-002": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "place-order": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-cart": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "read-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/orders",
+   "fact_refs": [
+    "POST /api/orders#responses[1]",
+    "POST /api/orders#business_rules[2]",
+    "POST /api/orders#business_rules[3]",
+    "GET /api/cart#responses[0]",
+    "GET /api/orders#responses[0]"
+   ]
+  },
+  "wb-orders-element-without-bookId-500": {
+   "steps": {
+    "add-to-cart": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "place-order": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 500,
+      "target": 500
+     },
+     "verdict": "pass"
+    },
+    "read-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "cart-unchanged": {
+     "function": "cart-list",
+     "endpoint": "GET /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/orders",
+   "fact_refs": [
+    "POST /api/orders#responses[2]",
+    "POST /api/orders#business_rules[1]",
+    "POST /api/orders#business_rules[5]",
+    "GET /api/orders#responses[0]",
+    "GET /api/cart#responses[0]"
+   ]
+  },
+  "wb-orders-element-without-quantity": {
+   "steps": {
+    "add-to-cart": {
+     "function": "cart-add",
+     "endpoint": "POST /api/cart",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "place-order": {
+     "function": "orders-create",
+     "endpoint": "POST /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    },
+    "cart-item-gone": {
+     "function": "cart-get-item",
+     "endpoint": "GET /api/cart/:bookId",
+     "status": {
+      "monolith": 404,
+      "target": 404
+     },
+     "verdict": "pass"
+    },
+    "read-orders": {
+     "function": "orders-list",
+     "endpoint": "GET /api/orders",
+     "status": {
+      "monolith": 200,
+      "target": 200
+     },
+     "verdict": "pass"
+    }
+   },
+   "verdict": "pass",
+   "endpoint": "POST /api/orders",
+   "fact_refs": [
+    "POST /api/orders#responses[1]",
+    "POST /api/orders#business_rules[1]",
+    "POST /api/orders#business_rules[4]",
+    "GET /api/orders#responses[0]",
+    "GET /api/cart/:bookId#responses[1]"
+   ]
+  },
+  "wb-register-default-name": {
+   "steps": {
+    "register": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+    },
+    "me": {
+     "function": null,
+     "endpoint": null,
+     "verdict": "dropped",
+     "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+    }
+   },
+   "verdict": "dropped",
+   "endpoint": "POST /api/auth/register",
+   "fact_refs": [
+    "POST /api/auth/register#responses[4]",
+    "POST /api/auth/register#business_rules[4]",
+    "GET /api/auth/me#responses[4]",
+    "GET /api/auth/me#business_rules[4]"
+   ]
+  }
+ },
+ "faults": {
+  "bestsellers-scan-fails": {
+   "bestsellers-sorted": {
+    "steps": {
+     "ranking": {
+      "function": "bestsellers-list",
+      "endpoint": "GET /api/bestsellers",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/bestsellers",
+    "fact_refs": [
+     "GET /api/bestsellers#responses[0]",
+     "GET /api/bestsellers#business_rules[0]",
+     "GET /api/bestsellers#responses[1]",
+     "GET /api/bestsellers#business_rules[2]",
+     "GET /api/bestsellers#business_rules[1]"
+    ]
+   }
+  },
+  "books-read-fails": {
+   "books-scan-all": {
+    "steps": {
+     "all-books": {
+      "function": "books-list",
+      "endpoint": "GET /api/books",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/books",
+    "fact_refs": [
+     "GET /api/books#responses[1]",
+     "GET /api/books#business_rules[0]",
+     "GET /api/books#business_rules[2]",
+     "GET /api/books#responses[2]",
+     "GET /api/books#business_rules[3]"
+    ]
+   },
+   "books-category-filter": {
+    "steps": {
+     "by-category": {
+      "function": "books-list",
+      "endpoint": "GET /api/books",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "empty-category": {
+      "function": "books-list",
+      "endpoint": "GET /api/books",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/books",
+    "fact_refs": [
+     "GET /api/books#responses[0]",
+     "GET /api/books#responses[1]",
+     "GET /api/books#business_rules[0]",
+     "GET /api/books#business_rules[1]"
+    ]
+   }
+  },
+  "cart-delete-network": {
+   "cart-delete-removes-item": {
+    "steps": {
+     "add": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "remove": {
+      "function": "cart-remove",
+      "endpoint": "DELETE /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "read-item": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 404,
+       "target": 404
+      },
+      "verdict": "pass"
+     },
+     "read-list": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "DELETE /api/cart",
+    "fact_refs": [
+     "DELETE /api/cart#responses[1]",
+     "DELETE /api/cart#business_rules[1]",
+     "DELETE /api/cart#business_rules[2]",
+     "POST /api/cart#responses[1]",
+     "GET /api/cart/:bookId#responses[1]",
+     "DELETE /api/cart#responses[2]",
+     "DELETE /api/cart#business_rules[3]"
+    ]
+   }
+  },
+  "cart-put-throttled-once": {
+   "cart-add-and-read-back": {
+    "steps": {
+     "add": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "read-item": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "read-list": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "POST /api/cart",
+    "fact_refs": [
+     "POST /api/cart#responses[1]",
+     "POST /api/cart#business_rules[1]",
+     "GET /api/cart/:bookId#responses[0]",
+     "GET /api/cart/:bookId#business_rules[0]",
+     "POST /api/cart#responses[2]",
+     "POST /api/cart#business_rules[3]"
+    ]
+   }
+  },
+  "login-users-read-fails": {
+   "login-validation-and-failures": {
+    "steps": {
+     "missing-password": {
+      "function": null,
+      "endpoint": null,
+      "verdict": "dropped",
+      "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+     },
+     "unknown-email": {
+      "function": null,
+      "endpoint": null,
+      "verdict": "dropped",
+      "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+     },
+     "wrong-password": {
+      "function": null,
+      "endpoint": null,
+      "verdict": "dropped",
+      "reason": "POST /api/auth/login is not served by the target: Cognito signIn/initiateAuth replaces it; there is no Lambda and no route (DECISIONS.md D-2). (replaced by cognito)"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": []
+    },
+    "rule_problems": [
+     "Bookstore-Users has no target table (cognito)"
+    ],
+    "verdict": "dropped",
+    "endpoint": "POST /api/auth/login",
+    "fact_refs": [
+     "POST /api/auth/login#responses[0]",
+     "POST /api/auth/login#responses[1]",
+     "POST /api/auth/login#responses[2]",
+     "POST /api/auth/login#business_rules[0]",
+     "POST /api/auth/login#business_rules[2]",
+     "POST /api/auth/login#business_rules[3]",
+     "POST /api/auth/login#business_rules[1]"
+    ]
+   }
+  },
+  "orders-put-fails": {
+   "orders-create-happy-with-cart-clear": {
+    "steps": {
+     "add-to-cart": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "place-order": {
+      "function": "orders-create",
+      "endpoint": "POST /api/orders",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "cart-item-gone": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "read-orders": {
+      "function": "orders-list",
+      "endpoint": "GET /api/orders",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "POST /api/orders",
+    "fact_refs": [
+     "POST /api/orders#responses[1]",
+     "POST /api/orders#business_rules[2]",
+     "POST /api/orders#business_rules[3]",
+     "GET /api/orders#responses[0]",
+     "GET /api/cart/:bookId#responses[1]",
+     "POST /api/cart#responses[1]",
+     "POST /api/orders#responses[2]"
+    ]
+   }
+  },
+  "wb-book-by-id-get-fails": {
+   "book-by-id-happy": {
+    "steps": {
+     "get-book": {
+      "function": "books-get",
+      "endpoint": "GET /api/books/:id",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/books/:id",
+    "fact_refs": [
+     "GET /api/books/:id#responses[0]",
+     "GET /api/books/:id#business_rules[0]"
+    ]
+   }
+  },
+  "wb-cart-add-put-fails": {
+   "cart-add-and-read-back": {
+    "steps": {
+     "add": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "read-item": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 404,
+       "target": 404
+      },
+      "verdict": "pass"
+     },
+     "read-list": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "POST /api/cart",
+    "fact_refs": [
+     "POST /api/cart#responses[1]",
+     "POST /api/cart#business_rules[1]",
+     "GET /api/cart/:bookId#responses[0]",
+     "GET /api/cart/:bookId#business_rules[0]",
+     "POST /api/cart#responses[2]",
+     "POST /api/cart#business_rules[3]"
+    ]
+   }
+  },
+  "wb-cart-delete-fails": {
+   "cart-delete-removes-item": {
+    "steps": {
+     "add": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "remove": {
+      "function": "cart-remove",
+      "endpoint": "DELETE /api/cart",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "read-item": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "read-list": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "DELETE /api/cart",
+    "fact_refs": [
+     "DELETE /api/cart#responses[1]",
+     "DELETE /api/cart#business_rules[1]",
+     "DELETE /api/cart#business_rules[2]",
+     "POST /api/cart#responses[1]",
+     "GET /api/cart/:bookId#responses[1]",
+     "DELETE /api/cart#responses[2]",
+     "DELETE /api/cart#business_rules[3]"
+    ]
+   }
+  },
+  "wb-cart-item-get-fails": {
+   "cart-item-happy": {
+    "steps": {
+     "add": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "read-item": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/cart/:bookId",
+    "fact_refs": [
+     "GET /api/cart/:bookId#responses[0]",
+     "GET /api/cart/:bookId#business_rules[0]",
+     "POST /api/cart#responses[1]"
+    ]
+   }
+  },
+  "wb-cart-list-query-fails": {
+   "cart-list-only-own-items": {
+    "steps": {
+     "empty-cart": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "u2-adds": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "u1-cart-still-empty": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "u2-cart-has-item": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/cart",
+    "fact_refs": [
+     "GET /api/cart#responses[0]",
+     "GET /api/cart#business_rules[0]",
+     "GET /api/cart#business_rules[1]",
+     "POST /api/cart#responses[1]",
+     "POST /api/cart#business_rules[1]"
+    ]
+   }
+  },
+  "wb-cart-update-fails": {
+   "cart-put-upsert-and-validation": {
+    "steps": {
+     "put-zero": {
+      "function": "cart-update",
+      "endpoint": "PUT /api/cart",
+      "status": {
+       "monolith": 400,
+       "target": 400
+      },
+      "verdict": "pass"
+     },
+     "cart-empty": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "put-new": {
+      "function": "cart-update",
+      "endpoint": "PUT /api/cart",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "read-item": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 404,
+       "target": 404
+      },
+      "verdict": "pass"
+     },
+     "read-list": {
+      "function": "cart-list",
+      "endpoint": "GET /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "PUT /api/cart",
+    "fact_refs": [
+     "PUT /api/cart#responses[0]",
+     "PUT /api/cart#responses[1]",
+     "PUT /api/cart#business_rules[0]",
+     "PUT /api/cart#business_rules[1]",
+     "GET /api/cart/:bookId#responses[0]"
+    ]
+   }
+  },
+  "wb-orders-bestseller-update-fails": {
+   "orders-create-happy-with-cart-clear": {
+    "steps": {
+     "add-to-cart": {
+      "function": "cart-add",
+      "endpoint": "POST /api/cart",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "place-order": {
+      "function": "orders-create",
+      "endpoint": "POST /api/orders",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     },
+     "cart-item-gone": {
+      "function": "cart-get-item",
+      "endpoint": "GET /api/cart/:bookId",
+      "status": {
+       "monolith": 404,
+       "target": 404
+      },
+      "verdict": "pass"
+     },
+     "read-orders": {
+      "function": "orders-list",
+      "endpoint": "GET /api/orders",
+      "status": {
+       "monolith": 200,
+       "target": 200
+      },
+      "verdict": "pass"
+     }
+    },
+    "table_differences": [
+     {
+      "path": "tables_after.Bookstore-Bestsellers",
+      "expected": [],
+      "actual": [
+       {
+        "salesCount": 2,
+        "bookId": "book-001"
+       }
+      ],
+      "why": "expected 0 items"
+     }
+    ],
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      false
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "POST /api/orders",
+    "fact_refs": [
+     "POST /api/orders#responses[1]",
+     "POST /api/orders#business_rules[2]",
+     "POST /api/orders#business_rules[3]",
+     "GET /api/orders#responses[0]",
+     "GET /api/cart/:bookId#responses[1]",
+     "POST /api/cart#responses[1]",
+     "POST /api/orders#responses[2]"
+    ]
+   }
+  },
+  "wb-orders-list-query-fails": {
+   "orders-empty": {
+    "steps": {
+     "empty": {
+      "function": "orders-list",
+      "endpoint": "GET /api/orders",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/orders",
+    "fact_refs": [
+     "GET /api/orders#responses[0]",
+     "GET /api/orders#business_rules[0]"
+    ]
+   }
+  },
+  "wb-register-users-fail": {
+   "register-success-then-me": {
+    "steps": {
+     "register": {
+      "function": null,
+      "endpoint": null,
+      "verdict": "dropped",
+      "reason": "POST /api/auth/register is not served by the target: Cognito signUp replaces it (blueprint.dropped_functions; DECISIONS.md D-2/D-17). The judge does not run this step on the target. (replaced by cognito)"
+     },
+     "me": {
+      "function": null,
+      "endpoint": null,
+      "verdict": "dropped",
+      "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": []
+    },
+    "rule_problems": [
+     "Bookstore-Users has no target table (cognito)"
+    ],
+    "verdict": "dropped",
+    "endpoint": "POST /api/auth/register",
+    "fact_refs": [
+     "POST /api/auth/register#responses[4]",
+     "POST /api/auth/register#business_rules[4]",
+     "POST /api/auth/register#business_rules[5]",
+     "GET /api/auth/me#responses[4]",
+     "GET /api/auth/me#business_rules[4]"
+    ]
+   }
+  },
+  "wb-search-scan-fails": {
+   "search-by-name-and-author": {
+    "steps": {
+     "by-name": {
+      "function": "search-books",
+      "endpoint": "GET /api/search",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "by-author-uppercase": {
+      "function": "search-books",
+      "endpoint": "GET /api/search",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "by-category": {
+      "function": "search-books",
+      "endpoint": "GET /api/search",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     },
+     "by-category-unique": {
+      "function": "search-books",
+      "endpoint": "GET /api/search",
+      "status": {
+       "monolith": 500,
+       "target": 500
+      },
+      "verdict": "pass"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": [
+      true
+     ]
+    },
+    "verdict": "pass",
+    "endpoint": "GET /api/search",
+    "fact_refs": [
+     "GET /api/search#responses[1]",
+     "GET /api/search#business_rules[1]",
+     "GET /api/search#business_rules[2]",
+     "GET /api/search#business_rules[3]"
+    ]
+   }
+  },
+  "wb-users-get-fails": {
+   "me-success": {
+    "steps": {
+     "me": {
+      "function": null,
+      "endpoint": null,
+      "verdict": "dropped",
+      "reason": "GET /api/auth/me is not served by the target: The client reads the user from the ID-token claims; Bookstore-Users is not migrated (DECISIONS.md D-2/D-3). (replaced by cognito)"
+     }
+    },
+    "rules_fired": {
+     "monolith": [
+      true
+     ],
+     "target": []
+    },
+    "rule_problems": [
+     "Bookstore-Users has no target table (cognito)"
+    ],
+    "verdict": "dropped",
+    "endpoint": "GET /api/auth/me",
+    "fact_refs": [
+     "GET /api/auth/me#responses[4]",
+     "GET /api/auth/me#business_rules[2]",
+     "GET /api/auth/me#business_rules[4]"
+    ]
+   }
+  }
+ },
+ "summary": {
+  "cases": {
+   "dropped": 9,
+   "migration-change": 2,
+   "pass": 26
+  },
+  "fault_runs": {
+   "dropped": 3,
+   "pass": 15
+  }
+ },
+ "functions": {
+  "bestsellers-list": {
+   "started": true,
+   "invocations": 4
+  },
+  "books-get": {
+   "started": true,
+   "invocations": 3
+  },
+  "books-list": {
+   "started": true,
+   "invocations": 6
+  },
+  "cart-add": {
+   "started": true,
+   "invocations": 26
+  },
+  "cart-get-item": {
+   "started": true,
+   "invocations": 17
+  },
+  "cart-list": {
+   "started": true,
+   "invocations": 22
+  },
+  "cart-remove": {
+   "started": true,
+   "invocations": 5
+  },
+  "cart-update": {
+   "started": true,
+   "invocations": 5
+  },
+  "orders-create": {
+   "started": true,
+   "invocations": 11
+  },
+  "bestsellers-update": {
+   "started": true,
+   "invocations": 6
+  },
+  "orders-list": {
+   "started": true,
+   "invocations": 12
+  },
+  "search-books": {
+   "started": true,
+   "invocations": 11
+  }
+ },
+ "logs": {}
+}

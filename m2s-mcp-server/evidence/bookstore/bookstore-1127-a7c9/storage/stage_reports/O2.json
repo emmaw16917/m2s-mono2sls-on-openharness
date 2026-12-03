@@ -1,0 +1,221 @@
+{
+  "stage_id": "O2",
+  "agent": "m2s-perf-optimizer",
+  "status": "success",
+  "attempt": 5,
+  "summary": "One semantic-preserving change is kept on B0P (3f48130) and committed: C1 (REQ-1, rule R4) groups a bestsellers-update SQS batch's messages into waves of pairwise-disjoint items (idempotency marker pks + every bookId they ADD) and runs one wave with Promise.allSettled, the waves in order, so every item still sees its messages in batch order; the loop body stayed in place and only `continue` became a skip. Proxy: disjoint benchmark sequential depth 10 -> 1, calls 10 -> 10, emulated TransactionConflict 0 -> 0; the hot-key guard benchmark is unchanged (depth 10, conflicts 0). Real AWS A/B (run_aws_verdict, benchmark bestsellers-batch-10-disjoint, baseline HEAD = B0P): verdict kept - Lambda warm Duration mean 44.464ms (501 warm of 510 invocations) -> 29.964ms (488 of 496), marginal cost per request 9.39e-06 -> 9.524e-06 USD (no_diff), SQS end-to-end p50/p95 guards not_applicable; cold start guard no_diff, no uncovered function, no TransactionConflict. C2 (REQ-2, rule R5, arm64) was kept in the previous attempt on a run_config_verdict (Tier A) only; AWS mode requires a real AWS A/B for every kept change and no budget was to be spent on one for an architecture-only change, so it is reverted in this attempt (commit f1f7be6, output/template.yaml back to B0P) and recorded as reverted/deferred with its config evidence and a patch for a human. Closing full checks after the revert: gate(final) PASS, run_judge() mode=local PASS (26 pass, 2 migration-change, 15 fault runs pass), run_validate(assets=verification/delta, mode=local) 12/12 PASS; run_equivalence(diff, bestsellers-update) EQUIVALENT (13 runs, 0 differences, unstable_in_baseline []) and run_coverage(changed_since=B0P) 77/77 changed lines covered, all_covered true.",
+  "kept": 1,
+  "reverted": 1,
+  "pending_human": 0,
+  "blocked_by_test": 0,
+  "blocked_by_coverage": 0,
+  "pending_spec": 0,
+  "fix_attempts": {
+    "C1": 0,
+    "C2": 0
+  },
+  "changes": [
+    {
+      "id": "C1",
+      "request": "REQ-1",
+      "rule": "R4",
+      "functions": [
+        "bestsellers-update"
+      ],
+      "verdict": "kept",
+      "commit": "745cc16",
+      "file": "output/lambdas/bookstore/bestsellers-update/handler.js",
+      "lines": [
+        105,
+        114,
+        194,
+        205,
+        207,
+        272
+      ],
+      "benchmark": "bestsellers-batch-10-disjoint",
+      "guard_benchmark": "bestsellers-batch-10-hot",
+      "checks": {
+        "gate_final": "PASS",
+        "judge": "PASS (mode local; 26 pass, 2 migration-change, 9 dropped cases; 15 fault runs pass, 3 dropped)",
+        "validate_delta": "PASS 12/12 (mode local; no conflicts)",
+        "equivalence_delta": "EQUIVALENT (13 runs, 0 differences, unstable_in_baseline [])",
+        "coverage": "77/77 changed lines covered since B0P, all_covered true"
+      },
+      "aws": {
+        "verdict": "kept",
+        "dimensions": {
+          "latency": "better",
+          "cost": "no_diff"
+        },
+        "guards": {
+          "p50": "not_applicable",
+          "p95": "not_applicable",
+          "cold_start": "no_diff"
+        },
+        "marginal_per_request_usd": {
+          "b0": 9.39e-06,
+          "candidate": 9.524e-06
+        },
+        "warm_duration_mean_ms": {
+          "b0": 44.464,
+          "candidate": 29.964
+        },
+        "uncovered": [],
+        "saved_to": "perf/verdicts/bestsellers-batch-10-disjoint-aws-20261203-155141.json"
+      }
+    },
+    {
+      "id": "C2",
+      "request": "REQ-2",
+      "rule": "R5",
+      "functions": [],
+      "verdict": "reverted",
+      "commit": "3fb84f4",
+      "reverted_in": "f1f7be6",
+      "file": "output/template.yaml",
+      "lines": [
+        13
+      ],
+      "verdict_tool": "run_config_verdict",
+      "tier": "A",
+      "reason": "run_config_verdict is a Tier-A static check (gate(template) + sam build + duration price ratio 0.8, native_binaries {}); it does not measure the target and cannot supply evidence.aws, which AWS mode requires for a kept change. No budget was spent on a real AWS A/B for an architecture-only change, so output/template.yaml is back to B0P.",
+      "status": "deferred",
+      "config_evidence": "perf/verdicts/config-20261203-155357.json",
+      "patch": "perf/patches/REQ-2-arm64.patch"
+    }
+  ],
+  "blocked": [],
+  "pending_human_list": [],
+  "deferred": [
+    {
+      "id": "C2",
+      "rule": "R5",
+      "status": "reverted (deferred)",
+      "what": "Globals.Function.Architectures: [arm64] on all 12 functions",
+      "why_not_kept": "config verdict only; AWS mode requires a real AWS A/B (evidence.aws) for a kept change",
+      "config_verdict": "perf/verdicts/config-20261203-155357.json",
+      "patch": "perf/patches/REQ-2-arm64.patch",
+      "next_step": "re-apply the one line and judge it with run_aws_verdict (baseline = the pre-arm64 commit), or accept the config verdict as a human decision"
+    }
+  ],
+  "rule_scan": {
+    "R1": {
+      "hits": 0,
+      "locations": []
+    },
+    "R2": {
+      "hits": 0,
+      "locations": []
+    },
+    "R3": {
+      "hits": 0,
+      "locations": []
+    },
+    "R4": {
+      "hits": 1,
+      "locations": [
+        "output/lambdas/bookstore/bestsellers-update/handler.js:207-272"
+      ],
+      "not_applicable": []
+    },
+    "R1b": {
+      "hits": 0,
+      "locations": [],
+      "not_applicable": [
+        "output/lambdas/bookstore/books-list/handler.js:59 - the early return sits between a Query and a Scan, but the two are alternatives, not two serial reads"
+      ]
+    },
+    "R5": {
+      "hits": 1,
+      "locations": [
+        "output/template.yaml:13 (added in 3fb84f4, reverted in f1f7be6)"
+      ]
+    },
+    "R6": {
+      "hits": 0,
+      "locations": []
+    },
+    "R8": {
+      "hits": 0,
+      "locations": []
+    }
+  },
+  "baseline": {
+    "tool": "run_proxy_metrics",
+    "saved_to": "perf/proxy/O1-baseline.json",
+    "measured_on": "B0P (3f48130) re-measured with ref=\"HEAD\" before the first change",
+    "top": [
+      {
+        "benchmark": "bestsellers-batch-10-disjoint",
+        "function": "bestsellers-update",
+        "calls": 10,
+        "depth": 10,
+        "network_ms_cal": 178.8,
+        "warm_cpu_ms": 3.637,
+        "conflicts": 0
+      },
+      {
+        "benchmark": "bestsellers-batch-10-hot",
+        "function": "bestsellers-update",
+        "calls": 10,
+        "depth": 10,
+        "network_ms_cal": 178.8,
+        "warm_cpu_ms": 3.889,
+        "conflicts": 0
+      },
+      {
+        "benchmark": "orders-create-3books",
+        "function": "orders-create",
+        "calls": 5,
+        "depth": 3,
+        "network_ms_cal": 13.56,
+        "warm_cpu_ms": 1.743
+      },
+      {
+        "benchmark": "books-list-scan-1000",
+        "function": "books-list",
+        "calls": 1,
+        "depth": 1,
+        "warm_cpu_ms": 6.694
+      },
+      {
+        "benchmark": "search-books-scan-1000",
+        "function": "search-books",
+        "calls": 1,
+        "depth": 1,
+        "warm_cpu_ms": 6.213
+      },
+      {
+        "benchmark": "bestsellers-list-scan-200",
+        "function": "bestsellers-list",
+        "calls": 1,
+        "depth": 1,
+        "warm_cpu_ms": 0.867
+      }
+    ],
+    "aws_side_b0": {
+      "passes": 3,
+      "requests": 90,
+      "invocations": 510,
+      "warm_count": 501,
+      "warm_duration_mean_ms": 44.464,
+      "init_mean_ms": 310.617
+    }
+  },
+  "commits": {
+    "C1": "745cc16",
+    "C2_revert": "f1f7be6",
+    "report": "see the 'perf: report' commit after this file"
+  },
+  "reports": {
+    "perf_report": "output/perf_report.json",
+    "verdicts": [
+      "perf/verdicts/bestsellers-batch-10-disjoint-aws-20261203-155141.json",
+      "perf/verdicts/config-20261203-155357.json"
+    ],
+    "raw_checks_reused": "perf/proxy/O2-a3-verified-checks.json",
+    "aws_log": "perf/aws/candidate/aws.log"
+  },
+  "notes": "judged_with = aws. The single AWS A/B of this task is the one for C1 (run_aws_verdict, budget_usd 20, about $0.01 per side); no new AWS run was made in this attempt - the C1 candidate state (handler.js at 745cc16, template at B0P) is exactly the state that was measured, and the closing local checks re-confirm it after the REQ-2 revert. The arm64 revert leaves no net template change, so C1 is the only kept change; rule ledger now has R4 kept 1, R5 reverted 1. Advisories carried in perf_report.json: orders-create's three dependent write steps cannot be made concurrent (section 5), the three Scan-only read endpoints need a bounded_staleness SI (R8) or an index/pagination, and the deferred arm64 (R5) change."
+}

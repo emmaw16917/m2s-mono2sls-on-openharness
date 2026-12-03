@@ -445,6 +445,21 @@ class Dispatcher:
     # ------------------------------------------------------------------ main loop
 
     def run(self, max_cycles: int | None = None) -> int:
+        # A missing input dependency is an environment error, not a task for an
+        # LLM handler. Check before setup can launch mail/handlers/workers.
+        if any(t.action == "run_monolith" and self._in_stop_set(t.id) for t in self.template.tasks):
+            import judge
+
+            root = self.monolith
+            if root is None:
+                start = next((e for e in self.events.all() if e["type"] == "run_start"), {})
+                root = Path(start["monolith"]) if start.get("monolith") else None
+            if root is not None and not self._judge_settled():
+                try:
+                    judge.check_monolith_dependencies(root)
+                except judge.JudgeError as exc:
+                    self.log(f"Monolith dependency preflight failed: {exc}")
+                    return EXIT_ERROR
         self.setup()
         cycles = 0
         while True:
@@ -699,6 +714,30 @@ class Dispatcher:
                 if not in_scope(path, spec.scope) and not in_scope(path, ALWAYS_ALLOWED)
                 and not any(in_scope(path, scope) for scope in other_scopes)]
 
+    def _scope_peers(self, task_id: str, attempt: int, snapshot: str) -> list[str]:
+        """Other workers whose writes may occur in this whole-workspace diff.
+
+        Use durable events, not running handles: a peer may already have exited
+        or the dispatcher may have restarted before evaluating this snapshot.
+        The window ends at evaluation, not at the worker's exit.
+        """
+        events = self.events.all()
+        own = next((e for e in reversed(events) if e['type'] == 'spawn'
+                    and e.get('task') == task_id and e.get('attempt') == attempt
+                    and e.get('snapshot') == snapshot), None)
+        if own is None:
+            return ['unknown (missing spawn event)']
+        peers = set()
+        for i, start in enumerate(events):
+            if start['type'] != 'spawn' or start.get('task') == task_id:
+                continue
+            end = next((e for e in events[i + 1:] if e.get('task') == start['task']
+                        and ((e['type'] == 'worker_exit' and e.get('attempt') == start.get('attempt'))
+                             or e['type'] == 'cancelled')), None)
+            if end is None or end['seq'] > own['seq']:
+                peers.add(f"{start['task']}-a{start.get('attempt')}")
+        return sorted(peers)
+
     def _evaluate(self, spec: TaskSpec, attempt: int, sub: dict[str, Any] | None, snapshot: str, timed_out: bool) -> None:
         results: list[CheckResult] = []
 
@@ -709,7 +748,14 @@ class Dispatcher:
         for path in self._write_dispatcher_files():
             self.events.append("dispatcher_file_rewritten", task=spec.id, attempt=attempt, path=path)
         outside = self._write_scope_outside(spec, changes)
-        if outside:
+        peers = self._scope_peers(spec.id, attempt, snapshot) if outside else []
+        if outside and peers:
+            # A global diff is not write provenance. Do not restore somebody
+            # else's change or spend another attempt retrying an innocent task.
+            results.append(CheckResult("write_scope", False, "并发窗口内存在越界改动，写入归属无法确定",
+                                       detail={"paths": [p for _, p in outside], "peers": peers},
+                                       relay="保留越界改动供核查；不能仅凭共享快照认定当前 worker 写入。"))
+        elif outside:
             self.shadow.restore(snapshot, outside)
             shown = [p for _, p in outside if not (spec.line == "impl" and p.startswith("verification/"))]
             results.append(CheckResult("write_scope", False, f"{len(outside)} out-of-scope changes reverted",
@@ -764,6 +810,11 @@ class Dispatcher:
 
         if tools["repo_changed"] or tools["agents"]:
             self._escalate(spec.id, f"worker 修改了无法自动恢复的工具文件：{tools['repo_changed'] + tools['agents']}")
+            return
+        if outside and peers:
+            self.board.report_gate(spec.id, False)
+            self._escalate(spec.id, f"共享快照发现越界改动但写入归属不明；并发任务 {peers}。"
+                           "未按当前 worker 越界处理、未自动返工；具体路径见 checks 事件。")
             return
         if all(r.ok for r in results):
             self.log(f"{spec.id}: attempt {attempt} passed")
@@ -1097,24 +1148,39 @@ class Dispatcher:
     def _on_handler_exit(self, handle: WorkerHandle, timed_out: bool) -> None:
         case: Case = handle.meta["case"]
         decision = case.decision()
+        if not isinstance(decision, dict):
+            decision = None
         task_id = case.task_id
         action = (decision or {}).get("action")
         if decision is not None and not timed_out:
             self._accept_rulings(case.case_id, 1)
         if case.kind == "review":
-            if action == "escalate":
-                self._human_gate(f"HUMAN_{task_id}", f"阶段复查要求人确认：{decision.get('rationale', '')}", self._next_tasks(task_id))
-                applied = "交给人确认后再继续"
-            elif action == "reroute" and decision.get("target") in {t.id for t in self.template.tasks} \
-                    and task_id in self.template.downstream(decision["target"]) \
-                    and self._rework_budget_ok(decision["target"]):
-                # A review finds a blocking defect in an earlier stage: send that
-                # stage back. _request_rework makes the reviewed task's closed
-                # downstream stale -> open, so it reruns once the target is fixed.
-                self._request_rework(decision["target"], decision.get("feedback", ""), reason="handler", by=case.case_id)
-                applied = f"退回 {decision['target']}"
+            reason = ""
+            if decision is None or timed_out:
+                reason = f"阶段复查没有有效完成（{case.case_id}，超时或决定缺失/无效）"
+            elif action == "ok":
+                applied = "继续"
+            elif action == "escalate":
+                reason = f"阶段复查要求人确认：{decision.get('rationale', '')}"
+            elif action == "reroute":
+                target = decision.get("target")
+                # Split children and their edges exist on the board, not in
+                # the template. Preserve upstream-only rework; an unsupported
+                # route must block rather than silently approve the review.
+                if not isinstance(target, str) or target not in self.board.tasks():
+                    reason = f"阶段复查无法退回 {target!r}：不是实际任务"
+                elif task_id not in self._downstream([target]):
+                    reason = f"阶段复查无法退回 {target}：不是 {task_id} 的上游任务"
+                elif not self._rework_budget_ok(target):
+                    reason = f"阶段复查无法退回 {target}：返工次数已用尽"
+                else:
+                    self._request_rework(target, decision.get("feedback", ""), reason="handler", by=case.case_id)
+                    applied = f"退回 {target}"
             else:
-                applied = "继续" if action == "ok" else f"处理者给出 {action!r}，复查只接受 ok/escalate/reroute，按继续处理"
+                reason = f"阶段复查决定 {action!r} 无效：只接受 ok/escalate/reroute"
+            if reason:
+                self._human_gate(f"HUMAN_{task_id}", reason, self.board.dependents(task_id))
+                applied = f"交给人确认后再继续：{reason}"
             self.cases.record(case, decision, applied)
             return
         if decision is None or timed_out:
@@ -1777,8 +1843,19 @@ class Dispatcher:
     def _task_by(self, *, mode: str | None = None, action: str | None = None, role: str | None = None,
                  upstream_of: str | None = None) -> str | None:
         pool = set(self.template.upstream(upstream_of)) if upstream_of else {t.id for t in self.template.tasks}
-        return next((t.id for t in self.template.tasks if t.id in pool and (mode is None or t.mode == mode)
-                     and (action is None or t.action == action) and (role is None or t.role == role)), None)
+        found = next((t.id for t in self.template.tasks if t.id in pool and (mode is None or t.mode == mode)
+                      and (action is None or t.action == action) and (role is None or t.role == role)), None)
+        if found is None and mode == "J1" and action is None:
+            # In split templates J1 is only a family; its shared child owns the
+            # assembled cases and is the task allowed to correct them after J2.
+            tasks = self.board.tasks()
+            for spec in self.template.tasks:
+                shared = f"{spec.id}-shared"
+                if (spec.mode == "J1" and spec.split != "none" and spec.split_shared
+                        and (role is None or spec.role == role) and shared in tasks
+                        and (upstream_of is None or upstream_of in self._downstream([shared]))):
+                    return shared
+        return found
 
     def _flow_action_failed(self, spec: TaskSpec, result: CheckResult) -> bool:
         """run_monolith FAIL is about the cases (a request or an identity preparation
@@ -1879,7 +1956,7 @@ class Dispatcher:
                            ids={k: [d["id"] for d in v] for k, v in groups.items() if v})
         j1 = self._task_by(mode="J1", upstream_of=j3)
         j2 = self._task_by(action="run_monolith", upstream_of=j3)
-        f2 = self._task_by(role="m2s-spec-annotator", upstream_of=j1) if j1 else None
+        f2 = self._task_by(role="m2s-spec-annotator", upstream_of=j1) if j1 in {t.id for t in self.template.tasks} else None
         fact_targets = {f2: groups["fact_error"]} if f2 else self._fact_targets(groups["fact_error"])
         keys = ("id", "case", "step", "request", "check", "predicted", "actual", "fact_refs", "reason", "fact_ref", "fix")
 
@@ -2102,12 +2179,16 @@ class Dispatcher:
             with coord_locks.hold_count("docker-rie", owner="run_monolith"):
                 r = judge.run_monolith(self.ws)
         except judge.JudgeError as exc:
-            return CheckResult("run_monolith", False, f"run_monolith: {exc}", detail={"status": "ERROR", "error": str(exc)})
+            return CheckResult("run_monolith", False, f"run_monolith: {exc}",
+                               detail={"status": "ERROR", "error": str(exc)}, relay=_clip(str(exc)))
         cov = (r.get("coverage") or {}).get("lines")
+        failure = {k: r[k] for k in ("error_log", "out_dir", "raw", "error", "stderr", "errors", "problems", "unstable")
+                   if r.get(k)}
         return CheckResult("run_monolith", r.get("status") == "PASS",
                            f"run_monolith {r.get('status')}: {r.get('cases')} cases, {r.get('fault_runs')} fault runs, "
                            f"{r.get('unstable_total', 0)} unstable, {len(r.get('problems') or [])} problems"
-                           + (f", coverage {cov}" if cov else ""), detail=r)
+                           + (f", coverage {cov}" if cov else ""), detail=r,
+                           relay="" if r.get("status") == "PASS" else _clip(json.dumps(failure, ensure_ascii=False, indent=1)))
 
     def _content_refusal(self, task_id: str) -> bool:
         spawn = self.events.last(task_id, "spawn")

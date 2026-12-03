@@ -648,17 +648,20 @@ def _mutation_summary(jd: Path) -> dict[str, Any] | None:
                                   "equivalent", "reverse", "reverse_ok")}
 
 
-def check_cases_package(ws: Path | str, package: str, functions: list[str]) -> dict[str, Any]:
+def check_cases_package(ws: Path | str, package: str, endpoints: list[str]) -> dict[str, Any]:
     """J1:<pkg> (v3 M4/W4.2): one package's cases are well formed and cover its
-    functions. Identities, fixtures, faults and the whole-asset coverage are
+    endpoints (the blueprint's functions do not exist yet at J1).
+    Identities, fixtures, faults and the whole-asset coverage are
     J1-shared's check_judge_assets (it runs after every package)."""
     ws = Path(ws)
     root = judge_dir(ws) / "cases"
-    wanted = {str(f) for f in functions}
+    wanted = set(endpoints)
     errs: list[str] = []
+    if not wanted:
+        errs.append("package has no endpoints; cannot check case coverage")
     ids: dict[str, str] = {}
     count = 0
-    per_fn: dict[str, int] = {}
+    per_endpoint: dict[str, int] = {}
     for path in sorted(root.rglob("*.json")):
         where = path.relative_to(ws).as_posix()
         try:
@@ -674,21 +677,22 @@ def check_cases_package(ws: Path | str, package: str, functions: list[str]) -> d
             if cid in ids:
                 errs.append(f"{where}: id {cid!r} is also used by {ids[cid]}")
             ids.setdefault(cid, where)
-        fn = case.get("function")
-        mine = path.parent.name == package
-        if fn not in wanted:
+        endpoint = case.get("endpoint")
+        mine = path.relative_to(root).parts[0] == package
+        if not isinstance(endpoint, str) or endpoint not in wanted:
             if mine:
-                errs.append(f"{where}: function {fn!r} is not in this package ({sorted(wanted)})")
+                errs.append(f"{where}: endpoint {endpoint!r} is not in this package ({sorted(wanted)})")
             continue
         count += 1
         if not isinstance(cid, str) or not cid:
             errs.append(f"{where}: id is required")
-        if not isinstance(case.get("spec_refs"), list) or not case.get("spec_refs"):
-            errs.append(f"{where}: spec_refs must be a non-empty list")
-        per_fn[fn] = per_fn.get(fn, 0) + 1
-    missing = sorted(f for f in wanted if not per_fn.get(f))
+        refs = case.get("fact_refs")
+        if not isinstance(refs, list) or not refs or not all(isinstance(r, str) and r.strip() for r in refs):
+            errs.append(f"{where}: fact_refs must be a non-empty list of fact references")
+        per_endpoint[endpoint] = per_endpoint.get(endpoint, 0) + 1
+    missing = sorted(ep for ep in wanted if not per_endpoint.get(ep))
     if missing:
-        errs.append(f"no case yet for {missing} (each function of the package needs at least one)")
+        errs.append(f"no case yet for {missing} (each endpoint of the package needs at least one)")
     return {"status": "PASS" if not errs else "FAIL", "errors": errs[:60], "cases": count, "package": package}
 
 
@@ -1167,6 +1171,51 @@ def unify(template: Any, actual: Any, bindings: dict[str, Any], path: str = "",
 # run_monolith (J2, §4.3)
 # ---------------------------------------------------------------------------
 
+def check_monolith_dependencies(root: Path) -> None:
+    """Check declared Node runtime dependencies without loading application code.
+
+    Python keeps its existing requirements-based preparation in python_env.
+    Node dependencies are supplied by the caller, not installed by J2.
+    """
+    import shutil
+    import subprocess
+
+    manifest = root / "package.json"
+    if not manifest.is_file():
+        return
+    try:
+        package = json.loads(manifest.read_text(encoding="utf-8"))
+        required = sorted(set(package.get("dependencies") or {}) - set(package.get("optionalDependencies") or {}))
+        if not required:
+            return
+        node = shutil.which("node", path=verify._env()["PATH"])
+        if not node:
+            raise JudgeError("Node runtime not found on PATH")
+        # Resolve from the application's location, including hoisted packages.
+        # Import-only exports are installed even when require.resolve rejects them.
+        code = """const fs = require('fs'), path = require('path');
+const req = require('module').createRequire(process.argv[1]);
+const missing = JSON.parse(process.argv[2]).filter(name => {
+  try { req.resolve(name); return false; } catch (e) {
+    if (e.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')
+      return !(req.resolve.paths(name) || []).some(p => fs.existsSync(path.join(p, name, 'package.json')));
+    return true;
+  }
+});
+console.log(JSON.stringify(missing));"""
+        proc = verify._run([node, "-e", code, str(manifest.resolve()), json.dumps(required)],
+                           cwd=str(root), env=verify._env(), capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=30)
+        if proc.returncode:
+            raise JudgeError(f"Node dependency check failed for {root}: {proc.stderr[-2000:]}")
+        missing = json.loads(proc.stdout)
+        if missing:
+            raise JudgeError(f"Missing Node runtime dependencies in {root}: {', '.join(missing)}. "
+                             "Install this application's dependencies (npm ci if it has a lockfile), then retry.")
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise JudgeError(f"Cannot check Node runtime dependencies in {root}: {exc}") from exc
+
+
 def derive_run_config(facts: Facts) -> dict[str, Any]:
     """How the monolith starts, from its own files; judge/run_config.json overrides."""
     root = Path(facts.monolith_root or "")
@@ -1506,8 +1555,14 @@ def run_monolith(ws: Path | str, passes: int = 3, coverage: bool = True, timeout
                        text=True, encoding="utf-8", errors="replace", env=verify._env(), timeout=timeout_s)
     raw_path = out_dir / "monolith_raw.json"
     if proc.returncode != 0 or not raw_path.is_file():
-        return {"status": "ERROR", "error": f"monolith-run failed (exit {proc.returncode})",
-                "stderr": proc.stderr[-3000:], "out_dir": str(out_dir)}
+        error_log = out_dir / "monolith_error.txt"
+        try:
+            cause = error_log.read_text(encoding="utf-8", errors="replace")[:3000]
+        except OSError:
+            cause = proc.stderr[-3000:]
+        return {"status": "ERROR", "error": f"monolith-run failed (exit {proc.returncode}): {cause}",
+                "stderr": proc.stderr[-3000:], "out_dir": str(out_dir),
+                "error_log": str(error_log) if error_log.is_file() else None}
     raw = json.loads(raw_path.read_text(encoding="utf-8"))
     if fact_of:  # records name the tables as the fact base does
         for results in raw["passes"]:

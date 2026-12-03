@@ -176,6 +176,24 @@ def worker_prompt(spec: TaskSpec, ws: Path, monolith: Path, attempt: int,
         "## 绝对路径\n" + "\n".join(paths),
         "## 任务\n" + summary + (f"\n\n{extra.strip()}" if extra.strip() else ""),
     ]
+    if spec.role == "m2s-validator":
+        import gates
+
+        # The validator role expects this input; final still runs independently
+        # after submission, including the newly written consistency report.
+        report = gates.run_gate("template", str(ws))
+        sections.append("## 一致性检查输入（当前 gate(template)）\n```json\n"
+                        + json.dumps(report, ensure_ascii=False, indent=1) + "\n```")
+        sections.append(
+            "## 调度器下的一致性校验\n"
+            "本阶段只写报告，不要尝试修改代码或模板。角色说明中的直接修复只适用于获准写入的文件；"
+            "当前 scope 是报告文件。核对上述机械失败与 suspects，按角色说明运行 validate_sam 并写报告。"
+            "若发现需要修改代码或模板的真实问题，写 FAIL 报告（UNABLE_TO_FIX），然后调用 "
+            "report_blocked(reason, evidence, suspected_module) 并结束；"
+            "suspected_module 用 code 或 template，证据包含受影响的函数/共享层、路径和检查项，"
+            "由现有返工流程交回负责人。若怀疑检查工具误报，报告证据并结束，不要修改工具或反复探查运行环境。"
+            "没有问题时写 PASS 报告并 submit_task，不要因没有修复而跳过报告。"
+        )
     if spec.id in ("O", "O2") or spec.mode in ("O1", "O1M"):
         sections.append(_o_measurement_note())
     if spec.mode in ("candidate", "O1M"):

@@ -1397,7 +1397,14 @@ _NODE_BUILTINS = {
     "events", "fs", "http", "https", "net", "os", "path", "querystring",
     "readline", "stream", "string_decoder", "timers", "tls", "url", "util",
     "v8", "vm", "zlib", "process", "console",
+    "assert/strict", "async_hooks", "constants", "diagnostics_channel", "domain",
+    "dns/promises", "fs/promises", "http2", "inspector", "inspector/promises",
+    "module", "path/posix", "path/win32", "perf_hooks", "punycode", "repl",
+    "readline/promises", "stream/consumers", "stream/promises", "stream/web",
+    "sys", "timers/promises", "trace_events", "tty", "util/types", "wasi", "worker_threads",
 }
+# These Node 22 modules require the prefix; bare 'test' is an npm package.
+_NODE_PREFIX_ONLY_BUILTINS = {"node:test", "node:test/reporters", "node:sea", "node:sqlite"}
 _REQUIRE_RE = re.compile(r"require\(\s*['\"]([^'\"]+)['\"]\s*\)")
 
 
@@ -1428,8 +1435,11 @@ def check_c12(workspace: Path, template: dict[str, Any]) -> list[dict[str, Any]]
         for spec in _REQUIRE_RE.findall(content):
             if spec.startswith(".") or spec.startswith("/"):
                 continue
+            if spec.removeprefix("node:") in _NODE_BUILTINS or spec in _NODE_PREFIX_ONLY_BUILTINS:
+                continue
             pkg = _package_name(spec)
-            if pkg in _NODE_BUILTINS:
+            if spec.startswith("node:"):
+                findings.append(_finding("C12", "ERROR", f"{js_file}: require('{spec}') is not a known Node built-in module.", str(js_file)))
                 continue
             if pkg == "aws-sdk":
                 findings.append(
@@ -1747,9 +1757,11 @@ def check_tools_unmodified(repo: Path | None = None, home_agents: Path | None = 
     evidence (STAGE_BLOCKED) instead. Checks uncommitted changes (and new
     files) under TOOL_DIRS of the repo, and that ~/.openharness/agents/m2s-*
     equal the repo's agents/ copies."""
+    import os
     import subprocess
     repo = repo or Path(__file__).resolve().parent.parent
-    home_agents = home_agents or Path.home() / ".openharness" / "agents"
+    config_dir = Path(os.environ.get("OPENHARNESS_CONFIG_DIR") or Path.home() / ".openharness")
+    home_agents = home_agents or config_dir / "agents"
     findings: list[dict[str, Any]] = []
     if (repo / ".git").exists():
         p = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all", "--", *TOOL_DIRS],

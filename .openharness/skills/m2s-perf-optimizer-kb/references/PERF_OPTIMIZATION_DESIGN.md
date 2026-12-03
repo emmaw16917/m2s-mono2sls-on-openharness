@@ -198,6 +198,8 @@ B0/B0P 是验收过的版本，所以用"和基线等不等价"区分问题出�
 
 v2 只有两档：
 
+> AWS 模式下，R5 的 run_config_verdict 仅作为配置预检，不能充当 evidence.aws；只有对应候选、基线和受影响函数均有真实 AWS 测量且判为 kept/kept_inconclusive 时才能保留。当前测量工具不能覆盖该纯配置变更时，回退该可选改动并写 advisory，保留预检证据；不要伪造 evidence.aws，也不要为触发测量而修改无关代码。M2S_AWS=0 时沿用原 A 档配置判决。
+
 | 档 | 改动 | 每个改动的检查 | 整轮结束时 |
 |---|---|---|---|
 | **A 只改配置** | 模板里只改 `Architectures`（R5） | `run_config_verdict`：只改了模板且只改这一项、gate(template)、sam build、编译模块的架构标记；成本按单价算。**不跑**四项检查、不跑 RIE（代码没变，本地 x86 跑不出差别） | 不需要额外回归 |

@@ -34,7 +34,10 @@ class CheckResult:
     relay: str = ""
 
     def to_event(self) -> dict[str, Any]:
-        return {"name": self.name, "ok": self.ok, "summary": self.summary}
+        result = {"name": self.name, "ok": self.ok, "summary": self.summary}
+        if self.name == "run_monolith" and not self.ok and self.relay:
+            result["relay"] = self.relay
+        return result
 
 
 def _clip(text: str, limit: int = RELAY_LIMIT) -> str:
@@ -303,7 +306,7 @@ def judge_cases_pkg(ws: Path, spec: dict[str, Any]) -> CheckResult:
 
     package = str(spec.get("package") or "")
     try:
-        result = judge.check_cases_package(ws, package, spec.get("functions") or [])
+        result = judge.check_cases_package(ws, package, spec.get("endpoints") or [])
     except judge.JudgeError as exc:
         return CheckResult("judge_cases_pkg", False, f"check_cases_package error: {exc}",
                            relay=f"check_cases_package 报错：{exc}")

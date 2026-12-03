@@ -1,0 +1,32 @@
+{
+  "mode": "rie",
+  "functions": {
+    "bestsellers-update": {
+      "statements_pct": 92.7,
+      "branches_pct": 82.6,
+      "functions_pct": 100.0,
+      "files": {
+        "handler.js": {
+          "statements": "254/274",
+          "branches": "57/69",
+          "functions": "9/9"
+        }
+      },
+      "excluded_files": 0,
+      "uncovered_count": 32
+    }
+  },
+  "details": "verification/coverage/<function>.json lists every uncovered branch/statement with its line",
+  "disclaimer": "",
+  "changed_lines": {
+    "since": "B0P",
+    "functions": {
+      "bestsellers-update": {
+        "changed_executable_lines": 77,
+        "covered": 77,
+        "uncovered": []
+      }
+    },
+    "all_covered": true
+  }
+}

@@ -19,7 +19,7 @@ from coord_fakes import make_dispatcher  # noqa: E402
 
 from coord.checks import CheckResult  # noqa: E402
 from coord.handler import Case  # noqa: E402
-from coord.template import load_template  # noqa: E402
+from coord.template import TaskSpec, load_template  # noqa: E402
 
 TEMPLATE = """\
 name: review-test
@@ -101,3 +101,43 @@ def test_rework_cancels_a_running_downstream_task(tmp_path):
     assert handle.killed is True
     assert "B" not in d.running
     assert d.board.status("B") == "open"
+
+
+def test_parallel_review_rework_blocks_real_board_and_survives_reload(tmp_path):
+    """The J6 -> A1 situation, with generic names and a dynamically added child."""
+    from coord.board import TaskBoard
+
+    d = _dispatcher(tmp_path)
+    d.board.add_task(TaskSpec(id="PARALLEL", role="fake").to_json())
+    d.board.add_task(TaskSpec(id="B-child", role="fake", deps=("TAG_V0",)).to_json(), deps=["TAG_V0"])
+    for task in ("A", "PARALLEL", "TAG_V0"):
+        _close(d, task)
+    case = d.cases.open("review", "TAG_V0", "parallel correction needed", {})
+    case.decision_path.write_text(json.dumps({"action": "reroute", "target": "PARALLEL",
+                                              "feedback": "missing ruling"}), encoding="utf-8")
+
+    d._on_handler_exit(SimpleNamespace(meta={"case": case}), timed_out=False)
+
+    assert d.board.status("HUMAN_TAG_V0") == "needs_human"
+    assert d.board.status("PARALLEL") == "closed"  # unsupported routes do not mutate it
+    restored = TaskBoard(d.coord)
+    for task in ("B", "B-child"):
+        assert "HUMAN_TAG_V0" in restored.dependencies(task)
+        assert task not in restored.ready()
+
+
+def test_review_can_rework_an_expanded_upstream_task_on_real_board(tmp_path):
+    d = _dispatcher(tmp_path)
+    d.board.add_task(TaskSpec(id="A-child", role="fake").to_json())
+    d.board.add_dep("A", "A-child")
+    for task in ("A-child", "A", "TAG_V0", "B"):
+        _close(d, task)
+    case = d.cases.open("review", "TAG_V0", "child correction needed", {})
+    case.decision_path.write_text(json.dumps({"action": "reroute", "target": "A-child",
+                                              "feedback": "repair child"}), encoding="utf-8")
+
+    d._on_handler_exit(SimpleNamespace(meta={"case": case}), timed_out=False)
+
+    assert "HUMAN_TAG_V0" not in d.board.tasks()
+    assert d.board.ready() == ["A-child"]
+    assert all(d.board.status(t) == "open" for t in ("A-child", "A", "TAG_V0", "B"))

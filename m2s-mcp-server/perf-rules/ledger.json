@@ -1301,6 +1301,133 @@
         "pending": 0,
         "kept": 0
       }
+    },
+    {
+      "app": "bookstore",
+      "workspace": "evidence/bookstore/bookstore-1127-a7c9",
+      "recorded_at": "2026-12-03T16:09:25",
+      "confidence": "normal",
+      "rules": {
+        "R1": {
+          "hits": 0,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        },
+        "R2": {
+          "hits": 0,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        },
+        "R3": {
+          "hits": 0,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        },
+        "R4": {
+          "hits": 1,
+          "kept": 1,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        },
+        "R1b": {
+          "hits": 0,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        },
+        "R5": {
+          "hits": 1,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 1,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 1
+        },
+        "R6": {
+          "hits": 0,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        },
+        "R8": {
+          "hits": 0,
+          "kept": 0,
+          "kept_inconclusive": 0,
+          "reverted": 0,
+          "pending_human": 0,
+          "blocked_by_test": 0,
+          "blocked_by_coverage": 0,
+          "pending_spec": 0,
+          "spec_rejected": 0,
+          "kept_after_fix": 0,
+          "fix_attempted": 0,
+          "reviewed": 0
+        }
+      },
+      "spec_relaxations": {
+        "requested": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "pending": 0,
+        "kept": 0
+      }
     }
   ],
   "candidate_rules": [
@@ -1355,7 +1482,7 @@
       "kept_after_fix": 0,
       "fix_attempted": 0,
       "reviewed": 0,
-      "apps": 13
+      "apps": 14
     },
     "R2": {
       "hits": 0,
@@ -1370,7 +1497,7 @@
       "kept_after_fix": 0,
       "fix_attempted": 0,
       "reviewed": 0,
-      "apps": 13
+      "apps": 14
     },
     "R3": {
       "hits": 0,
@@ -1385,11 +1512,11 @@
       "kept_after_fix": 0,
       "fix_attempted": 0,
       "reviewed": 0,
-      "apps": 13
+      "apps": 14
     },
     "R4": {
-      "hits": 6,
-      "kept": 5,
+      "hits": 7,
+      "kept": 6,
       "kept_inconclusive": 0,
       "reverted": 0,
       "pending_human": 0,
@@ -1400,13 +1527,13 @@
       "kept_after_fix": 1,
       "fix_attempted": 1,
       "reviewed": 2,
-      "apps": 12
+      "apps": 13
     },
     "R5": {
-      "hits": 7,
+      "hits": 8,
       "kept": 7,
       "kept_inconclusive": 0,
-      "reverted": 0,
+      "reverted": 1,
       "pending_human": 0,
       "blocked_by_test": 0,
       "blocked_by_coverage": 0,
@@ -1414,8 +1541,8 @@
       "spec_rejected": 0,
       "kept_after_fix": 0,
       "fix_attempted": 0,
-      "reviewed": 0,
-      "apps": 12
+      "reviewed": 1,
+      "apps": 13
     },
     "R1b": {
       "hits": 0,
@@ -1430,7 +1557,7 @@
       "kept_after_fix": 0,
       "fix_attempted": 0,
       "reviewed": 0,
-      "apps": 6
+      "apps": 7
     },
     "R6": {
       "hits": 0,
@@ -1445,7 +1572,7 @@
       "kept_after_fix": 0,
       "fix_attempted": 0,
       "reviewed": 0,
-      "apps": 6
+      "apps": 7
     },
     "R8": {
       "hits": 1,
@@ -1460,7 +1587,7 @@
       "kept_after_fix": 1,
       "fix_attempted": 1,
       "reviewed": 0,
-      "apps": 6
+      "apps": 7
     }
   },
   "totals_spec_relaxations": {
