@@ -1,0 +1,572 @@
+{
+  "status": "OK",
+  "benchmark": "bestsellers-batch-10-disjoint",
+  "function": "bestsellers-update",
+  "baseline": "HEAD",
+  "verdict": "kept",
+  "reason": "no primary dimension worse and at least one clearly better",
+  "dimensions": {
+    "latency": "better",
+    "cost": "no_diff"
+  },
+  "guards": {
+    "p50": "not_applicable",
+    "p95": "not_applicable",
+    "cold_start": "no_diff",
+    "small_samples": false
+  },
+  "cost": {
+    "b0": {
+      "marginal_usd": 0.004788917,
+      "total_usd": 0.005103917,
+      "marginal_per_request": 9.39e-06,
+      "total_per_request": 1.0008e-05,
+      "per": "invocation",
+      "api_gateway_usd": 0.000315,
+      "requests": 90,
+      "invocations": 510,
+      "lambda_usd": 0.000231917,
+      "dynamodb_usd": 0.003375,
+      "sqs_usd": 0.00108
+    },
+    "candidate": {
+      "marginal_usd": 0.004723684,
+      "total_usd": 0.005038684,
+      "marginal_per_request": 9.524e-06,
+      "total_per_request": 1.0159e-05,
+      "per": "invocation",
+      "api_gateway_usd": 0.000315,
+      "requests": 90,
+      "invocations": 496,
+      "lambda_usd": 0.000161984,
+      "dynamodb_usd": 0.0033825,
+      "sqs_usd": 0.00108
+    }
+  },
+  "sides": {
+    "b0": {
+      "passes": 3,
+      "requests": 90,
+      "invocations": 510,
+      "duration_sum_ms": 24775.66,
+      "warm_count": 501,
+      "warm_duration_sum_ms": 22276.62,
+      "duration_mean_ms": 44.464,
+      "billed_ms": 27830.0,
+      "init_count": 9,
+      "init_mean_ms": 310.617,
+      "rru": 0.0,
+      "wru": 5400.0,
+      "sqs_requests": 2700
+    },
+    "candidate": {
+      "passes": 3,
+      "requests": 90,
+      "invocations": 496,
+      "duration_sum_ms": 16659.89,
+      "warm_count": 488,
+      "warm_duration_sum_ms": 14622.6,
+      "duration_mean_ms": 29.964,
+      "billed_ms": 19438.0,
+      "init_count": 8,
+      "init_mean_ms": 317.541,
+      "rru": 0.0,
+      "wru": 5412.0,
+      "sqs_requests": 2700
+    }
+  },
+  "uncovered": [],
+  "noise_threshold": 0.1,
+  "api_type": "rest",
+  "budget_usd": 20.0,
+  "measured": {
+    "status": "PASS",
+    "candidate": "candidate",
+    "ref": null,
+    "baseline_ref": "HEAD",
+    "baseline_sha": "e519ec67436183293e37ab900424064cf2a45e0d",
+    "region": "us-east-1",
+    "stacks": {
+      "b0": "m2s-bookstore-1127-a7c9-head",
+      "candidate": "m2s-bookstore-1127-a7c9-candidate",
+      "candidate_deleted": true
+    },
+    "functions": {
+      "bestsellers-update": "BestsellersUpdateFunction"
+    },
+    "passes": [
+      {
+        "note": "reusing deployed stack m2s-bookstore-1127-a7c9-head"
+      },
+      {
+        "note": "seeded b0 via <project>\\envs\\m2s-venv\\Scripts\\python.exe <project>\\m2s-mono2sls-on-openharness\\m2s-mcp-server\\perf-tools\\aws_load.py --seed"
+      },
+      {
+        "note": "seeded candidate via <project>\\envs\\m2s-venv\\Scripts\\python.exe <project>\\m2s-mono2sls-on-openharness\\m2s-mcp-server\\perf-tools\\aws_load.py --seed"
+      },
+      {
+        "pass": 1,
+        "side": "b0",
+        "stack": "m2s-bookstore-1127-a7c9-head",
+        "samples": [
+          12767.543,
+          274.549,
+          307.425,
+          253.918,
+          285.133,
+          268.208,
+          275.185,
+          310.823,
+          247.841,
+          284.039,
+          540.142,
+          290.213,
+          269.999,
+          274.99,
+          309.182,
+          257.146,
+          286.681,
+          262.599,
+          284.827,
+          304.086,
+          268.378,
+          564.656,
+          267.529,
+          286.815,
+          253.963,
+          283.65,
+          308.564,
+          254.477,
+          724.848,
+          291.407
+        ],
+        "summary": {
+          "n": 29,
+          "p50": 284.039,
+          "p95": 564.656,
+          "mean": 313.492
+        },
+        "start": 1796283602.0006394,
+        "end": 1796283630.9705262,
+        "window_s": 29.0,
+        "lambda": {
+          "bestsellers-update": {
+            "invocations": 159,
+            "duration_sum_ms": 9159.45,
+            "duration_mean_ms": 45.984,
+            "warm_count": 151,
+            "warm_duration_sum_ms": 6943.61,
+            "billed_ms": 11718,
+            "init_count": 8,
+            "init_mean_ms": 309.817
+          }
+        },
+        "units": {
+          "rru": 0.0,
+          "wru": 1800.0,
+          "sqs_requests": 900
+        },
+        "invocations": {
+          "bestsellers-update": 159
+        },
+        "uncovered": []
+      },
+      {
+        "pass": 1,
+        "side": "candidate",
+        "stack": "m2s-bookstore-1127-a7c9-candidate",
+        "samples": [
+          1671.392,
+          258.231,
+          304.305,
+          284.849,
+          298.133,
+          302.835,
+          258.76,
+          350.111,
+          284.212,
+          296.043,
+          308.886,
+          291.993,
+          307.12,
+          264.304,
+          644.738,
+          280.443,
+          736.024,
+          279.346,
+          304.048,
+          290.143,
+          305.51,
+          292.344,
+          297.248,
+          304.374,
+          261.189,
+          289.105,
+          252.93,
+          287.445,
+          302.237,
+          272.493
+        ],
+        "summary": {
+          "n": 29,
+          "p50": 292.344,
+          "p95": 644.738,
+          "mean": 317.565
+        },
+        "start": 1796283662.000721,
+        "end": 1796283679.9076877,
+        "window_s": 17.9,
+        "lambda": {
+          "bestsellers-update": {
+            "invocations": 160,
+            "duration_sum_ms": 6848.74,
+            "duration_mean_ms": 31.654,
+            "warm_count": 152,
+            "warm_duration_sum_ms": 4811.45,
+            "billed_ms": 9466,
+            "init_count": 8,
+            "init_mean_ms": 317.541
+          }
+        },
+        "units": {
+          "rru": 0.0,
+          "wru": 1812.0,
+          "sqs_requests": 900
+        },
+        "invocations": {
+          "bestsellers-update": 160
+        },
+        "uncovered": []
+      },
+      {
+        "pass": 2,
+        "side": "candidate",
+        "stack": "m2s-bookstore-1127-a7c9-candidate",
+        "samples": [
+          1623.812,
+          280.187,
+          296.297,
+          304.899,
+          288.185,
+          297.794,
+          297.263,
+          305.975,
+          309.816,
+          285.552,
+          298.751,
+          251.161,
+          289.19,
+          306.77,
+          357.686,
+          295.947,
+          252.345,
+          287.009,
+          664.299,
+          291.327,
+          254.671,
+          279.55,
+          317.436,
+          268.35,
+          285.511,
+          251.845,
+          955.958,
+          289.168,
+          306.69,
+          283.016
+        ],
+        "summary": {
+          "n": 29,
+          "p50": 291.327,
+          "p95": 664.299,
+          "mean": 325.953
+        },
+        "start": 1796283722.0007694,
+        "end": 1796283740.1231008,
+        "window_s": 18.1,
+        "lambda": {
+          "bestsellers-update": {
+            "invocations": 189,
+            "duration_sum_ms": 5138.55,
+            "duration_mean_ms": 27.188,
+            "warm_count": 189,
+            "warm_duration_sum_ms": 5138.55,
+            "billed_ms": 5231,
+            "init_count": 0,
+            "init_mean_ms": 0.0
+          }
+        },
+        "units": {
+          "rru": 0,
+          "wru": 1800.0,
+          "sqs_requests": 900
+        },
+        "invocations": {
+          "bestsellers-update": 189
+        },
+        "uncovered": []
+      },
+      {
+        "pass": 2,
+        "side": "b0",
+        "stack": "m2s-bookstore-1127-a7c9-head",
+        "samples": [
+          1313.472,
+          288.743,
+          289.347,
+          276.813,
+          321.49,
+          256.453,
+          292.476,
+          290.888,
+          276.495,
+          315.803,
+          256.244,
+          293.199,
+          283.943,
+          276.781,
+          317.838,
+          258.486,
+          336.295,
+          268.905,
+          283.975,
+          318.989,
+          845.588,
+          258.246,
+          775.694,
+          270.084,
+          300.44,
+          256.684,
+          291.984,
+          308.461,
+          260.132,
+          576.97
+        ],
+        "summary": {
+          "n": 29,
+          "p50": 289.347,
+          "p95": 775.694,
+          "mean": 332.671
+        },
+        "start": 1796283782.0011563,
+        "end": 1796283800.0844874,
+        "window_s": 18.1,
+        "lambda": {
+          "bestsellers-update": {
+            "invocations": 147,
+            "duration_sum_ms": 8172.68,
+            "duration_mean_ms": 55.596,
+            "warm_count": 147,
+            "warm_duration_sum_ms": 8172.68,
+            "billed_ms": 8248,
+            "init_count": 0,
+            "init_mean_ms": 0.0
+          }
+        },
+        "units": {
+          "rru": 0,
+          "wru": 1800.0,
+          "sqs_requests": 900
+        },
+        "invocations": {
+          "bestsellers-update": 147
+        },
+        "uncovered": []
+      },
+      {
+        "pass": 3,
+        "side": "b0",
+        "stack": "m2s-bookstore-1127-a7c9-head",
+        "samples": [
+          1650.845,
+          317.39,
+          272.705,
+          307.423,
+          314.821,
+          289.579,
+          315.259,
+          270.864,
+          315.718,
+          311.672,
+          296.301,
+          330.838,
+          282.427,
+          313.413,
+          284.929,
+          309.55,
+          330.925,
+          292.444,
+          307.436,
+          279.582,
+          416.521,
+          471.468,
+          840.783,
+          1115.572,
+          305.475,
+          286.509,
+          313.433,
+          323.957,
+          279.704,
+          310.192
+        ],
+        "summary": {
+          "n": 29,
+          "p50": 310.192,
+          "p95": 840.783,
+          "mean": 358.858
+        },
+        "start": 1796283842.0001955,
+        "end": 1796283861.0795352,
+        "window_s": 19.1,
+        "lambda": {
+          "bestsellers-update": {
+            "invocations": 204,
+            "duration_sum_ms": 7443.53,
+            "duration_mean_ms": 35.273,
+            "warm_count": 203,
+            "warm_duration_sum_ms": 7160.33,
+            "billed_ms": 7864,
+            "init_count": 1,
+            "init_mean_ms": 317.02
+          }
+        },
+        "units": {
+          "rru": 0,
+          "wru": 1800.0,
+          "sqs_requests": 900
+        },
+        "invocations": {
+          "bestsellers-update": 204
+        },
+        "uncovered": []
+      },
+      {
+        "pass": 3,
+        "side": "candidate",
+        "stack": "m2s-bookstore-1127-a7c9-candidate",
+        "samples": [
+          1374.741,
+          344.22,
+          295.883,
+          305.158,
+          318.629,
+          280.171,
+          299.36,
+          261.001,
+          317.522,
+          322.586,
+          279.886,
+          318.768,
+          293.655,
+          300.987,
+          289.058,
+          270.479,
+          321.25,
+          253.324,
+          296.898,
+          263.334,
+          283.721,
+          310.921,
+          252.436,
+          290.311,
+          272.898,
+          274.944,
+          318.632,
+          499.662,
+          316.084,
+          323.858
+        ],
+        "summary": {
+          "n": 29,
+          "p50": 296.898,
+          "p95": 344.22,
+          "mean": 302.608
+        },
+        "start": 1796283902.0004425,
+        "end": 1796283919.5030696,
+        "window_s": 17.5,
+        "lambda": {
+          "bestsellers-update": {
+            "invocations": 147,
+            "duration_sum_ms": 4672.6,
+            "duration_mean_ms": 31.786,
+            "warm_count": 147,
+            "warm_duration_sum_ms": 4672.6,
+            "billed_ms": 4741,
+            "init_count": 0,
+            "init_mean_ms": 0.0
+          }
+        },
+        "units": {
+          "rru": 0,
+          "wru": 1800.0,
+          "sqs_requests": 900
+        },
+        "invocations": {
+          "bestsellers-update": 147
+        },
+        "uncovered": []
+      }
+    ],
+    "verdict": {
+      "verdict": "no_change",
+      "base": {
+        "n": 87,
+        "p50": 290.888,
+        "p95": 724.848,
+        "mean": 335.007
+      },
+      "candidate": {
+        "n": 87,
+        "p50": 295.883,
+        "p95": 499.662,
+        "mean": 315.376
+      },
+      "relative_delta": 0.0172,
+      "threshold": 0.1,
+      "small_samples": false
+    },
+    "uncovered": [],
+    "sides": {
+      "b0": {
+        "passes": 3,
+        "requests": 90,
+        "invocations": 510,
+        "duration_sum_ms": 24775.66,
+        "warm_count": 501,
+        "warm_duration_sum_ms": 22276.62,
+        "duration_mean_ms": 44.464,
+        "billed_ms": 27830.0,
+        "init_count": 9,
+        "init_mean_ms": 310.617,
+        "rru": 0.0,
+        "wru": 5400.0,
+        "sqs_requests": 2700
+      },
+      "candidate": {
+        "passes": 3,
+        "requests": 90,
+        "invocations": 496,
+        "duration_sum_ms": 16659.89,
+        "warm_count": 488,
+        "warm_duration_sum_ms": 14622.6,
+        "duration_mean_ms": 29.964,
+        "billed_ms": 19438.0,
+        "init_count": 8,
+        "init_mean_ms": 317.541,
+        "rru": 0.0,
+        "wru": 5412.0,
+        "sqs_requests": 2700
+      }
+    },
+    "api_type": "rest",
+    "noise_threshold": 0.1,
+    "seconds": 884.5,
+    "log": "<workspace>\\perf\\aws\\candidate\\aws.log"
+  },
+  "method": {
+    "repeats": 3,
+    "primary": "Lambda warm Duration + marginal cost per request",
+    "guards": "end-to-end p50/p95 + cold start",
+    "cost": "marginal judged; total incl. API Gateway reported"
+  }
+}

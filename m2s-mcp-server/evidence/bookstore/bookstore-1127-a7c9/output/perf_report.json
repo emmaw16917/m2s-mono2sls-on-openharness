@@ -1,0 +1,481 @@
+{
+  "confidence": "normal",
+  "judged_with": "aws",
+  "environment": {
+    "docker": true,
+    "latency_ms": [
+      10
+    ],
+    "prices": {
+      "lambda_duration_x86_64_usd_per_gb_s": 1.66667e-05,
+      "lambda_duration_arm64_usd_per_gb_s": 1.33334e-05,
+      "lambda_request_usd": 2e-07,
+      "dynamodb_write_request_unit_usd": 1.25e-06,
+      "dynamodb_read_request_unit_usd": 2.5e-07,
+      "sqs_request_usd": 4e-07,
+      "api_gateway_rest_request_usd": 3.5e-06
+    },
+    "data_volume_assumptions": {
+      "bestsellers-batch-10-disjoint": "one full SQS batch of 10 BestsellerUpdateQueue messages (BatchSize 10), each for a different order and a different pair of books (book-000..book-019); BestsellersTable 20 rows, IdempotencyTable empty",
+      "bestsellers-batch-10-hot": "one full SQS batch of 10 messages for 10 different orders that all contain the same single book (book-000) - the hot-key case",
+      "orders-create-3books": "one checkout of 3 books for one customer; OrdersTable and CartTable at benchmark scale",
+      "books-list-scan-1000": "BooksTable 1000 rows, one GET /api/books",
+      "search-books-scan-1000": "BooksTable 1000 rows, one GET /api/search",
+      "bestsellers-list-scan-200": "BestsellersTable 200 rows, one GET /api/bestsellers",
+      "aws_ab": "run_aws_verdict on the bestsellers-batch-10-disjoint benchmark: 3 ABAB passes per side, 30 samples per pass, load through the deployed REST endpoint and the BestsellerUpdateQueue"
+    }
+  },
+  "baseline": {
+    "bestsellers-update": {
+      "calls": 10,
+      "depth": 10,
+      "warm_cpu_ms": 3.637,
+      "max_rss_mb": 104,
+      "cost_usd": 3.77e-05,
+      "wru": 60,
+      "rru": 0,
+      "sqs_requests": 0,
+      "benchmark": "bestsellers-batch-10-disjoint"
+    },
+    "bestsellers-update#hot": {
+      "calls": 10,
+      "depth": 10,
+      "warm_cpu_ms": 3.612,
+      "max_rss_mb": 103,
+      "cost_usd": 2.52e-05,
+      "wru": 40,
+      "rru": 0,
+      "sqs_requests": 0,
+      "benchmark": "bestsellers-batch-10-hot"
+    },
+    "orders-create": {
+      "calls": 5,
+      "depth": 3,
+      "warm_cpu_ms": 1.743,
+      "max_rss_mb": 73,
+      "cost_usd": 3.1e-06,
+      "wru": 4,
+      "rru": 0,
+      "sqs_requests": 1,
+      "benchmark": "orders-create-3books"
+    },
+    "books-list": {
+      "calls": 1,
+      "depth": 1,
+      "warm_cpu_ms": 6.694,
+      "max_rss_mb": 121,
+      "cost_usd": 2e-07,
+      "rru": 250,
+      "rru_note": "one 1MB-capped Scan page over 1000 items is charged 0.5 RRU per 4KB; the proxy reports rru for the answered page",
+      "benchmark": "books-list-scan-1000"
+    },
+    "search-books": {
+      "calls": 1,
+      "depth": 1,
+      "warm_cpu_ms": 6.213,
+      "max_rss_mb": 121,
+      "cost_usd": 2e-07,
+      "benchmark": "search-books-scan-1000"
+    },
+    "bestsellers-list": {
+      "calls": 1,
+      "depth": 1,
+      "warm_cpu_ms": 0.867,
+      "max_rss_mb": 67,
+      "cost_usd": 2e-07,
+      "benchmark": "bestsellers-list-scan-200"
+    },
+    "source": "perf/proxy/O1-baseline.json (B0) re-measured with run_proxy_metrics(ref=\"HEAD\", B0P = 3f48130) before the first change",
+    "aws_side_b0": {
+      "passes": 3,
+      "requests": 90,
+      "invocations": 510,
+      "warm_count": 501,
+      "warm_duration_sum_ms": 22276.62,
+      "warm_duration_mean_ms": 44.464,
+      "init_count": 9,
+      "init_mean_ms": 310.617
+    }
+  },
+  "changes": [
+    {
+      "id": "C1",
+      "request": "REQ-1",
+      "source": "rule:R4",
+      "functions": [
+        "bestsellers-update"
+      ],
+      "based_on": [],
+      "verdict": "kept",
+      "fix_attempts": 0,
+      "review": {},
+      "evidence": {
+        "proxies": {
+          "tool": "run_proxy_metrics",
+          "before": {
+            "bestsellers-batch-10-disjoint": {
+              "calls": 10,
+              "depth": 10,
+              "network_ms_cal": 178.8,
+              "warm_cpu_ms_median": 3.637,
+              "conflicts": 0,
+              "max_rss_mb": 103,
+              "units_usd": 3.75e-05
+            },
+            "bestsellers-batch-10-hot": {
+              "calls": 10,
+              "depth": 10,
+              "network_ms_cal": 178.8,
+              "warm_cpu_ms_median": 3.889,
+              "conflicts": 0,
+              "max_rss_mb": 103,
+              "units_usd": 2.5e-05
+            }
+          },
+          "after": {
+            "bestsellers-batch-10-disjoint": {
+              "calls": 10,
+              "depth": 1,
+              "network_ms_cal": 17.88,
+              "warm_cpu_ms_median": 2.247,
+              "conflicts": 0,
+              "max_rss_mb": 97,
+              "units_usd": 3.75e-05
+            },
+            "bestsellers-batch-10-hot": {
+              "calls": 10,
+              "depth": 10,
+              "network_ms_cal": 178.8,
+              "warm_cpu_ms_median": 4.052,
+              "conflicts": 0,
+              "max_rss_mb": 103,
+              "units_usd": 2.5e-05
+            }
+          },
+          "reading": "disjoint benchmark: calls unchanged (10 TransactWriteItems), sequential depth 10 -> 1, emulated TransactionConflict rejections 0 -> 0; hot benchmark (guard): calls 10, depth 10 and conflicts 0 unchanged, i.e. a batch whose messages all hit one book degenerates to one message per wave, the sequential loop's shape. The two benchmarks' overlap assumptions are in data_volume. These conclusions hold only under the proxy's unlimited-concurrency model (design §2.1 and the archived v1 §2.1)."
+        },
+        "judge": {
+          "status": "PASS",
+          "mode": "local",
+          "cases": {
+            "pass": 6,
+            "migration-change": 1
+          },
+          "fault_runs": {
+            "pass": 2
+          },
+          "failures_total": 0
+        },
+        "validate": {
+          "assets": "verification/delta",
+          "status": "PASS",
+          "mode": "local",
+          "total": 11,
+          "passed": 11,
+          "failed": 0,
+          "cases_with_conflicts": []
+        },
+        "equivalence": {
+          "assets": "verification/delta",
+          "mode": "diff",
+          "baseline": "B0P (3f48130)",
+          "status": "EQUIVALENT",
+          "runs": 13,
+          "differences": [],
+          "unstable_in_baseline": [],
+          "speculative_reads": null
+        },
+        "coverage_of_changed_lines": {
+          "tool": "run_coverage",
+          "changed_since": "B0P",
+          "with_judge": true,
+          "assets": "verification/delta",
+          "mode": "local",
+          "changed_executable_lines": 77,
+          "covered": 77,
+          "uncovered": [],
+          "all_covered": true,
+          "sources": {
+            "judge_cases": 7,
+            "delta": "see verification/coverage/"
+          },
+          "note": "re-measured in the closing run with changed_since=B0P (the change is committed now, so HEAD no longer carries it as a working-tree diff)"
+        },
+        "aws": {
+          "tool": "run_aws_verdict",
+          "benchmark": "bestsellers-batch-10-disjoint",
+          "baseline": "HEAD (e519ec6 = B0P)",
+          "verdict": "kept",
+          "reason": "no primary dimension worse and at least one clearly better",
+          "dimensions": {
+            "latency": "better",
+            "cost": "no_diff"
+          },
+          "guards": {
+            "p50": "not_applicable",
+            "p95": "not_applicable",
+            "cold_start": "no_diff",
+            "small_samples": false
+          },
+          "cost": {
+            "b0": {
+              "marginal_per_request_usd": 9.39e-06,
+              "total_per_request_usd": 1.0008e-05,
+              "marginal_usd": 0.004788917,
+              "total_usd": 0.005103917,
+              "lambda_usd": 0.000231917,
+              "dynamodb_usd": 0.003375,
+              "sqs_usd": 0.00108,
+              "api_gateway_usd": 0.000315
+            },
+            "candidate": {
+              "marginal_per_request_usd": 9.524e-06,
+              "total_per_request_usd": 1.0159e-05,
+              "marginal_usd": 0.004723684,
+              "total_usd": 0.005038684,
+              "lambda_usd": 0.000161984,
+              "dynamodb_usd": 0.0033825,
+              "sqs_usd": 0.00108,
+              "api_gateway_usd": 0.000315
+            },
+            "per": "invocation",
+            "note": "marginal = Lambda duration + requests + DynamoDB + SQS; total additionally includes API Gateway and is reported only. Warm Duration fell from 44.464ms mean (501 warm of 510 invocations) to 29.964ms (488 of 496); Resource usage multiplied by the price table estimates combined marginal cost at $0.009512601; this is not a Cost Explorer bill and excludes other experiment charges."
+          },
+          "uncovered": [],
+          "sides": {
+            "b0": {
+              "passes": 3,
+              "requests": 90,
+              "invocations": 510,
+              "warm_count": 501,
+              "warm_duration_mean_ms": 44.464,
+              "init_count": 9,
+              "init_mean_ms": 310.617
+            },
+            "candidate": {
+              "passes": 3,
+              "requests": 90,
+              "invocations": 496,
+              "warm_count": 488,
+              "warm_duration_mean_ms": 29.964,
+              "init_count": 8,
+              "init_mean_ms": 317.541
+            }
+          },
+          "saved_to": "perf/verdicts/bestsellers-batch-10-disjoint-aws-20261203-155141.json",
+          "log": "perf/aws/candidate/aws.log"
+        },
+        "provenance": "The candidate code is the already-checked O2-a3 candidate (handler.js sha256 a6b22c04...9b); its gate/judge/validate/equivalence/coverage results are recorded raw in perf/proxy/O2-a3-verified-checks.json and were not re-derived here. The AWS verdict ran after the framework fix a7f7e87 (the load script now targets the benchmark function's SAM SQS event queue instead of the DLQ).",
+        "reverified_at_closeout": {
+          "gate_final": "PASS",
+          "judge_full": {
+            "status": "PASS",
+            "mode": "local",
+            "cases": {
+              "pass": 26,
+              "migration-change": 2,
+              "dropped": 9
+            },
+            "fault_runs": {
+              "pass": 15,
+              "dropped": 3
+            },
+            "failures_total": 0
+          },
+          "validate_delta_full": {
+            "status": "PASS",
+            "mode": "local",
+            "total": 12,
+            "passed": 12,
+            "failed": 0,
+            "cases_with_conflicts": []
+          },
+          "equivalence_delta": {
+            "status": "EQUIVALENT",
+            "runtime": "rie",
+            "baseline": "B0P (3f48130), re-run now",
+            "runs": 13,
+            "differences": [],
+            "unstable_in_baseline": []
+          },
+          "code_state": "HEAD f1f7be6 (the arm64 template change of REQ-2 reverted; handler.js identical to 745cc16)",
+          "note": "the handler is byte-identical to the state the four checks and the AWS verdict were taken on; the closing run re-confirms them after the REQ-2 revert"
+        }
+      },
+      "commit": "745cc16"
+    },
+    {
+      "id": "C2",
+      "request": "REQ-2",
+      "source": "rule:R5",
+      "functions": [],
+      "based_on": [
+        "C1"
+      ],
+      "verdict": "reverted",
+      "fix_attempts": 0,
+      "review": {
+        "reverted": "arm64 (rule R5) removed again: output/template.yaml is back to B0P (commit f1f7be6, one line deleted).",
+        "why": "run_config_verdict is a Tier-A static check (gate(template) + sam build + duration price ratio); it does not measure the target and cannot supply evidence.aws. Under AWS mode every kept change needs a real AWS A/B judged kept/kept_inconclusive (s5_report), and this attempt must not spend budget on a new A/B for an architecture-only change, so the change is not kept in this round.",
+        "status": "deferred",
+        "config_evidence_retained": {
+          "tool": "run_config_verdict",
+          "tier": "A",
+          "verdict": "kept",
+          "duration_price_ratio": 0.8,
+          "native_binaries": {},
+          "saved_to": "perf/verdicts/config-20261203-155357.json"
+        },
+        "patch": "perf/patches/REQ-2-arm64.patch",
+        "next_step": "re-apply the one line and judge it with run_aws_verdict (baseline = the pre-arm64 commit), or accept the config verdict as a human decision"
+      },
+      "evidence": {
+        "proxies": {
+          "note": "run_proxy_metrics cannot see an architecture change (both sides run on the same host), so the only measured quantity is the duration price ratio"
+        },
+        "config": {
+          "tool": "run_config_verdict",
+          "tier": "A",
+          "baseline": "HEAD (745cc16)",
+          "status": "OK",
+          "verdict": "kept",
+          "reason": "template-only architecture change; gate and build pass; duration price lower, latency not measurable locally",
+          "changed_files": [
+            "output/template.yaml"
+          ],
+          "architectures": "all 12 functions x86_64 -> arm64",
+          "duration_price_ratio": 0.8,
+          "native_binaries": {},
+          "dimensions": {
+            "latency": "not_measured_locally",
+            "init": "not_measured_locally",
+            "cost": "better"
+          },
+          "saved_to": "perf/verdicts/config-20261203-155357.json"
+        },
+        "regression": {
+          "gate_template": "PASS (inside run_config_verdict: gate(template) + sam build)",
+          "gate_final_after": "PASS",
+          "run_judge_full": "PASS (26 pass, 2 migration-change, 9 dropped cases; 15 fault runs pass, 3 dropped; mode local)",
+          "run_validate_delta_full": "PASS (12/12)"
+        },
+        "aws": {
+          "verdict": null,
+          "note": "no AWS A/B exists for this change; deliberately not fabricated from the config verdict"
+        }
+      },
+      "commit": "3fb84f4",
+      "reverted_in": "f1f7be6"
+    }
+  ],
+  "pending_human": [],
+  "advisories": [
+    {
+      "diagnosis": "orders-create issues three dependent steps in sequence: PutItem OrdersTable, then Promise.all of one DeleteItem CartTable per book, then one awaited SendMessage to BestsellerUpdateQueue (output/lambdas/bookstore/orders-create/handler.js:117-142). Depth is 3 at 10ms per call (proxy: orders-create-3books, calls 5, depth 3, network_ms_cal 13.56ms).",
+      "why_not_v2": "Making them concurrent moves a write (Put/Delete) and a SendMessage ahead of the operation the code currently stops at, so the set of operations executed on a failure changes - §5 forbids it, and the queue message must not be lost. The cart deletes are already parallel.",
+      "evidence": {
+        "benchmark": "orders-create-3books",
+        "calls": 5,
+        "depth": 3,
+        "network_ms_cal": 13.56,
+        "warm_cpu_ms": 1.743
+      }
+    },
+    {
+      "diagnosis": "Three read endpoints answer with one full-table Scan and are charged read capacity proportional to table size: books-list (no category) and search-books scan BooksTable, bestsellers-list scans BestsellersTable (output/lambdas/bookstore/books-list/handler.js:59, search-books/handler.js:56, bestsellers-list/handler.js:37). Single page only, no LastEvaluatedKey handling (DECISIONS.md D-9).",
+      "why_not_v2": "Fixing it needs a new GSI, pagination or a cross-request cache; a cache on BooksTable/BestsellersTable is R8 and these tables have no accepted bounded_staleness SI in storage/blueprint.json (rule_scan R8 = 0 hits), so it is out of scope for O2.",
+      "evidence": {
+        "benchmarks": {
+          "books-list-scan-1000": {
+            "calls": 1,
+            "depth": 1,
+            "warm_cpu_ms": 6.694,
+            "max_rss_mb": 121
+          },
+          "search-books-scan-1000": {
+            "calls": 1,
+            "depth": 1,
+            "warm_cpu_ms": 6.213,
+            "max_rss_mb": 121
+          },
+          "bestsellers-list-scan-200": {
+            "calls": 1,
+            "depth": 1,
+            "warm_cpu_ms": 0.867,
+            "max_rss_mb": 67
+          }
+        },
+        "suggested_flow": "blueprint bounded_staleness SI on BooksTable/BestsellersTable, then R8 module-level TTL cache"
+      }
+    },
+    {
+      "diagnosis": "Reads of BooksTable and BestsellersTable are on the hot path of three endpoints (books-list, search-books, bestsellers-list) and are re-read on every request; a module-level TTL cache would cut the per-request read capacity.",
+      "why_not_v2": "No accepted bounded_staleness SI covers these tables in storage/blueprint.json, so rule R8 does not apply and caching them is not allowed this round.",
+      "evidence": {
+        "rule_scan": "R8 0 hits",
+        "read_write_ratio_note": "the three endpoints are read-only over tables written by orders-create, cart-* and bestsellers-update"
+      }
+    },
+    {
+      "diagnosis": "All 12 functions run on x86_64 in output/template.yaml; the runtime is nodejs22.x and there is no native binary in any function's package, so Globals.Function.Architectures: [arm64] is legal and the Lambda duration price is 0.8x (design rule R5).",
+      "why_not_v2": "run_config_verdict (Tier A) returned kept (gate(template) + sam build PASS, duration price ratio 0.8, native_binaries {}), but a config verdict is not target measurement and cannot supply evidence.aws, which AWS mode requires for a kept change; no budget was spent on a real AWS A/B for an architecture-only change.",
+      "evidence": {
+        "config_verdict": "perf/verdicts/config-20261203-155357.json",
+        "patch": "perf/patches/REQ-2-arm64.patch",
+        "duration_price_ratio": 0.8
+      }
+    }
+  ],
+  "uncovered_paths": [],
+  "rule_scan": {
+    "R1": {
+      "hits": 0,
+      "locations": [],
+      "note": "no function awaits independent per-item calls inside a loop with per-item catch. bestsellers-update's chunk loop is intra-message and must stay ordered (a partially committed message keeps its committed prefix); its record loop is R4, not R1. orders-create already runs its cart deletes with Promise.all."
+    },
+    "R2": {
+      "hits": 0,
+      "locations": [],
+      "note": "every handler parses the request body once (parseBody in the shared layer); no repeated JSON.parse"
+    },
+    "R3": {
+      "hits": 0,
+      "locations": [],
+      "note": "each package.json declares only @aws-sdk/client-dynamodb, @aws-sdk/lib-dynamodb (plus @aws-sdk/client-sqs in orders-create); all are required by the handler"
+    },
+    "R4": {
+      "hits": 1,
+      "locations": [
+        "output/lambdas/bookstore/bestsellers-update/handler.js:207-272"
+      ],
+      "not_applicable": [],
+      "note": "the single SQS consumer; changed and kept as C1 (helpers recordItemKeys 105-114, applyRecord 194-205, wave schedule 249-266)"
+    },
+    "R1b": {
+      "hits": 0,
+      "locations": [],
+      "not_applicable": [
+        "output/lambdas/bookstore/books-list/handler.js:59 - the early return sits between a Query and a Scan, but the two are alternatives, not two serial reads"
+      ],
+      "note": "search-books returns 400 before its single Scan and has no second read"
+    },
+    "R5": {
+      "hits": 1,
+      "locations": [
+        "output/template.yaml:13 (Architectures: [arm64]; added in 3fb84f4, reverted in f1f7be6)"
+      ],
+      "not_applicable": [],
+      "note": "Globals.Function had no Architectures; applied as REQ-2, judged kept by run_config_verdict only, then reverted because AWS mode requires a real AWS A/B for a kept change"
+    },
+    "R6": {
+      "hits": 0,
+      "locations": [],
+      "note": "run_gate(phase=\"blueprint\") returned PASS with no AT1 WARNING (api_type is rest, but the authorizer/path design was accepted in A1), so no REST->HTTP API advisory is raised"
+    },
+    "R8": {
+      "hits": 0,
+      "locations": [],
+      "note": "storage/blueprint.json has no bounded_staleness SI, so no table qualifies for a module-level TTL cache"
+    }
+  }
+}

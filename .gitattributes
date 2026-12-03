@@ -1,2 +1,4 @@
-# Shell scripts must keep LF line endings or bash fails on checkout (core.autocrlf=true here).
-*.sh text eol=lf
+# Patch payload includes meaningful context spaces; preserve its bytes.
+known-issues/openharness-m2s/*.patch -text -whitespace
+# Publication checksums must survive checkout on Windows and Unix.
+m2s-mcp-server/evidence/bookstore/bookstore-1127-a7c9/** text eol=lf

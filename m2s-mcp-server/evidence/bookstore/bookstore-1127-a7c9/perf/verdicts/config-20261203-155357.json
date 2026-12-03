@@ -1,0 +1,81 @@
+{
+  "status": "OK",
+  "tier": "A",
+  "verdict": "kept",
+  "reason": "template-only architecture change; gate and build pass; duration price lower, latency not measurable locally",
+  "changed_files": [
+    "output/template.yaml"
+  ],
+  "baseline": "HEAD (745cc16)",
+  "architectures": {
+    "books-list": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "books-get": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "search-books": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "bestsellers-list": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "cart-list": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "cart-get-item": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "cart-add": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "cart-update": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "cart-remove": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "orders-list": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "orders-create": {
+      "base": "x86_64",
+      "cand": "arm64"
+    },
+    "bestsellers-update": {
+      "base": "x86_64",
+      "cand": "arm64"
+    }
+  },
+  "duration_price_ratio": {
+    "books-list": 0.8,
+    "books-get": 0.8,
+    "search-books": 0.8,
+    "bestsellers-list": 0.8,
+    "cart-list": 0.8,
+    "cart-get-item": 0.8,
+    "cart-add": 0.8,
+    "cart-update": 0.8,
+    "cart-remove": 0.8,
+    "orders-list": 0.8,
+    "orders-create": 0.8,
+    "bestsellers-update": 0.8
+  },
+  "native_binaries": {},
+  "dimensions": {
+    "latency": "not_measured_locally",
+    "init": "not_measured_locally",
+    "cost": "better"
+  },
+  "evidence_for_speed": "real-AWS A/B, PERF_OPTIMIZATION_DESIGN.md appendix A.4 (arm64 as fast or faster)"
+}

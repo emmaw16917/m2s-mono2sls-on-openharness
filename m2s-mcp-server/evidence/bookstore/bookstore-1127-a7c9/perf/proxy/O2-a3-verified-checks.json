@@ -1,0 +1,43 @@
+{
+  "candidate_sha256": "a6b22c042622c3bb3b6a4c783f143b326b2aaf722f914d98ec89ca000e4a189b",
+  "source": "coord/run/O2-a3/stream.jsonl",
+  "note": "Candidate retained unchanged after these checks and before AWS measurement; no AWS verdict yet.",
+  "checks": [
+    {
+      "type": "tool_completed",
+      "tool_name": "mcp__m2s-server__run_gate",
+      "output": "{\"phase\": \"final\", \"status\": \"PASS\", \"mechanical_failures\": [], \"checks\": [], \"suspects\": {}, \"stage_report\": {\"dir\": \"<workspace>\\\\storage\\\\stage_reports\", \"exists\": true, \"files\": [\"A1.json\", \"D1-bestsellers-books-cart-orders-search.json\", \"F2-bestsellers-books-cart-orders-search.json\", \"F2-identity.json\", \"F2-shared.json\", \"G2-bestsellers-books-cart-orders-search.json\", \"G2-identity.json\", \"G2-shared.json\", \"I1-bestsellers-books-cart-orders-search.json\", \"I1-shared.json\", \"I2a.json\", \"I2b.json\", \"I2c.json\", \"I3.json\", \"J1-shared.json\", \"J3.json\", \"J4.json\", \"J5C.json\", \"O1.json\", \"O1C-C1-measure.json\", \"O1C-C1-owner.json\", \"V3.json\"]}}",
+      "is_error": false
+    },
+    {
+      "type": "tool_completed",
+      "tool_name": "mcp__m2s-server__run_judge",
+      "output": "{\"status\": \"PASS\", \"summary\": {\"cases\": {\"migration-change\": 1, \"pass\": 6}, \"fault_runs\": {\"pass\": 2}}, \"mode\": \"local\", \"backend\": \"ddblocal\", \"verdict\": null, \"failures\": [], \"failures_total\": 0, \"seconds\": 33.7, \"run_dir\": \"<project>\\\\.v\\\\bookstore-1127-a7c9\\\\judge\\\\20261203-145711-judge\"}",
+      "is_error": false
+    },
+    {
+      "type": "tool_completed",
+      "tool_name": "mcp__m2s-server__run_validate",
+      "output": "{\"status\": \"PASS\", \"mode\": \"local\", \"backend\": \"ddblocal\", \"total\": 11, \"passed\": 11, \"failed\": 0, \"failures\": [], \"cases_with_conflicts\": [], \"not_applicable\": [], \"disclaimer\": \"运行时检查在本机 Node 中完成，未在 Lambda 运行时中验证（依赖来自 sam build 产物，但 Windows/Node 小版本与 Lambda 不同）\", \"run_dir\": \"<project>\\\\.v\\\\bookstore-1127-a7c9\\\\runs\\\\20261203-145746-validate\", \"code_state\": {\"code\": \"working tree\", \"head\": \"e519ec6\", \"uncommitted_output_changes\": [\"output/lambdas/bookstore/bestsellers-update/handler.js\"]}}",
+      "is_error": false
+    },
+    {
+      "type": "tool_completed",
+      "tool_name": "mcp__m2s-server__run_equivalence",
+      "output": "{\"status\": \"EQUIVALENT\", \"runtime\": \"rie\", \"baseline\": \"B0P (3f48130), re-run now; its faults pinned to the same operations in the working tree\", \"runs\": 13, \"differences\": [], \"infra_errors\": {}, \"unstable_in_baseline\": [], \"note\": \"\"}",
+      "is_error": false
+    },
+    {
+      "type": "tool_completed",
+      "tool_name": "mcp__m2s-server__run_coverage",
+      "output": "{\"status\": \"PASS\", \"since\": \"HEAD\", \"functions\": {\"bestsellers-update\": {\"changed_executable_lines\": 77, \"covered\": 77, \"uncovered\": []}}, \"all_covered\": true, \"sources\": {\"judge_cases\": 7, \"delta\": \"see verification/coverage/\"}}",
+      "is_error": false
+    },
+    {
+      "type": "tool_completed",
+      "tool_name": "mcp__m2s-server__run_proxy_metrics",
+      "output": "{\"status\": \"OK\", \"version\": \"working tree\", \"benchmarks\": {\"bestsellers-batch-10-disjoint\": {\"batch_item_failures\": 0, \"error\": null, \"calls\": 10, \"call_ops\": [\"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\"], \"depth\": 1, \"network_ms_cal\": {\"ms\": 17.88, \"uncalibrated_ops\": []}, \"conflicts\": 0, \"rru\": 0, \"wru\": 60, \"sqs_requests\": 0, \"warm_cpu_ms\": {\"median\": 1.934, \"p90\": 2.715, \"n\": 300}, \"max_rss_mb\": 98, \"valid\": true, \"invalid_reason\": null, \"cost_usd\": {\"units_usd\": 3.7500000000000003e-05, \"lambda_request_usd\": 2e-07}, \"data_volume\": \"a full SQS batch of 10 BestsellerUpdateQueue messages (BatchSize 10), each for a different order and a different pair of books (book-000..book-019); BestsellersTable seeded with 20 rows at salesCount 0, IdempotencyTable empty\"}, \"bestsellers-batch-10-hot\": {\"batch_item_failures\": 0, \"error\": null, \"calls\": 10, \"call_ops\": [\"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\", \"TransactWriteItems:\"], \"depth\": 10, \"network_ms_cal\": {\"ms\": 178.8, \"uncalibrated_ops\": []}, \"conflicts\": 0, \"rru\": 0, \"wru\": 40, \"sqs_requests\": 0, \"warm_cpu_ms\": {\"median\": 3.759, \"p90\": 4.695, \"n\": 300}, \"max_rss_mb\": 102, \"valid\": true, \"invalid_reason\": null, \"cost_usd\": {\"units_usd\": 2.5e-05, \"lambda_request_usd\": 2e-07}, \"data_volume\": \"a full SQS batch of 10 BestsellerUpdateQueue messages for 10 different orders that ALL contain the same single book (book-000) - the hot-key case: no two messages can be applied in the same wave, so the batch must stay serial and must not gain TransactionConflict rejections\"}}, \"note\": \"calls/depth at 10ms fixed latency; network_ms_cal = the same call chains weighted by the per-operation round trips of perf-rules/latency-profile.json (real-AWS calibrated, sizing only); warm_cpu = wall time per invocation at 0 latency (median of 300, local Node, or local Python 3.12 with Lambda's boto3 for Python functions); capacity units estimated from request/response sizes; no 1MB pagination or FilterExpression in the shim\"}",
+      "is_error": false
+    }
+  ]
+}
