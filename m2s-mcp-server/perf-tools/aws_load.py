@@ -28,7 +28,7 @@ Seed mode (--seed; run by measure_aws once per stack, before the passes):
     claims.sub points at the seeded rows.
 
 HTTP benchmarks send the benchmark's request; SQS benchmarks send their
-`sqs.records` to the first deployed queue, one round at a time (each round gets
+`sqs.records` to the benchmark function's SQS event queue, one round at a time (each round gets
 a fresh orderId suffix so the consumer's idempotency table does not skip it).
 """
 from __future__ import annotations
@@ -179,24 +179,48 @@ def _request(bench: dict[str, Any], target: str, auth: str, sub_old: str, sub_ne
             "params": req.get("query") or {}, "body": req.get("body"), "headers": headers}
 
 
-def _load_sqs(bench: dict[str, Any], resources: dict[str, dict[str, str]]) -> dict[str, Any]:
+def _load_sqs(ws: Path, bench: dict[str, Any], resources: dict[str, dict[str, str]]) -> dict[str, Any]:
     """Send the benchmark's SQS records `rounds` times. Each round gets its own
     orderId suffix, or the consumer's idempotency table would skip every repeat
     and the changed code path would stop running."""
     import boto3
+    import gates
+
+    template = gates.load_template(ws / "output" / "template.yaml")
+    function = str(bench.get("function") or "")
+    bindings = []
+    for logical, resource in (template.get("Resources") or {}).items():
+        if resource.get("Type") != "AWS::Serverless::Function":
+            continue
+        props = resource.get("Properties") or {}
+        code = str(props.get("CodeUri") or "").replace("\\", "/").rstrip("/")
+        if not function or function not in (logical, code.rsplit("/", 1)[-1]):
+            continue
+        for event in (props.get("Events") or {}).values():
+            if event.get("Type") == "SQS":
+                bindings.append((event.get("Properties") or {}).get("Queue"))
+    if len(bindings) != 1:
+        raise SystemExit(f"aws_load.py: expected exactly one SQS event for {function!r}; found {len(bindings)}")
+    # gates.load_template unwraps short !GetAtt tags; long-form intrinsics
+    # retain their mapping. Both refer to the same logical queue resource.
+    binding = bindings[0]
+    if isinstance(binding, dict):
+        binding = binding.get("Fn::GetAtt")
+    if isinstance(binding, list) and len(binding) == 2 and binding[1] == "Arn":
+        binding = f"{binding[0]}.Arn"
+    if not isinstance(binding, str) or not binding.endswith(".Arn"):
+        raise SystemExit(f"aws_load.py: cannot resolve SQS event queue for {function!r}")
+    queue_id = binding[:-4]
 
     sqs = boto3.client("sqs", region_name=REGION)
 
     def find_queue(resource_map: dict[str, dict[str, str]]) -> str:
-        for resource in resource_map.values():
-            if resource.get("type") == "AWS::SQS::Queue" and resource.get("physical"):
-                physical = str(resource["physical"])
-                if physical.startswith("http"):
-                    return physical  # CloudFormation reports the queue URL itself
-                try:
-                    return sqs.get_queue_url(QueueName=physical)["QueueUrl"]
-                except Exception:  # noqa: BLE001 -- try the next queue
-                    continue
+        resource = resource_map.get(queue_id) or {}
+        if resource.get("type") == "AWS::SQS::Queue" and resource.get("physical"):
+            physical = str(resource["physical"])
+            if physical.startswith("http"):
+                return physical  # CloudFormation reports the queue URL itself
+            return sqs.get_queue_url(QueueName=physical)["QueueUrl"]
         return ""
 
     queue = find_queue(resources)
@@ -207,7 +231,7 @@ def _load_sqs(bench: dict[str, Any], resources: dict[str, dict[str, str]]) -> di
         queue = find_queue(fresh)
     if not queue:
         kinds = Counter(str(r.get("type")) for r in resources.values())
-        raise SystemExit(f"aws_load.py: no SQS queue in M2S_AWS_RESOURCES (stack={stack or '-'}, types={dict(kinds)})")
+        raise SystemExit(f"aws_load.py: SQS queue {queue_id!r} absent from M2S_AWS_RESOURCES (stack={stack or '-'}, types={dict(kinds)})")
     records = (bench.get("sqs") or {}).get("records") or []
     if not records:
         raise SystemExit("aws_load.py: the benchmark has no sqs.records")
@@ -245,7 +269,7 @@ def _load_sqs(bench: dict[str, Any], resources: dict[str, dict[str, str]]) -> di
 def _load(ws: Path, bench: dict[str, Any], target: str, outputs: dict[str, str],
           resources: dict[str, dict[str, str]]) -> dict[str, Any]:
     if bench.get("sqs"):
-        return _load_sqs(bench, resources)
+        return _load_sqs(ws, bench, resources)
     sub_old = str(((bench.get("request") or {}).get("identity") or {}).get("sub") or "")
     auth, sub_new = ("", "")
     if sub_old:
