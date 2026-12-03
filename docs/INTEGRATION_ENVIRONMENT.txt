@@ -1,0 +1,18 @@
+M2S 集成环境说明（2026-12-03）
+用途：复现已验证的配置修正，不改变流水线、默认权限或验收规则。
+
+1. OpenHarness 使用 known-issues/openharness-m2s 的 0001–0008 补丁；基线及应用方式见该目录 README。
+2. 本次环境：Windows / PowerShell；Python 3.12；Node.js 22.14.0；Lambda nodejs22.x；SAM CLI 1.169.0；AWS CLI 1.46.3。
+   SAM CLI 和 AWS CLI 是两种工具。具体安装版本见测试说明；不要把 CLI 版本与 Lambda 运行时混为一谈。
+3. 使用较短的项目根路径，例如 D:\m2s。M2S_VERIFY_TMP 指向项目内 .v，TEMP/TMP 指向项目内 .t，先创建目录。
+   中文路径已修复，但 Windows 路径长度仍受工具限制；目录缩短是本地环境配置，不要求其他成员复制个人路径。
+4. OPENHARNESS_CONFIG_DIR 必须指向实际启用的配置目录；启动器与 MCP server.env 均明确传入相同值。
+   MCP server.env 同时传入 M2S_VERIFY_TMP、TEMP、TMP、项目内 M2S_LOCK_DIR，避免子进程回落到用户目录旧配置。
+   环境变量值使用绝对路径；JSON 中不会自动展开 PowerShell 变量。沿用已有配置，仅替换这些路径字段。
+5. DeepSeek API key 和 AWS profile 配置在仓库外。不要提交真实 settings、.env、AWS 凭据或整个虚拟环境。
+   此次模型配置是 deepseek-flash。离线测试设置 M2S_AWS=0、不设置 M2S_RUN_LLM_TESTS；不运行完整迁移入口。
+6. 实验部署区域 us-east-1；费用额度是控制目标，并非 AWS 自动断费机制。付费运行须另行授权。
+7. 当前开发基线 origin/feat/v3-m3；建议修复分支经 PR 合入该开发线，不直接合入 master。
+
+工具位置：M2S_TOOLS_ROOT 指向已有 br 0.7.6 / agent_mail 安装根目录；离线测试前必须传入，否则会误报未安装。
+复核及确切测试结果见 docs/PREPUSH_VERIFICATION.txt。

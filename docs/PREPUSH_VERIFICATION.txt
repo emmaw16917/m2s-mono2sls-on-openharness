@@ -1,0 +1,24 @@
+发布整理复核（2026-12-03）
+
+基线：M2S a7f7e87，基于 origin/feat/v3-m3；没有改变 Python/JavaScript 运行实现、任务 DAG、权限、验收阈值或测试用例。
+本次只整理已有 OpenHarness 补丁、环境说明、R5 指引和实验发布副本。未运行付费模型或 AWS 测试，未 push。
+
+离线检查：
+1. M2S：258 passed, 7 skipped。范围为 test_aws_load、test_coord_aws、test_perf_aws、test_s5_aws、test_coord_j1_routing、test_coord_review、test_coord_review_decisions、test_coord_scope_attribution、test_gates、test_integration_regressions、test_judge_cases_pkg、test_judge_monolith、test_validator_contract。
+2. OpenHarness：67 passed。范围为 test_query_engine、test_environment、test_system_prompt、test_shell，使用假 API 客户端。
+3. 补丁：从上游 9b2efd7 依次 git apply --index 0001–0008，所得 Git tree 为 05dcde6c4704170225a4ec257aaa6c69818e6736，与已运行的 2102713 tree 完全一致。
+4. 发布清单记录每个来源文件原始 SHA256 和公开副本 SHA256。性能数值和最终验收结论保持不变，唯一结构纠正为删除两个空 spec_relaxation 字段，账本相应修正。
+5. 复核期间发现并补齐 config 预检证据及实际等价性工具返回记录；历史人工接受配置建议不可豁免 AWS 门禁，已在 SUMMARY 中明确。
+
+测试环境：Python 3.12，已有 br 0.7.6；M2S_TOOLS_ROOT 指向已安装工具；M2S_MAIL=0，M2S_AWS=0；M2S_LOCK_DIR 及 pytest --basetemp 使用项目内独立短路径。
+M2S_RUN_LLM_TESTS 不启用。OpenHarness 设置 PYTHONPATH 为补丁重建源码及已有 pytest_asyncio 测试依赖，OPENHARNESS_CONFIG_DIR 使用隔离目录。
+首次测试因未传工具目录而出现8项环境失败，修正环境后重跑上述完整集合通过；未为此修改产品代码。
+
+复跑示例（在已配置依赖的项目环境中）：
+python -m pytest m2s-mcp-server/tests/test_aws_load.py m2s-mcp-server/tests/test_coord_aws.py m2s-mcp-server/tests/test_perf_aws.py m2s-mcp-server/tests/test_s5_aws.py m2s-mcp-server/tests/test_coord_j1_routing.py m2s-mcp-server/tests/test_coord_review.py m2s-mcp-server/tests/test_coord_review_decisions.py m2s-mcp-server/tests/test_coord_scope_attribution.py m2s-mcp-server/tests/test_gates.py m2s-mcp-server/tests/test_integration_regressions.py m2s-mcp-server/tests/test_judge_cases_pkg.py m2s-mcp-server/tests/test_judge_monolith.py m2s-mcp-server/tests/test_validator_contract.py -q --basetemp=<独立短临时目录>
+OpenHarness 根目录：python -m pytest tests/test_engine/test_query_engine.py tests/test_prompts/test_environment.py tests/test_prompts/test_system_prompt.py tests/test_utils/test_shell.py -q --basetemp=<独立短临时目录>
+
+已知边界：这不是全仓库所有测试，也不是重新进行付费迁移。纯架构配置变更的 AWS 测量覆盖能力没有扩展。update_ledger 将空字典误记为规格申请的运行实现尚未改变，公开数据已更正，后续应注意这一输入边界。
+完整本地测试 XML：local-v3/prepush-m2s-tests.xml、local-v3/prepush-oh-tests.xml（仓库外保留）。
+
+补测：隔离副本因缺少 verify-tools/node_modules 跳过的7项，已在运行源码相同的主目录使用现有依赖补验；test_judge_monolith.py 共23项全部通过，覆盖这7项。上述范围的265个不同M2S用例均已通过（258+23存在16项重叠），OpenHarness另67项通过。未改变测试源码。
