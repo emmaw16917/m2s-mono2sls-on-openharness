@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "default_action": "retain",
+  "retained_service": "original-immich-ml",
+  "routes": [{
+    "id": "face",
+    "method": "POST",
+    "path": "/predict",
+    "selector": {
+      "body_field": "entries",
+      "encoding": "json",
+      "allowed_tasks": [["facial-recognition","detection"],["facial-recognition","recognition"]]
+    }
+  }]
+}

@@ -84,6 +84,72 @@ def analyze_project(monolith_root: str | None = None) -> str:
 
 
 @mcp.tool()
+def build_image_artifacts() -> str:
+    """Build optional storage/image_recipe.json into a pinned LOCAL image, retained
+    context and compose.yaml. Uses cached base image only; no registry pull, package
+    install, cloud or model API calls. Binds storage/local_hybrid.json to the built ID.
+    Does not replace I1/I2, the frozen judge, SAM or AWS deployment validation.
+    """
+    import image_artifacts
+    ws = _workspace()
+    if any(os.environ.get(k) for k in ("M2S_COORD_DIR", "M2S_TASK_ID", "M2S_ROLE", "M2S_MODE")):
+        from coord.packages import local_image_package
+        package = local_image_package(ws)
+        if (not package or os.environ.get("M2S_MODE") != "local-image"
+                or os.environ.get("M2S_ROLE") != "m2s-code-developer"
+                or os.environ.get("M2S_IMAGE_PACKAGE") != package
+                or not os.environ.get("M2S_TASK_ID")
+                or Path(os.environ.get("M2S_COORD_DIR", "")).resolve() != ws / "coord"):
+            raise PermissionError("build_image_artifacts requires this workspace's local-image implementation worker")
+        from coord.packages import validate_managed_image_recipe
+        validate_managed_image_recipe(ws, os.environ["M2S_TASK_ID"], os.environ.get("M2S_IMAGE_INPUTS_SHA256", ""))
+    return json.dumps(image_artifacts.build(ws), ensure_ascii=False)
+
+
+def _require_local_operator() -> None:
+    # These preparatory operations are not part of a worker's delegated scope.
+    if any(os.environ.get(k) for k in ("M2S_COORD_DIR", "M2S_TASK_ID", "M2S_ROLE", "M2S_MODE")):
+        raise PermissionError("local artifact preparation requires the standalone operator, not a managed worker")
+
+
+@mcp.tool()
+def freeze_hybrid_contract(refreeze: bool = False) -> str:
+    """Freeze the declared local cases/scope and verified baseline after local-hybrid.
+
+    Explicit refreeze is operator-only and runs a new local baseline under the
+    shared lock when the contract changed. Does not freeze the legacy J6 judge,
+    create business annotations, or release V2/cloud gates. A NEW local-hybrid
+    run is required after freezing; run_judge accepts its bound evidence.
+    """
+    _require_local_operator()
+    import hybrid_contract
+    return json.dumps(hybrid_contract.freeze(_workspace(), refreeze=refreeze), ensure_ascii=False)
+
+
+@mcp.tool()
+def build_lambda_template() -> str:
+    """Generate/check the optional SAM Image template from an already-built LWA
+    image and storage/lambda_config.json. No cloud, model, registry or build calls.
+    Does not bypass SAM worker/J6/V2 gates or grant Function URL caller permissions.
+    """
+    _require_local_operator()
+    import lambda_image
+    return json.dumps(lambda_image.write_template(_workspace()), ensure_ascii=False)
+
+
+@mcp.tool()
+def run_lambda_local_judge(rie_path: str, rie_sha256: str) -> str:
+    """Run pinned RIE locally against the declared migrated cases after a fresh
+    frozen local-hybrid acceptance. No AWS/model calls; no public ports. Saves
+    independent protocol evidence; does not release J6/V2/MS2/cloud gates.
+    rie_path must identify a separately downloaded local Linux x86_64 emulator.
+    """
+    _require_local_operator()
+    import lambda_local_judge
+    return json.dumps(lambda_local_judge.run(_workspace(), rie_path, rie_sha256), ensure_ascii=False)
+
+
+@mcp.tool()
 def validate_sam(template_path: str) -> str:
     """Run cfn-lint against a SAM template.
 
@@ -346,7 +412,10 @@ def run_judge(ref: str = "", mode: str = "auto", cases: list[str] | None = None,
 
     Args:
         ref: a git ref of the workspace repo to judge; empty: the working tree.
-        mode: "auto", "rie" or "local".
+        mode: "auto", "rie" or "local" for V2. "local-hybrid" explicitly runs
+            supplemental offline container routing/vector acceptance from storage/local_hybrid.json;
+            no ref/cases/functions filters. Writes verification/verdict_local_hybrid.json,
+            never verdict_judge.json; does not satisfy deployed V2 or AWS verification.
         cases: only these judge case ids (and their fault runs); no verdict file.
         functions: only the cases with a step these functions answer; no verdict file.
 

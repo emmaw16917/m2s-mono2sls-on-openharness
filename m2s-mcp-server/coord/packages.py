@@ -28,9 +28,136 @@ import argparse
 import hashlib
 import json
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+# One recipe currently produces one local three-service bundle, not Lambda images.
+LOCAL_IMAGE = "local-image"
+IMAGE_GENERATED_PATHS = ("output/images", "storage/image_build.json",
+                         "storage/local_hybrid.json", "verification/local-hybrid.lock")
+
+
+def local_image_package(ws: Path) -> str | None:
+    """Validate opt-in artifact metadata; legacy package maps keep their meaning."""
+    path = Path(ws) / "storage/work_packages.json"
+    if not path.exists():
+        return None
+    text = path.read_text(encoding="utf-8")
+    plan = json.loads(text)
+    # Legacy untyped package files retain their original JSON reader semantics.
+    if not isinstance(plan, dict):
+        return None
+    if '"artifact_type"' in text:
+        plan = read_scope_document(path)
+    impl = plan.get("impl_packages")
+    if not isinstance(impl, dict):
+        return None
+    images = []
+    for pid, info in impl.items():
+        if not isinstance(info, dict) or "artifact_type" not in info:
+            continue
+        kind = info["artifact_type"]
+        if kind not in ("zip", LOCAL_IMAGE):
+            raise ValueError(f"impl_packages[{pid}]: unsupported artifact_type {kind!r}")
+        if kind == LOCAL_IMAGE:
+            images.append(pid)
+    if not images:
+        return None
+    if len(images) != 1 or len(impl) != 1:
+        raise ValueError("local-image currently requires exactly one implementation package/bundle")
+    pid = images[0]
+    if not isinstance(pid, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", pid) or pid == "shared":
+        raise ValueError("local-image package id must be a safe non-shared task identifier")
+    functions = impl[pid].get("functions")
+    if not isinstance(functions, list) or not functions or not all(isinstance(f, str) and f for f in functions):
+        raise ValueError("local-image requires a non-empty function set")
+    if load_migration_scope(ws) is None:
+        raise ValueError("local-image requires an explicit migration_scope")
+    if not (Path(ws) / "storage/image_recipe.json").is_file():
+        raise ValueError("local-image requires a prepared storage/image_recipe.json")
+    return pid
+
+
+def local_image_identity(ws: Path) -> dict[str, Any] | None:
+    pid = local_image_package(ws)
+    if pid is None:
+        return None
+    info = read_scope_document(Path(ws) / "storage/work_packages.json")["impl_packages"][pid]
+    return {"package": pid, "dir": re.sub(r"[^a-z0-9_]+", "_", str(info.get("dir") or pid).lower()),
+            "functions": list(info["functions"])}
+
+
+def _image_source(path: str) -> Path:
+    from image_artifacts import linked
+    source = Path(path)
+    if not source.is_absolute() or not source.is_file() or any(linked(p) for p in (source, *source.parents)):
+        raise ValueError("image source must be an absolute regular file without linked ancestors")
+    return source.resolve()
+
+
+def capture_image_inputs(ws: Path, task: str, identity: dict, closed: list[str]) -> str:
+    """Dispatcher-only snapshot of prepared inputs, before the image worker starts."""
+    from image_artifacts import digest, owned
+    from coord.tools import write_json_atomic
+    ws = Path(ws).resolve()
+    path = ws / "coord/image_inputs" / (task + ".json")
+    owned(ws, path)
+    recipe = read_scope_document(ws / "storage/image_recipe.json")
+    files = recipe.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("prepared image recipe must contain input files")
+    allowed_root = ws / "output/image_sources" / identity["dir"]
+    inputs = []
+    for item in files:
+        source = _image_source(item["source"])
+        if (source.is_relative_to(ws) and not source.is_relative_to(allowed_root)) or any(
+                source.is_relative_to(Path(root).resolve()) for root in closed):
+            raise ValueError("prepared image source is outside the worker's readable inputs")
+        if digest(source) != item.get("sha256"):
+            raise ValueError("prepared image source digest differs")
+        inputs.append({"source": str(source), "sha256": item["sha256"]})
+    write_json_atomic(path, {"identity": identity, "inputs": inputs})
+    return digest(path)
+
+
+def image_input_manifest(ws: Path, task: str, expected_sha: str) -> dict:
+    from image_artifacts import digest, owned
+    path = Path(ws) / "coord/image_inputs" / (task + ".json")
+    owned(ws, path)
+    if not expected_sha or digest(path) != expected_sha:
+        raise ValueError("dispatcher image input manifest missing or changed")
+    doc = read_scope_document(path)
+    if doc["identity"] != local_image_identity(ws):
+        raise ValueError("image package identity changed since input authorization")
+    return doc
+
+
+def validate_managed_image_recipe(ws: Path, task: str, expected_sha: str) -> None:
+    """MCP reads only pinned original bytes or this task's own editable sources."""
+    from image_artifacts import digest, owned
+    from coord.tools import write_json_atomic
+    ws = Path(ws).resolve()
+    doc = image_input_manifest(ws, task, expected_sha)
+    allowed = {(Path(row["source"]), row["sha256"]) for row in doc["inputs"]}
+    root = ws / "output/image_sources" / doc["identity"]["dir"]
+    recipe_path = ws / "storage/image_recipe.json"
+    owned(ws, recipe_path)
+    recipe = read_scope_document(recipe_path)
+    changed = False
+    for item in recipe.get("files") or []:
+        source = _image_source(item["source"])
+        if source.is_relative_to(root):
+            # No shell/hash command is needed in this restricted worker.
+            actual = digest(source)
+            changed |= item.get("sha256") != actual
+            item["sha256"] = actual
+        elif (source, item.get("sha256")) not in allowed or (source.is_relative_to(ws) and not source.is_relative_to(root)):
+            raise ValueError("image source is not in the pinned input manifest or this package's source directory")
+    if changed:
+        write_json_atomic(recipe_path, recipe)
+
 
 RULES_VERSION = "v3-2026-10-30"
 LOC_BUDGET = 1200          # one worker's slice of the monolith
@@ -54,6 +181,151 @@ GENERIC_HELPERS = {
     "fetchone", "commit", "rollback",
 }
 PREFIX_SEGMENTS = {"api", "rest", "v1", "v2"}
+
+
+def validate_migration_scope(scope: Any, report: dict[str, Any] | None = None) -> None:
+    """Validate an opt-in request boundary; no scope means the legacy full migration."""
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            raise ValueError("migration_scope: " + message)
+
+    require(isinstance(scope, dict), "must be an object")
+    require(set(scope) == {"version", "default_action", "retained_service", "routes"}, "unexpected or missing fields")
+    require(type(scope["version"]) is int and scope["version"] == 1, "version must be 1")
+    require(scope["default_action"] == "retain", "default_action must be retain")
+    require(isinstance(scope["retained_service"], str) and bool(scope["retained_service"].strip()), "retained_service is required")
+    routes = scope["routes"]
+    require(isinstance(routes, list) and bool(routes), "routes must be non-empty")
+    ids, endpoints = set(), set()
+    for route in routes:
+        require(isinstance(route, dict) and set(route) == {"id", "method", "path", "selector"}, "invalid route fields")
+        rid, method, path = route["id"], route["method"], route["path"]
+        require(isinstance(rid, str) and bool(re.fullmatch(r"[A-Za-z0-9_-]+", rid)), "invalid route id")
+        require(isinstance(method, str) and method in {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}, "invalid method")
+        require(isinstance(path, str) and path.startswith("/") and not any(c.isspace() for c in path), "invalid path")
+        require(not re.search(r"[{}<>*?#]|(?:^|/):", path), "only fixed paths are supported by a request-task scope")
+        require(rid not in ids and (method, path) not in endpoints, "duplicate id or endpoint")
+        ids.add(rid)
+        endpoints.add((method, path))
+        selector = route["selector"]
+        require(isinstance(selector, dict) and set(selector) == {"body_field", "encoding", "allowed_tasks"}, "invalid selector fields")
+        require(isinstance(selector["body_field"], str) and bool(selector["body_field"].strip()), "body_field is required")
+        require(selector["encoding"] == "json", "selector encoding must be json")
+        tasks = selector["allowed_tasks"]
+        require(isinstance(tasks, list) and bool(tasks), "allowed_tasks must be non-empty")
+        paths: list[tuple[str, ...]] = []
+        for task in tasks:
+            require(isinstance(task, list) and bool(task) and all(isinstance(k, str) and bool(k) for k in task), "invalid task path")
+            current = tuple(task)
+            require(not any(current[:len(p)] == p or p[:len(current)] == current for p in paths), "duplicate or overlapping task paths")
+            paths.append(current)
+        if report is not None:
+            require(isinstance(report, dict), "analysis report must be an object")
+            eps = report.get("entry_points", [])
+            require(isinstance(eps, list) and all(isinstance(ep, dict) for ep in eps), "entry_points must be objects")
+            require(all(isinstance(ep.get("method"), str) and isinstance(ep.get("path"), str) for ep in eps), "invalid endpoint identity")
+            matches = [ep for ep in eps
+                       if ep.get("method") == method and ep.get("path") == path]
+            require(len(matches) == 1, f"{method} {path} must identify one analyzed endpoint")
+            request = matches[0].get("request")
+            require(isinstance(request, dict), "request must be an object")
+            fields = request.get("body", [])
+            require(isinstance(fields, list) and all(isinstance(f, dict) for f in fields), "request.body must be field objects")
+            require(any(f.get("name") == selector["body_field"] for f in fields), f"body field {selector['body_field']!r} is not in the spec")
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _invalid_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def read_scope_document(path: Path) -> dict[str, Any]:
+    """Strict JSON for configured boundary artifacts, never legacy artifacts."""
+    data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object,
+                      parse_constant=_invalid_constant)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: expected an object")
+    return data
+
+
+def _has_scope_marker(data: Any) -> bool:
+    if not isinstance(data, dict):
+        return False
+    meta, fns, groups = data.get("metadata"), data.get("lambda_functions"), data.get("packages")
+    return ("migration_scope" in data
+            or isinstance(meta, dict) and "migration_scope" in meta
+            or isinstance(fns, list) and any(isinstance(f, dict) and "migration_scope_ids" in f for f in fns)
+            or isinstance(groups, list) and any(isinstance(p, dict) and "migration_routes" in p for p in groups))
+
+
+def load_migration_scope(ws: str | Path) -> dict[str, Any] | None:
+    path = Path(ws) / "storage" / "migration_scope.json"
+    if not path.exists():
+        # Removing the input must not erase the last record of a partial run
+        # on reanalysis. Do not impose strict parsing on unconfigured old runs.
+        for name in ("analysis_report.json", "work_packages.json", "blueprint.json"):
+            artifact = path.parent / name
+            if not artifact.is_file():
+                continue
+            try:
+                data = json.loads(artifact.read_text(encoding="utf-8"))
+            except (ValueError, RecursionError):
+                continue  # Existing readers own malformed legacy documents.
+            if _has_scope_marker(data):
+                raise ValueError(f"migration_scope.json is missing but {name} declares a scope; restore the input")
+        return None
+    scope = read_scope_document(path)
+    validate_migration_scope(scope)
+    return scope
+
+
+def request_destination(scope: dict[str, Any], method: str, path: str, body: Any) -> str:
+    """Classify a decoded form body without modifying it or executing inference.
+
+    Unknown/mixed/malformed requests remain intact at the original service. This
+    selects a destination, not request validity; the service still validates it.
+    """
+    validate_migration_scope(scope)
+    route = next((r for r in scope["routes"] if r["method"] == method and r["path"] == path), None)
+    if route is None or not isinstance(body, dict):
+        return "retain"
+    selector = route["selector"]
+    raw = body.get(selector["body_field"])
+    if not isinstance(raw, str):
+        return "retain"
+    try:
+        payload = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+        tree: dict[str, Any] = {}
+        for task in selector["allowed_tasks"]:
+            node = tree
+            for key in task[:-1]:
+                node = node.setdefault(key, {})
+            node[task[-1]] = None
+
+        def count(value: Any, allowed: dict[str, Any]) -> int:
+            if not isinstance(value, dict) or set(value) - set(allowed):
+                raise ValueError("unselected or malformed task")
+            active = 0
+            for key, item in value.items():
+                if allowed[key] is not None:
+                    active += count(item, allowed[key])
+                elif item is not None:
+                    if not isinstance(item, dict) or not item:
+                        raise ValueError("malformed task options")
+                    active += 1
+            return active
+
+        return "migrate" if count(payload, tree) > 0 else "retain"
+    except (ValueError, RecursionError):
+        return "retain"
 
 
 def _generic(helper: tuple[str, str]) -> bool:
@@ -324,6 +596,8 @@ def _split_oversize(name: str, eps: list[Endpoint], budget: int):
 def plan(report: dict[str, Any], symbol_table: list[dict[str, Any]] | None = None,
          report_sha256: str | None = None) -> dict[str, Any]:
     """The deterministic work-package plan for one analysis report."""
+    if "migration_scope" in report:
+        validate_migration_scope(report["migration_scope"], report)
     symbol_index: dict[tuple[str, str], int] = {}
     for sym in symbol_table or []:
         file = sym.get("file_path")
@@ -428,7 +702,7 @@ def plan(report: dict[str, Any], symbol_table: list[dict[str, Any]] | None = Non
         "over_budget": [p["id"] for p in packages if p["loc_estimate"] > LOC_BUDGET],
         "duplicate_ids": sorted({i for i in all_ids if all_ids.count(i) > 1}),
     }
-    return {
+    result = {
         "version": 1,
         "rules_version": RULES_VERSION,
         "source": {"analysis_report_sha256": report_sha256, "footprint": None},
@@ -439,6 +713,13 @@ def plan(report: dict[str, Any], symbol_table: list[dict[str, Any]] | None = Non
         "merge_log": merge_log,
         "self_check": self_check,
     }
+    if "migration_scope" in report:
+        result["migration_scope"] = deepcopy(report["migration_scope"])
+        for package in packages:
+            keys = {(ep["method"], ep["path"]) for ep in package["endpoints"]}
+            package["migration_routes"] = [deepcopy(r) for r in report["migration_scope"]["routes"]
+                                           if (r["method"], r["path"]) in keys]
+    return result
 
 
 def _dedupe_shared(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -454,6 +735,9 @@ def write(ws: str | Path) -> dict[str, Any]:
     ws = Path(ws).resolve()
     report_path = ws / "storage" / "analysis_report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    scope = load_migration_scope(ws)
+    if scope != report.get("migration_scope"):
+        raise ValueError("migration_scope input and analysis disagree; reanalyze before planning")
     symbol_path = ws / "storage" / "symbol_table.json"
     symbols = json.loads(symbol_path.read_text(encoding="utf-8")) if symbol_path.exists() else []
     result = plan(report, symbols, hashlib.sha256(report_path.read_bytes()).hexdigest())

@@ -652,6 +652,89 @@ def check_dm(workspace: Path) -> list[dict[str, Any]]:
     return findings
 
 
+def check_migration_scope(workspace: Path) -> list[dict[str, Any]]:
+    """An explicit partial migration must not be counted as a whole-route move."""
+    from coord.packages import load_migration_scope, read_scope_document, validate_migration_scope
+
+    def error(message: str) -> dict[str, Any]:
+        return _finding("MS1", "ERROR", message, "storage/migration_scope.json")
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            raise ValueError(message)
+
+    try:
+        scope = load_migration_scope(workspace)
+        if scope is None:
+            return []
+        def read(name: str) -> dict[str, Any]:
+            return read_scope_document(workspace / "storage" / name)
+        analysis, blueprint = read("analysis_report.json"), read("blueprint.json")
+        validate_migration_scope(scope, analysis)
+        metadata = blueprint.get("metadata")
+        require(isinstance(metadata, dict), "blueprint.metadata must be an object")
+        plan = read("work_packages.json")
+        for label, copy in (("analysis_report", analysis.get("migration_scope")),
+                            ("blueprint.metadata", metadata.get("migration_scope")),
+                            ("work_packages", plan.get("migration_scope"))):
+            # Validate each copy first: Python considers True == 1 == 1.0.
+            validate_migration_scope(copy, analysis)
+            require(copy == scope, f"{label}.migration_scope must preserve the complete input boundary")
+        routes = {r["id"]: f"{r['method']} {r['path']}" for r in scope["routes"]}
+        functions = blueprint.get("lambda_functions")
+        require(isinstance(functions, list) and all(isinstance(f, dict) for f in functions), "lambda_functions must be objects")
+        claimed: list[str] = []
+        for fn in functions:
+            ids = fn.get("migration_scope_ids")
+            require(isinstance(ids, list) and len(ids) == 1 and isinstance(ids[0], str) and ids[0] in routes,
+                    f"{fn.get('name')}: migration_scope_ids must name exactly one configured route id")
+            claimed.extend(ids)
+            # Opt-in scopes support literal paths only. Never equate different
+            # path converters or widen a fixed route through normalization.
+            require(fn.get("trigger_type") == "api" and fn.get("entry_points") == [routes[ids[0]]],
+                    f"{fn.get('name')}: only the configured API route may be migrated")
+        require(sorted(claimed) == sorted(routes), "each migration route must belong to exactly one function")
+        dropped = blueprint.get("dropped_functions", [])
+        require(isinstance(dropped, list) and all(isinstance(d, dict) for d in dropped), "dropped_functions must be objects")
+        require(not any(d.get("type") == "endpoint" for d in dropped), "retained endpoints must not be put in dropped_functions")
+        adapter_path = workspace / "storage" / "adapter_map.json"
+        if adapter_path.exists():
+            dropped = read_scope_document(adapter_path).get("dropped_endpoints", [])
+            require(isinstance(dropped, list) and not dropped, "adapter_map.dropped_endpoints must be empty for a partial migration")
+
+        groups = plan.get("packages")
+        require(isinstance(groups, list) and bool(groups) and all(isinstance(p, dict) for p in groups), "work_packages.packages must be non-empty objects")
+        covered, group_ids = [], []
+        for group in groups:
+            gid = group.get("id")
+            require(isinstance(gid, str) and bool(gid) and gid not in group_ids, "work package ids must be unique non-empty strings")
+            group_ids.append(gid)
+            endpoints = group.get("endpoints")
+            require(isinstance(endpoints, list) and all(isinstance(e, dict) and isinstance(e.get("method"), str)
+                    and isinstance(e.get("path"), str) for e in endpoints), f"package {gid}: invalid endpoints")
+            keys = [(ep["method"], ep["path"]) for ep in endpoints]
+            covered.extend(keys)
+            expected = [r for r in scope["routes"] if (r["method"], r["path"]) in keys]
+            require(group.get("migration_routes") == expected, f"package {gid}: migration_routes differ from the input boundary")
+        require(sorted(covered) == sorted((ep["method"], ep["path"]) for ep in analysis["entry_points"]),
+                "work packages must preserve every source endpoint exactly once")
+        impl = plan.get("impl_packages")
+        require(isinstance(impl, dict) and bool(impl), "partial migration requires explicit non-empty impl_packages; no endpoint-only fallback")
+        assigned: list[str] = []
+        for pid, item in impl.items():
+            names = item.get("functions") if isinstance(item, dict) else item
+            require(isinstance(names, list) and bool(names) and all(isinstance(n, str) and bool(n) for n in names),
+                    f"impl_packages[{pid}]: empty or invalid function set would select unrelated tests")
+            assigned.extend(names)
+        names = [fn.get("name") for fn in functions]
+        require(all(isinstance(n, str) and bool(n) for n in names), "selected functions must have names")
+        require(sorted(assigned) == sorted(names) and len(set(assigned)) == len(assigned),
+                "impl_packages must assign exactly the selected functions once")
+    except (OSError, ValueError, RecursionError) as exc:
+        return [error(f"Invalid migration boundary: {exc}")]
+    return []
+
+
 def check_b0(workspace: Path) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     storage_dir = workspace / "storage"
@@ -688,6 +771,11 @@ def check_b0(workspace: Path) -> list[dict[str, Any]]:
     if not isinstance(blueprint, dict):
         findings.append(_finding("B0", "ERROR", "blueprint.json root is not a JSON object.", str(blueprint_path)))
         return findings
+
+    scope_findings = check_migration_scope(workspace)
+    findings += scope_findings
+    if scope_findings:
+        return findings  # Malformed scoped documents must not crash legacy readers.
 
     # 2. Required keys + types (+ lambda_functions non-empty)
     for key, expected_type in _B0_REQUIRED_KEYS.items():
@@ -748,6 +836,11 @@ def check_b0(workspace: Path) -> list[dict[str, Any]]:
                 for ep in analysis.get("entry_points", [])
                 if isinstance(ep, dict)
             }
+            # The full fact base stays intact. Only a validated explicit
+            # boundary can account for the other endpoints as retained.
+            if not scope_findings and "migration_scope" in analysis:
+                analyzed_endpoints = {f"{r['method']} {r['path']}"
+                                      for r in analysis["migration_scope"]["routes"]}
             # Endpoint spelling differs between analyzer ("GET /item/:id", Flask
             # "GET /item/<id>") and blueprint ("GET /item/{id}") -- normalize
             # :param, {param} and Flask's <param> / <converter:param> the same
@@ -1788,6 +1881,70 @@ def check_tools_unmodified(repo: Path | None = None, home_agents: Path | None = 
     return findings
 
 
+def check_image_artifacts(ws: Path) -> list[dict[str, Any]]:
+    """Optional generated-image evidence; old Zip workspaces are unchanged."""
+    import image_artifacts
+    if not image_artifacts.configured(ws):
+        return []
+    result = image_artifacts.check(ws)
+    return [_finding("IMG", "INFO" if result["status"] == "PASS" else "ERROR",
+                     "Local image artifacts verified; cloud deployment remains unverified." if result["status"] == "PASS"
+                     else "Image artifacts missing, failed or stale: " + str(result.get("error")),
+                     "storage/image_build.json")]
+
+
+def check_hybrid_contract(ws: Path) -> list[dict[str, Any]]:
+    """An opted-in frozen contract must retain fresh, fully replayable evidence."""
+    import hybrid_contract
+    if not any((ws / name).exists() for name in (hybrid_contract.MANIFEST, hybrid_contract.VERDICT, hybrid_contract.RUN)):
+        return []
+    result = hybrid_contract.check(ws)
+    return [_finding("HCF", "INFO" if result['status'] == 'PASS' else "ERROR",
+                     "Frozen local contract verified; deployed V2 remains required." if result['status'] == 'PASS'
+                     else "Frozen local contract invalid: " + str(result.get('error')),
+                     hybrid_contract.VERDICT)]
+
+
+def check_lambda_image(ws: Path) -> list[dict[str, Any]]:
+    """SAM Image consistency is separate from ECR, IAM and AWS execution proof."""
+    import lambda_image
+    if not any((ws / name).exists() for name in (lambda_image.CONFIG, lambda_image.RECEIPT, lambda_image.TEMPLATE)):
+        return []
+    result = lambda_image.check(ws)
+    return [_finding("LIMG", "INFO" if result['status'] == 'PASS' else "ERROR",
+                     "Lambda image/SAM artifacts verified locally; AWS remains unverified." if result['status'] == 'PASS'
+                     else "Lambda image/SAM artifacts invalid: " + str(result.get('error')),
+                     lambda_image.RECEIPT)]
+
+
+def check_lambda_local(ws: Path) -> list[dict[str, Any]]:
+    """Require independent Lambda event-protocol proof for opted-in images."""
+    verdict = 'verification/verdict_lambda_local.json'
+    if not any((ws / name).exists() for name in ('storage/lambda_config.json', verdict)):
+        return []
+    import lambda_local_judge
+    result = lambda_local_judge.check(ws)
+    return [_finding("LRIE", "INFO" if result['status'] == 'PASS' else "ERROR",
+                     "Local Lambda event protocol verified; cloud IAM/runtime remains unverified." if result['status'] == 'PASS'
+                     else "Local Lambda protocol evidence invalid: " + str(result.get('error')),
+                     verdict)]
+
+
+def check_local_hybrid(ws: Path) -> list[dict[str, Any]]:
+    """Supplemental local evidence, opt-in only. Does not replace deployed V2."""
+    if not (ws / "storage/local_hybrid.json").exists():
+        if not (ws / "verification/verdict_local_hybrid.json").exists():
+            return []
+        return [_finding("MS2L", "ERROR", "Local hybrid configuration was removed after verification.",
+                         "storage/local_hybrid.json")]
+    import local_hybrid_judge
+    result = local_hybrid_judge.check_evidence(ws)
+    return [_finding("MS2L", "INFO" if result["status"] == "PASS" else "ERROR",
+                     "Local routing/vector evidence verified; deployed V2 remains required." if result["status"] == "PASS"
+                     else "Local hybrid evidence missing, stale or failing: " + str(result.get("error") or result.get("failures")),
+                     "verification/verdict_local_hybrid.json")]
+
+
 def check_judge_frozen(ws: Path) -> list[dict[str, Any]]:
     """JUDGE (v2 §4.7): once judge/judge_manifest.json exists, every file under
     judge/ must still have the hash the manifest froze."""
@@ -1901,6 +2058,13 @@ def check_impl_packages(workspace: Path) -> list[dict[str, Any]]:
 def run_gate(phase: str, workspace: str, functions: list[str] | None = None,
              package: str | None = None) -> dict[str, Any]:
     ws = Path(workspace).resolve()
+    scope_findings = check_migration_scope(ws)
+    local_checks = (check_image_artifacts(ws) + check_local_hybrid(ws) + check_hybrid_contract(ws) + check_lambda_image(ws) + check_lambda_local(ws)) if phase in ("code", "final") else []
+    if scope_findings and phase in {"blueprint", "code", "template", "final"}:
+        combined = scope_findings + local_checks
+        return {"phase": phase, "status": "FAIL",
+                "mechanical_failures": [f for f in combined if f["severity"] == "ERROR"],
+                "checks": combined, "suspects": {}, "stage_report": _stage_report_status(ws, phase)}
     extra_findings: list[dict[str, Any]] = []
     if package and functions is None:
         functions, error = _package_functions(ws, package)
@@ -2026,6 +2190,13 @@ def run_gate(phase: str, workspace: str, functions: list[str] | None = None,
             "error": f"unknown phase '{phase}', expected one of blueprint/code/template/final",
         }
 
+    if phase in ("code", "final"):
+        checks += local_checks
+        severe = severe or any(f["severity"] == "ERROR" for f in local_checks)
+    if phase == "final" and (ws / "storage" / "migration_scope.json").exists():
+        checks.append(_finding("MS2", "ERROR", "Local hybrid checks are supplemental. Deployed request-task verification is not implemented; "
+                               "the URL-only V2 judge cannot accept a partial migration.", "storage/migration_scope.json"))
+        severe = True
     mechanical_failures = [f for f in checks if f["severity"] == "ERROR"]
     return {
         "phase": phase,

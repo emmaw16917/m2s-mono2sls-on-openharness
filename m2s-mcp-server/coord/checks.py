@@ -159,6 +159,33 @@ def gate_code_pkg(ws: Path, spec: dict[str, Any]) -> CheckResult:
 
     functions = spec.get("functions")
     package = spec.get("package")
+    from coord.packages import local_image_package
+    try:
+        image_package = local_image_package(ws)
+        if image_package or spec.get("artifact_type") == "local-image":
+            import image_artifacts
+            if not image_package or spec.get("artifact_type") != "local-image":
+                raise ValueError("image package/task metadata disagree; no implicit zip fallback")
+            from coord.packages import local_image_identity
+            if spec.get("image_identity") != local_image_identity(ws):
+                raise ValueError("image package identity changed; expanded task scope is stale")
+            plan = _read_json(ws / "storage/work_packages.json")
+            expected = plan["impl_packages"][image_package]["functions"]
+            if package == "shared":
+                if spec.get("image_package") != image_package or functions:
+                    raise ValueError("shared image task metadata disagree")
+            elif package != image_package or functions != expected:
+                raise ValueError("image task functions/package disagree with work_packages")
+            findings = gates.check_migration_scope(ws)
+            if findings:
+                raise ValueError("; ".join(str(f.get("message", f)) for f in findings))
+            result = image_artifacts.check(ws)
+            ok = result.get("status") == "PASS"
+            summary = f"local image artifact {result.get('status')}; Lambda/SAM/V2 not validated"
+            return CheckResult("gate_code_pkg", ok, summary,
+                               detail={**result, "cloud_ready": False}, relay="" if ok else _clip(json.dumps(result)))
+    except (OSError, ValueError) as exc:
+        return CheckResult("gate_code_pkg", False, f"Invalid image work package: {exc}", relay=str(exc))
     result = gates.run_gate("code", str(ws), functions=functions,
                             package=None if package in (None, "shared") else package)
     status = result.get("status")

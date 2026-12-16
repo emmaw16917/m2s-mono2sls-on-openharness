@@ -2433,10 +2433,26 @@ def judge_unit(facts: Facts, template: dict[str, Any], rec: dict[str, Any], ctx:
     return out
 
 
+def _partial_migration_error(ws: Path) -> dict[str, Any] | None:
+    """Do not run the URL-only judge as evidence for a request-task migration."""
+    from coord.packages import load_migration_scope
+    try:
+        if load_migration_scope(ws) is None:
+            return None
+    except (OSError, ValueError, RecursionError) as exc:
+        return {"status": "ERROR", "code": "MIGRATION_SCOPE_INVALID", "error": str(exc)}
+    return {"status": "ERROR", "code": "PARTIAL_MIGRATION_UNSUPPORTED",
+            "error": "Request-task dispatch verification is not implemented. The URL-only judge cannot "
+                     "verify selected and retained requests; do not count this partial migration as accepted."}
+
+
 def _judge_job(ws: Path, ref: str | None, mode: str, unit_filter: Any = None, label: str = "judge",
                model: "verify.Model | None" = None, coverage: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
     """Plan and run the judge on the target: (raw results, context). With `model` (the self
     test) the code is what that model built; otherwise the template's, through sam build."""
+    blocked = _partial_migration_error(ws)
+    if blocked:
+        raise JudgeError(f"{blocked['code']}: {blocked['error']}")
     import shutil
     import time
     facts = Facts(ws)
@@ -2587,6 +2603,25 @@ def run_judge(ws: Path | str, ref: str | None = None, mode: str = "auto", cases:
     repo). functions: only the cases that reach these functions (O2 on a candidate). Writes
     verification/verdict_judge.json when all cases run."""
     ws = Path(ws).resolve()
+    if mode == "local-hybrid":
+        if ref or cases or functions:
+            return {"status": "ERROR", "code": "LOCAL_HYBRID_ARGUMENTS",
+                    "error": "local-hybrid requires the full local contract; ref/cases/functions filters are unsupported"}
+        import local_hybrid_judge
+        result = local_hybrid_judge.run(ws)
+        import hybrid_contract
+        if result['status'] == 'PASS' and (ws / hybrid_contract.MANIFEST).exists():
+            token = result.get('hybrid_contract', {}).get('run_token')
+            if not token:
+                return {**result, 'status': 'ERROR', 'error': 'missing bound local run token'}
+            accepted = hybrid_contract.accept(ws, expected_run_token=token)
+            result['frozen_contract'] = accepted
+            if accepted['status'] != 'PASS':
+                result.update(status='ERROR', error=accepted.get('error', 'frozen contract acceptance failed'))
+        return result
+    blocked = _partial_migration_error(ws)
+    if blocked:
+        return blocked
     if functions:
         try:
             cases = _cases_of_functions(ws, verify.Model(verify.export_ref(ws, ref) if ref else ws), functions)
@@ -2622,6 +2657,9 @@ def run_judge_self_test(ws: Path | str, functions: list[str] | None = None) -> d
     cases whose every step reaches a function with code. Advisory, nothing is written: V2 is
     the judge's verdict, on the built template."""
     ws = Path(ws).resolve()
+    blocked = _partial_migration_error(ws)
+    if blocked:
+        return blocked
     try:
         model = verify.BlueprintModel(ws)
         unknown = sorted(set(functions or []) - set(model.bp_functions))

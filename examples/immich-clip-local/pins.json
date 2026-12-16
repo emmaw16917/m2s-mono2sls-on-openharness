@@ -1,0 +1,100 @@
+{
+  "source_tag": "v3.4.2",
+  "source_commit": "b6b4b80df113656bfa4872cab31c7319e89438a9",
+  "image": "ghcr.io/immich-app/immich-machine-learning@sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91",
+  "model": "ViT-B-32__openai",
+  "model_repository": "immich-app/ViT-B-32__openai",
+  "model_commit": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
+  "runtime_model_revision": "main",
+  "files": [
+    {
+      "path": "README.md",
+      "sha256": "7f3eb44999af7cb7045911d2472f814aed3c03564956bf2191dcfe4ffd379e2e"
+    },
+    {
+      "path": "config.json",
+      "sha256": "59a182a6dce0adeb303f3d72d73758d68ba29516d928dd92740465f498290409"
+    },
+    {
+      "path": "textual/merges.txt",
+      "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+    },
+    {
+      "path": "textual/model.onnx",
+      "sha256": "b80cf0af751533a6712d92247f0ddc0c95208748bc59a1a27f33e67be6864e3b"
+    },
+    {
+      "path": "textual/special_tokens_map.json",
+      "sha256": "2cdb3b8331a60c92fc1e55a13e9fd61fd2293c5a51275fdcccd62b780052530e"
+    },
+    {
+      "path": "textual/tokenizer.json",
+      "sha256": "6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35"
+    },
+    {
+      "path": "textual/tokenizer_config.json",
+      "sha256": "39bae5313c2da6467866dee758e754d69f0e302a875027b142531cb9c51c7c28"
+    },
+    {
+      "path": "textual/vocab.json",
+      "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"
+    },
+    {
+      "path": "visual/model.onnx",
+      "sha256": "33a3df41ceef21acdf371af00f6dd0456ec1f9eba24d03a7720f9c3734e40859"
+    },
+    {
+      "path": "visual/preprocess_cfg.json",
+      "sha256": "c4fd008cd177c58a8fe107b099bac98913eaa6be6114dd59a4b45145c3c7673f"
+    }
+  ],
+  "baseline_config": {
+    "source_tag": "v3.4.2",
+    "source_commit": "b6b4b80df113656bfa4872cab31c7319e89438a9",
+    "image": "ghcr.io/immich-app/immich-machine-learning@sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91",
+    "model": "ViT-B-32__openai",
+    "model_repository": "immich-app/ViT-B-32__openai",
+    "model_commit": "a857c8de2c07bbcfa6646adfcf31b798845afa1e",
+    "runtime_model_revision": "main",
+    "runtime_model_revision_note": "Keep the official legacy execution path. Actual model bytes are pinned by commit and hashes; HF_HUB_OFFLINE=1 and --network none prohibit updates.",
+    "dimension": 512,
+    "warm_repeats": 3,
+    "repeat_max_abs_tolerance": 1e-06,
+    "images": [
+      {
+        "id": "cat",
+        "file": "chelsea.png",
+        "width": 451,
+        "height": 300,
+        "text": "a photo of a cat",
+        "sha256": "596aa1e7cb875eb79f437e310381d26b338a81c2da23439704a73c4651e8c4bb",
+        "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/chelsea.png",
+        "license": "CC0; Stefan van der Walt"
+      },
+      {
+        "id": "coffee",
+        "file": "coffee.png",
+        "width": 600,
+        "height": 400,
+        "text": "a photo of a cup of coffee",
+        "sha256": "cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7",
+        "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/coffee.png",
+        "license": "CC0; Rachel Michetti, courtesy of Pikolo Espresso Bar"
+      },
+      {
+        "id": "rocket",
+        "file": "rocket.jpg",
+        "width": 640,
+        "height": 427,
+        "text": "a photo of a rocket launching into the sky",
+        "sha256": "c2dd0de7c538df8d111e479619b129464d0269d0ae5fd18ca91d33a7fdfea95c",
+        "url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/rocket.jpg",
+        "license": "Public domain; SpaceX, DSCOVR launch"
+      }
+    ],
+    "unicode_text": "一杯咖啡",
+    "asset_provenance": "https://github.com/scikit-image/scikit-image/blob/v0.25.2/skimage/data/_fetchers.py",
+    "asset_hash_provenance": "https://github.com/scikit-image/scikit-image/blob/v0.25.2/skimage/data/_registry.py"
+  },
+  "reference_sha256": "acd61f9c6b6889f028749465bfc55446109c312e10398604f51fc4dea2683641"
+}

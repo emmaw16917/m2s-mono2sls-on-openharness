@@ -557,6 +557,26 @@ class Dispatcher:
 
     def _start(self, task_id: str) -> None:
         spec = self._spec(task_id)
+        if spec.mode != "room" and (spec.role in ("m2s-sam-engineer", "m2s-code-developer")
+                                    or spec.extra.get("artifact_type") == "local-image"):
+            from coord.packages import local_image_identity, image_input_manifest
+            try:
+                identity = local_image_identity(self.ws)
+                image_package = identity["package"] if identity else None
+                if spec.extra.get("artifact_type") == "local-image" and (not identity or identity != spec.extra.get("image_identity")):
+                    raise ValueError("image work package changed after expansion; reconcile the task before continuing")
+                if spec.mode == "local-image":
+                    image_input_manifest(self.ws, spec.id, spec.extra.get("image_inputs_sha256", ""))
+                if image_package and spec.role == "m2s-code-developer" and spec.extra.get("artifact_type") != "local-image":
+                    raise ValueError("image work package has an old Zip task; reconcile the task before continuing")
+                previous_image = spec.role == "m2s-sam-engineer" and any(
+                    row["spec"].get("artifact_type") == "local-image" for row in self.board.tasks().values())
+                if (image_package or previous_image) and spec.role == "m2s-sam-engineer":
+                    raise ValueError("local-image is a local HTTP bundle, not a Lambda runtime image; "
+                                     "Lambda/SAM adaptation is required before starting this task")
+            except (OSError, ValueError) as exc:
+                self._escalate(task_id, str(exc))
+                return
         infra = sum(1 for e in self.events.of_task(task_id, "worker_exit") if e.get("infra"))
         if self.events.count("spawn", task_id) - infra >= MAX_SPAWNS_PER_TASK:
             self._escalate(task_id, f"{task_id} 已经启动过 {MAX_SPAWNS_PER_TASK} 次 worker，调度器不再自动重试")
@@ -602,14 +622,25 @@ class Dispatcher:
         attempt = self.events.count("spawn", spec.id) + 1
         feedback = [{"source": f.get("source"), "text": f.get("text", "")} for f in self.events.pending_feedback(spec.id)]
         closed, closed_cmds = closed_to(spec, self.ws, self.monolith)
+        system_prompt = self.role_prompts(spec.role)
+        if spec.mode in ("local-image", "local-image-shared"):
+            system_prompt += ("\n\n## 当前任务的系统级输出约定\n"
+                              "当前为 local-image 本地 HTTP 镜像任务：上述 Zip handler/layers、Lambda 事件改写、"
+                              "run_gate(code) 和旧裁判自测要求不适用于此模式。按任务给定的源码/配方 scope 和工具权限执行；"
+                              "实现任务用受管 build_image_artifacts，共享任务只核对共享约定。提交后由调度器检查镜像包。"
+                              "保留语义、固定用例和迁移范围；不运行 shell、不切换权限、不把本地通过称为 Lambda/SAM 验收通过。")
         job = WorkerJob(
             task_id=spec.id, attempt=attempt, role=spec.role, ws=self.ws, coord_dir=self.coord,
-            system_prompt=self.role_prompts(spec.role),
+            system_prompt=system_prompt,
             prompt=worker_prompt(spec, self.ws, self.monolith, attempt, feedback),
             scope=spec.scope, max_turns=spec.max_turns, timeout_s=spec.timeout_min * 60,
             deny_read=self.foreign_runs + closed, deny_commands=closed_cmds,
             deny_write=(str(self.ws / "judge"),) if self._judge_frozen() else (), mode=spec.mode or "",
-            pipeline=self.template.name, extra_env=self.mail_env,
+            pipeline=self.template.name,
+            extra_env={**self.mail_env, **({"M2S_IMAGE_PACKAGE": spec.extra["image_package"]}
+                       if spec.extra.get("artifact_type") == "local-image" else {}),
+                       **({"M2S_IMAGE_INPUTS_SHA256": spec.extra["image_inputs_sha256"]}
+                          if spec.extra.get("image_inputs_sha256") else {})},
         )
         self.board.claim(spec.id, job.worker_name)
         snapshot = self.shadow.snapshot(f"before {spec.id} a{attempt}")
@@ -1344,6 +1375,18 @@ class Dispatcher:
         (or a package is missing), the same mapping is computed from the blueprint's
         lambda_functions and the package's endpoints, so the split never depends on
         a worker remembering to write it."""
+        from coord.packages import LOCAL_IMAGE, local_image_identity, capture_image_inputs
+        try:
+            identity = local_image_identity(self.ws)
+            previous = [row["spec"].get("image_identity") for row in self.board.tasks().values()
+                        if row["spec"].get("artifact_type") == LOCAL_IMAGE]
+            if previous and any(old != identity for old in previous):
+                raise ValueError("image package id/functions/source directory changed; reconcile existing tasks")
+        except (OSError, ValueError) as exc:
+            self._human_gate("HUMAN_IMAGE_PACKAGES", f"Invalid image work package: {exc}", self.board.tasks())
+            return
+        image_package = identity["package"] if identity else None
+        image_impl = bool(image_package and spec.role == "m2s-code-developer")
         plan = _read_json(self.ws / "storage" / "work_packages.json") or {}
         impl = plan.get("impl_packages") or {}
         if not isinstance(impl, dict) or not impl:
@@ -1359,8 +1402,8 @@ class Dispatcher:
                 self.events.append("impl_packages_fallback", task=spec.id, packages=list(impl))
                 self.log(f"{spec.id}: impl_packages missing; computed from the blueprint and the work packages")
         if not isinstance(impl, dict) or not impl:
-            self._escalate(spec.id, f"{spec.id}: storage/work_packages.json has no impl_packages "
-                                    "and the blueprint has no lambda_functions to compute them from")
+            self._human_gate("HUMAN_WORK_PACKAGES", f"{spec.id}: storage/work_packages.json has no impl_packages "
+                             "and the blueprint has no lambda_functions to compute them from", self.board.tasks())
             return
         created: list[str] = []
         new: list[str] = []
@@ -1391,6 +1434,18 @@ class Dispatcher:
             data.update({"id": child_id, "split": "none", "expand_after": [], "split_shared": False,
                          "deps": deps, "package": pid, "endpoints": [], "functions": functions,
                          "scope": scope})
+            if image_impl:
+                try:
+                    closed, _ = closed_to(spec, self.ws, self.monolith)
+                    inputs_sha = capture_image_inputs(self.ws, child_id, identity, list(self.foreign_runs + closed))
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    self._human_gate("HUMAN_IMAGE_PACKAGES", f"Invalid prepared image inputs: {exc}", self.board.tasks())
+                    return
+                data.update({"artifact_type": LOCAL_IMAGE, "image_package": pid, "mode": LOCAL_IMAGE,
+                             "image_identity": identity, "image_inputs_sha256": inputs_sha,
+                             "scope": [f"output/image_sources/{pkg_dir}/**", "storage/image_recipe.json",
+                                       "output/images/**", "storage/image_build.json", "storage/local_hybrid.json",
+                                       "verification/local-hybrid.lock", f"storage/stage_reports/{child_id}.json"]})
             self.board.add_task(data, deps)
             created.append(child_id)
             new.append(child_id)
@@ -1401,7 +1456,7 @@ class Dispatcher:
                 created.append(child_id)
             else:
                 deps = self._resolve_deps(spec, child_id, same_package=None)
-                if spec.extra.get("shared_after_children"):
+                if spec.extra.get("shared_after_children") or image_impl:
                     deps += [c for c in created if c not in deps]
                 data = spec.to_json()
                 data.update({"id": child_id, "split": "none", "expand_after": [], "split_shared": False,
@@ -1409,6 +1464,10 @@ class Dispatcher:
                              "check": list(spec.shared_check or spec.check),
                              "scope": [s.replace("{pkg}", "shared").replace("{pkg_dir}", "shared")
                                        for s in (spec.shared_scope or spec.scope)]})
+                if image_impl:
+                    data.update({"artifact_type": LOCAL_IMAGE, "image_package": image_package,
+                                 "image_identity": identity, "mode": "local-image-shared",
+                                 "scope": ["storage/DECISIONS.md", f"storage/stage_reports/{child_id}.json"]})
                 self.board.add_task(data, deps)
                 created.append(child_id)
                 new.append(child_id)

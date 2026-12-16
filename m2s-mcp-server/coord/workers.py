@@ -223,17 +223,37 @@ def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
     # the path itself (a closed file, or a directory given as a tool's root) and everything under it
     path_rules += [{"pattern": p, "allow": False} for d in job.deny_read for p in (d, f"{d}/*")]
     path_rules += [{"pattern": f"{d}/*", "allow": False, "access": "write"} for d in job.deny_write]
+    if job.mode in ("local-image", "local-image-shared"):
+        from coord.packages import IMAGE_GENERATED_PATHS
+        # Listed in the task's audit scope because the MCP compiler writes them.
+        # The worker may edit sources/recipe, never its own derived build proof.
+        path_rules += [{"pattern": p, "allow": False, "access": "write"}
+                       for rel in IMAGE_GENERATED_PATHS for p in (f"{ws}/{rel}", f"{ws}/{rel}/*")]
     denied_commands: list[str] = []
     if not job.read_coord:
         path_rules.insert(0, {"pattern": f"{ws}/coord/*", "allow": False})
         denied_commands = ["*/coord/*", "*\\coord\\*"]
     denied_commands += list(job.deny_commands)
     writable = [f"{ws}/{pattern.replace('**', '*')}" for pattern in job.scope] + [f"{tmp}/*"]
+    image_mode = job.mode in ("local-image", "local-image-shared")
+    permissions = {}
+    if image_mode:
+        # Use explicit grants in DEFAULT, not PLAN (whose system prompt forbids edits).
+        # Unknown mutating tools stay unapproved; shell/delegation/mode switching are denied.
+        permissions = {"allowed_tools": ["file_write", "file_edit",
+                        "mcp__m2s-server__get_task_context", "mcp__m2s-server__submit_task",
+                        "mcp__m2s-server__report_blocked", "mcp__m2s-server__raise_spec_issue",
+                        "mcp__m2s-server__notice_post", "mcp__m2s-server__notice_read",
+                        "mcp__m2s-server__room_post", "mcp__m2s-server__room_read"] +
+                        (["mcp__m2s-server__build_image_artifacts"] if job.mode == "local-image" else []),
+                       "denied_tools": ["bash", "agent", "exit_plan_mode", "enter_plan_mode"]}
+        denied_commands.append("*")
     return {
         "system_prompt": job.system_prompt,
         "mcp_servers": {name: None for name in other_servers},
         "permission": {
-            "mode": "full_auto",
+            "mode": "default" if image_mode else "full_auto",
+            **permissions,
             "path_rules": path_rules,
             "denied_commands": denied_commands,
             "writable_paths": writable,
@@ -269,7 +289,7 @@ class OhLauncher:
             str(self.oh_exe), "-p", prompt,
             "--settings", str(job.run_dir / "settings.json"),
             "--mcp-config", str(job.run_dir / "mcp.json"),
-            "--permission-mode", "full_auto",
+            "--permission-mode", "default" if job.mode in ("local-image", "local-image-shared") else "full_auto",
             "--max-turns", str(job.max_turns),
             "--output-format", "stream-json",
             "--cwd", str(self.cwd),

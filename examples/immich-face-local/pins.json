@@ -1,0 +1,16 @@
+{
+  "source_tag": "v3.4.2",
+  "source_commit": "b6b4b80df113656bfa4872cab31c7319e89438a9",
+  "image": "ghcr.io/immich-app/immich-machine-learning@sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91",
+  "model": "buffalo_s",
+  "repository": "immich-app/buffalo_s",
+  "revision": "0ff1751885575e62e084dff70549ce24a11fa5dc",
+  "files": [
+    {"path":"detection/model.onnx","sha256":"5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a"},
+    {"path":"recognition/model.onnx","sha256":"9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f"}
+  ],
+  "samples": {
+    "astronaut.png":"88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+    "coffee.png":"cc02f8ca188b167c775a7101b5d767d1e71792cf762c33d6fa15a4599b5a8de7"
+  }
+}

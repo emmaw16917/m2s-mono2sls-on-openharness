@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import re
+import tomllib
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -69,10 +70,9 @@ def tag_file(source: str, file_path: str) -> List[str]:
         tags.add("AWS_SDK")
 
     # DynamoDB usage detection.
-    if any(keyword in lower for keyword in [
-        "dynamodb", "dynamo", "putitem", "getitem", "updateitem", "deleteitem", 
-        ".table(", "batchwriteitem"
-    ]):
+    if "dynamodb" in lower or ".table(" in lower or re.search(
+        r"\b(?:dynamo|(?:putitem|getitem|updateitem|deleteitem|batchwriteitem)(?:command)?)\b", lower
+    ):
         tags.add("DynamoDB")
     
     # Authentication detection.
@@ -764,7 +764,7 @@ def extract_js_call_graph(
 
 
 def analyze_project_config(monolith_root: Path) -> Dict[str, Any]:
-    """Parse project dependency manifests (requirements.txt and package.json)."""
+    """Read dependency manifests without importing or installing application code."""
     config_info = {}
 
     # Parse Python requirements.txt.
@@ -788,6 +788,39 @@ def analyze_project_config(monolith_root: Path) -> Dict[str, Any]:
             if requirements:
                 config_info['python_dependencies'] = requirements
     
+    # PEP 621 projects need not have requirements.txt. Keep its existing output
+    # when both manifests exist, and retain raw constraints/extras/source pins
+    # for the architect rather than choosing an optional accelerator here.
+    pyproject_file = monolith_root / "pyproject.toml"
+    if pyproject_file.is_file():
+        try:
+            with pyproject_file.open("rb") as f:
+                data = tomllib.load(f)
+            project = data.get("project")
+            if isinstance(project, dict):
+                dependencies = project.get("dependencies", [])
+                dependencies = dependencies if isinstance(dependencies, list) else []
+                dependencies = [item for item in dependencies if isinstance(item, str)]
+                tool = data.get("tool", {})
+                uv = tool.get("uv", {}) if isinstance(tool, dict) else {}
+                config_info["python_project"] = {
+                    "name": project.get("name"),
+                    "requires_python": project.get("requires-python"),
+                    "dependencies": dependencies,
+                    "optional_dependencies": project.get("optional-dependencies", {}),
+                    "dynamic": project.get("dynamic", []),
+                    "dependency_sources": uv.get("sources", {}) if isinstance(uv, dict) else {},
+                }
+                parsed = []
+                for item in dependencies:
+                    match = re.fullmatch(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]+\])?)\s*(.*?)\s*", item)
+                    if match:
+                        parsed.append({"name": match[1], "version": match[2] or None})
+                if parsed:
+                    config_info.setdefault("python_dependencies", parsed)
+        except (tomllib.TOMLDecodeError, UnicodeError):
+            pass  # Like an invalid package.json, not a source of dependency facts.
+
     # Parse JavaScript/Node.js package.json.
     package_json = monolith_root / "package.json"
     if package_json.exists():

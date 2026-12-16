@@ -61,6 +61,14 @@ def analyze(monolith_root: str, workspace: str) -> dict[str, Any]:
     # the signals of the gap scan (v2 G1)
     report["runtime_signals"] = runtime_signals.scan(monolith_path)
 
+    # Explicit partial migration is input, not an inference from route names.
+    # Keep the entire source fact base so retained behavior is not erased.
+    from coord.packages import load_migration_scope, validate_migration_scope
+    migration_scope = load_migration_scope(ws)
+    if migration_scope is not None:
+        validate_migration_scope(migration_scope, report)
+        report["migration_scope"] = migration_scope
+
     # Mirror static_analyzer.main(): pop symbol_table, write it separately.
     # Nested under storage/ to match M2S's own storage/-output/ convention,
     # which the architect/code-developer/sam-engineer agents (P2) also follow.

@@ -1,4 +1,4 @@
-"""P0 spec extraction for Python (Flask) entry points -- the ast-based twin of
+"""P0 spec extraction for Python (Flask / FastAPI) entry points -- the ast-based twin of
 the Express extractor in spec_extract.py, producing the same fields with the
 same shapes (handler_location, auth, request, responses, data_access,
 business_rules = [], spec_status) and dynamodb_info.table_schemas entries.
@@ -485,7 +485,8 @@ def _body_shape(node: ast.AST) -> dict[str, Any]:
     return {"fields": None, "expression": _unparse(node)}
 
 
-def _responses(fn: _Fn) -> list[dict[str, Any]]:
+def _responses(fn: _Fn, *, fastapi: bool = False, default_status: ast.AST | None = None,
+               errors_only: bool = False) -> list[dict[str, Any]]:
     parents = _parents(fn.node)
 
     def in_except(node: ast.AST) -> bool:
@@ -496,10 +497,28 @@ def _responses(fn: _Fn) -> list[dict[str, Any]]:
             cur = parents.get(cur)
         return False
 
+    def caught_http_exception(node: ast.AST) -> bool:
+        child = node
+        while (parent := parents.get(child)) is not None:
+            if isinstance(parent, ast.Try) and child in parent.body:
+                for handler in parent.handlers:
+                    types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+                    if any(t is None or _name_of(t) in ("Exception", "BaseException") or _external_name(fn.p, fn.rel, t) in (
+                        "fastapi.HTTPException", "fastapi.exceptions.HTTPException", "starlette.exceptions.HTTPException"
+                    ) for t in types):
+                        if any(isinstance(n, ast.Raise) and (n.exc is None or isinstance(n.exc, ast.Name) and n.exc.id == handler.name)
+                               for n in ast.walk(handler)):
+                            break  # The original error may escape to an outer handler.
+                        return True
+            child = parent
+        return False
+
     out = []
     for n in fn.walk():
         status, body, line, symbol = None, None, None, None
         if isinstance(n, ast.Return) and n.value is not None:
+            if errors_only:
+                continue
             value = n.value
             if isinstance(value, ast.Tuple) and len(value.elts) >= 2:
                 status = _status_of(value.elts[1])
@@ -512,6 +531,31 @@ def _responses(fn: _Fn) -> list[dict[str, Any]]:
                 body = _body_shape(value)
                 symbol = _name_of(value.func).rsplit(".", 1)[-1] if isinstance(value, ast.Call) and _name_of(value.func) else "return"
                 line = value.lineno
+            if fastapi:
+                status = _status_of(default_status) if default_status is not None else 200
+                if isinstance(value, ast.Call) and _external_name(fn.p, fn.rel, value.func).startswith(
+                    ("fastapi.responses.", "starlette.responses.")
+                ):
+                    kw = {k.arg: k.value for k in value.keywords}
+                    status_arg = kw.get("status_code", value.args[1] if len(value.args) > 1 else None)
+                    response_kind = _external_name(fn.p, fn.rel, value.func).rsplit(".", 1)[-1]
+                    status = _status_of(status_arg) if status_arg is not None else (307 if response_kind == "RedirectResponse" else 200)
+                    body = {"fields": None, "expression": None}
+                    if response_kind in {"Response", "JSONResponse", "ORJSONResponse", "UJSONResponse", "PlainTextResponse", "HTMLResponse", "StreamingResponse"}:
+                        content = kw.get("content", value.args[0] if value.args else None)
+                        if content is not None:
+                            body = _body_shape(content)
+                    elif response_kind not in {"RedirectResponse", "FileResponse"}:
+                        status = _status_of(status_arg) if status_arg is not None else None
+        elif fastapi and isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and _external_name(
+            fn.p, fn.rel, n.exc.func
+        ) in ("fastapi.HTTPException", "fastapi.exceptions.HTTPException", "starlette.exceptions.HTTPException"):
+            if caught_http_exception(n):
+                continue
+            kw = {k.arg: k.value for k in n.exc.keywords}
+            status = _status_of(kw.get("status_code", n.exc.args[0] if n.exc.args else None))
+            body = {"fields": ["detail"], "expression": None}
+            line, symbol = n.exc.lineno, (_name_of(n.exc.func) or "HTTPException").split(".")[-1]
         elif isinstance(n, ast.Call) and _name_of(n.func) in ("abort", "flask.abort") and n.args:
             status = _status_of(n.args[0])
             body = {"fields": None, "expression": None}
@@ -635,6 +679,185 @@ def _request(fn: _Fn, path: str, route_line: int) -> dict[str, list[dict[str, An
     return {k: list(v.values()) for k, v in fields.items()}
 
 
+def _module_bindings(p: PyProject, rel: str, before_line: int | None = None) -> dict:
+    """Module bindings only, in declaration order; never collect other functions' imports."""
+    out = {}
+    filename = rel.split("/", 1)[1]
+    package = filename.rsplit("/", 1)[0].replace("/", ".").split(".") if "/" in filename else []
+    for item in p.trees[rel].body:
+        if before_line is not None and item.lineno >= before_line:
+            break
+        if isinstance(item, ast.ImportFrom):
+            module = item.module or ""
+            if item.level:
+                parent = package[:len(package) - item.level + 1]
+                module = ".".join([*parent, *([module] if module else [])])
+            for alias in item.names:
+                out[alias.asname or alias.name] = (module, alias.name, None)
+        elif isinstance(item, ast.Import):
+            for alias in item.names:
+                head = alias.asname or alias.name.split(".")[0]
+                out[head] = (alias.name if alias.asname else head, None, None)
+        elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out[item.name] = (None, None, item)
+        elif isinstance(item, (ast.Assign, ast.AnnAssign)):
+            targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+            for target in targets:
+                if isinstance(target, ast.Name) and item.value is not None:
+                    out[target.id] = (None, None, item.value)
+    return out
+
+
+def _external_name(p: PyProject, rel: str, node: ast.AST) -> str:
+    """Resolve imported names, not arbitrary same-named application helpers."""
+    head, _, tail = (_name_of(node) or "").partition(".")
+    module, symbol, _ = _module_bindings(p, rel, getattr(node, "lineno", None)).get(head, (None, None, None))
+    return ".".join(part for part in (module, symbol, tail) if part) if module else ""
+
+
+def _api_dependency(p: PyProject, rel: str, target: ast.AST) -> _Fn | None:
+    """Resolve one declared callable, following named imports with a cycle guard."""
+    name, line, seen = _name_of(target) or "", getattr(target, "lineno", None), set()
+    while (rel, name) not in seen:
+        seen.add((rel, name))
+        head, _, tail = name.partition(".")
+        module, symbol, node = _module_bindings(p, rel, line).get(head, (None, None, None))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not tail:
+            return _Fn(p, rel, node)
+        if not module:
+            return None
+        full = ".".join(part for part in (module, symbol, tail) if part)
+        # Find the longest project-local module prefix, then the exported name.
+        candidates = [mod for mod in p.modules if full.startswith(mod + ".")]
+        if not candidates:
+            return None
+        module = max(candidates, key=len)
+        rel, name, line = p.modules[module], full[len(module) + 1:], None
+    return None
+
+
+def _is_fastapi_route(fn: _Fn, route: ast.Call | None) -> bool:
+    if route is None or not isinstance(route.func, ast.Attribute):
+        return False
+    owner = _name_of(route.func.value)
+    for node in fn.p.trees[fn.rel].body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == owner for t in node.targets):
+            if isinstance(node.value, ast.Call):
+                return _external_name(fn.p, fn.rel, node.value.func) in ("fastapi.FastAPI", "fastapi.APIRouter")
+    return False
+
+
+def _api_marker(fn: _Fn, node: ast.AST | None) -> str | None:
+    if isinstance(node, ast.Call):
+        name = _external_name(fn.p, fn.rel, node.func)
+        if name.startswith(("fastapi.", "fastapi.params.")):
+            kind = name.split(".")[-1]
+            if kind in {"Form", "File", "Body", "Query", "Header", "Path", "Cookie", "Depends", "Security"}:
+                return kind
+    return None
+
+
+def _api_parameters(fn: _Fn):
+    args = fn.node.args
+    positional = [*args.posonlyargs, *args.args]
+    defaults = [None] * (len(positional) - len(args.defaults)) + list(args.defaults)
+    for arg, default in zip([*positional, *args.kwonlyargs], [*defaults, *args.kw_defaults]):
+        annotation, marker = arg.annotation, None
+        if isinstance(annotation, ast.Subscript) and _external_name(fn.p, fn.rel, annotation.value) in (
+            "typing.Annotated", "typing_extensions.Annotated"
+        ) and isinstance(annotation.slice, ast.Tuple):
+            annotation, *metadata = annotation.slice.elts
+            marker = next((m for m in metadata if _api_marker(fn, m)), None)
+        if _api_marker(fn, default):
+            marker = default
+            kw = {k.arg: k.value for k in marker.keywords}
+            default = kw.get("default", marker.args[0] if marker.args else None)
+        yield arg, annotation, default, marker
+
+
+def _api_functions(fn: _Fn, route: ast.Call):
+    """Follow only declared dependencies; do not treat their returns as HTTP responses."""
+    pending, seen, functions, dependencies = [fn], set(), [], []
+    while pending:
+        current = pending.pop(0)
+        key = (current.rel, current.node.lineno)
+        if key in seen:
+            continue
+        seen.add(key)
+        functions.append(current)
+        markers = [marker for _, _, _, marker in _api_parameters(current) if marker is not None]
+        if current is fn:
+            for keyword in route.keywords:
+                if keyword.arg == "dependencies" and isinstance(keyword.value, (ast.List, ast.Tuple)):
+                    markers.extend(keyword.value.elts)
+        for marker in markers:
+            if _api_marker(current, marker) not in ("Depends", "Security"):
+                continue
+            target = next((k.value for k in marker.keywords if k.arg == "dependency"), marker.args[0] if marker.args else None)
+            if target is None:
+                dependencies.append({"name": "unknown", "source": _src(current.rel, marker.lineno, _name_of(marker.func) or "Depends")})
+                continue
+            name = _name_of(target) or _unparse(target)
+            dependencies.append({"name": name, "source": _src(current.rel, target.lineno, name.split(".")[-1])})
+            resolved = _api_dependency(fn.p, current.rel, target)
+            if resolved is not None:
+                pending.append(resolved)
+    return functions, dependencies
+
+
+def _api_type(node: ast.AST | None) -> str:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        members = [_api_type(n) for n in (node.left, node.right) if not (isinstance(n, ast.Constant) and n.value is None)]
+        return members[0] if len(set(members)) == 1 else "unknown"
+    if isinstance(node, ast.Subscript):
+        name = (_name_of(node.value) or "").split(".")[-1]
+        if name == "Optional":
+            return _api_type(node.slice)
+        return {"list": "array", "List": "array", "dict": "object", "Dict": "object"}.get(name, "unknown")
+    return {"str": "string", "int": "integer", "float": "number", "bool": "boolean", "bytes": "binary"}.get(_name_of(node) or "", "unknown")
+
+
+def _api_request(functions: list[_Fn], path: str) -> dict[str, list[dict[str, Any]]]:
+    fields: dict[str, dict[str, dict[str, Any]]] = {"path_params": {}, "query": {}, "body": {}, "headers": {}}
+    path_names = set(re.findall(r"\{(\w+)(?::[^}]+)?\}", path))
+    for fn in functions:
+        for arg, annotation, default, marker in _api_parameters(fn):
+            kind = _api_marker(fn, marker)
+            if kind in ("Depends", "Security"):
+                continue
+            type_ = _api_type(annotation)
+            if kind is None and arg.arg not in path_names and type_ not in ("string", "integer", "number", "boolean"):
+                continue  # e.g. an injected Request object, not a query field
+            kw = {k.arg: k.value for k in marker.keywords} if marker is not None else {}
+            name = _const_str(kw.get("alias")) or arg.arg
+            location = {"Form": "body", "File": "body", "Body": "body", "Header": "headers", "Cookie": "headers", "Path": "path_params"}.get(kind, "path_params" if arg.arg in path_names else "query")
+            if kind == "Header" and "alias" not in kw and not (isinstance(kw.get("convert_underscores"), ast.Constant) and kw["convert_underscores"].value is False):
+                name = name.replace("_", "-")
+            if kind == "Cookie":
+                name = "Cookie:" + name
+            required = default is None or (isinstance(default, ast.Constant) and default.value is Ellipsis)
+            if location == "path_params":
+                required = True
+            if "default_factory" in kw:
+                required = False
+            if kind == "File":
+                type_ = "array" if type_ == "array" else "binary"
+            item = {"name": name, "type": type_, "required": required,
+                    "source": [_src(fn.rel, arg.lineno, arg.arg)], "origin": "script"}
+            if kind in ("File", "Form"):
+                item["note"] = f"FastAPI {kind}: " + ("multipart/form-data file part" if kind == "File" else "form field; multipart/form-data when files are included")
+            bucket = fields[location]
+            if name in bucket:
+                old = bucket[name]
+                old["source"] = _dedupe(old["source"] + item["source"])
+                old["required"] = old["required"] or required
+                if old["type"] != type_:
+                    old["type"] = "unknown"
+            else:
+                bucket[name] = item
+    return {name: list(items.values()) for name, items in fields.items()}
+
+
 def _classify(names: list[str]) -> str:
     kinds = set()
     for name in names:
@@ -684,11 +907,21 @@ def extract_entry_point(p: PyProject, ep: dict[str, Any]) -> bool:
     mws = [{"name": _name_of(d) or _unparse(d), "source": _src(rel, d.lineno, (_name_of(d) or "").rsplit(".", 1)[-1])}
            for d in node.decorator_list if d is not route]
     mws += _before_request_hooks(p, rel)
+    fastapi = _is_fastapi_route(fn, route)
+    functions = [fn]
+    if fastapi:
+        functions, dependencies = _api_functions(fn, route)
+        mws += dependencies
+    route_symbol = (raw_path or "/").strip("/").split("/")[0] or (route.func.attr if route else node.name)
     ep["auth"] = {"classification": _classify([m["name"] for m in mws]), "middleware": [m["name"] for m in mws],
-                  "source": [m["source"] for m in mws] or [_src(rel, route_line, (raw_path or "/").strip("/").split("/")[0] or "route")],
+                  "source": [m["source"] for m in mws] or [_src(rel, route_line, route_symbol)],
                   "origin": "script"}
-    ep["request"] = _request(fn, raw_path or "", route_line)
-    ep["responses"] = _responses(fn)
+    ep["request"] = _api_request(functions, raw_path or "") if fastapi else _request(fn, raw_path or "", route_line)
+    default_status = next((k.value for k in route.keywords if k.arg == "status_code"), None) if fastapi else None
+    ep["responses"] = _responses(fn, fastapi=fastapi, default_status=default_status)
+    if fastapi:
+        for dependency in functions[1:]:
+            ep["responses"].extend(_responses(dependency, fastapi=True, errors_only=True))
     ep["data_access"] = _data_access(fn)
     ep["business_rules"] = []
     ep["spec_status"] = {"script": "extracted", "annotated_fields": []}

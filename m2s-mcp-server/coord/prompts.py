@@ -164,6 +164,17 @@ def worker_prompt(spec: TaskSpec, ws: Path, monolith: Path, attempt: int,
                   feedback: list[dict[str, Any]], extra: str = "") -> str:
     summary = (MODE_SUMMARIES.get(spec.mode or "") or TASK_SUMMARIES.get(spec.id)
                or f"STAGE_ID={spec.id}：按你的角色说明完成这一阶段。").format(merge=MERGE, ws=ws)
+    if spec.mode == "local-image":
+        summary = ("这是显式 local-image 工作包，优先于角色说明中的 Zip Lambda 目录约定。"
+                   "只编辑 scope 内的 output/image_sources 源文件和 storage/image_recipe.json；"
+                   "保留固定用例、模型、原服务及迁移边界；本包源码 sha256 由受管构建工具计算，外部输入必须保持固定摘要。"
+                   "此任务禁用 shell、子 Agent 和其他执行工具；用路径受控的 file_write/file_edit 编辑，不要切换权限模式。"
+                   "调用 build_image_artifacts 构建并检查返回状态，再写工作报告并 submit_task。"
+                   "产物目录、构建收据和派生配置只由工具写入，不要手工改。"
+                   "调度器在提交后检查 MS1 和镜像完整性；这是本地 HTTP 镜像，尚不支持 Lambda/SAM/V2 部署验收。")
+    elif spec.mode == "local-image-shared":
+        summary = ("本地镜像工作包已包含共享文件；核对配方和共享约定，只写 DECISIONS/工作报告。"
+                   "不创建 Zip layers、不重新构建镜像、不改裁判，完成后 submit_task；不宣称 Lambda/SAM 通过。")
     # A task the monolith is closed to (deny_read: monolith) is not told where it is.
     paths = ([] if "monolith" in spec.deny_read else [f"- MONOLITH = {monolith}"]) + [f"- WS = {ws}"]
     if spec.id in ("S3c", "I2c") or spec.extra.get("candidate_kind") == "I2":
@@ -176,6 +187,34 @@ def worker_prompt(spec: TaskSpec, ws: Path, monolith: Path, attempt: int,
         "## 绝对路径\n" + "\n".join(paths),
         "## 任务\n" + summary + (f"\n\n{extra.strip()}" if extra.strip() else ""),
     ]
+    from coord.packages import load_migration_scope
+    migration_scope = load_migration_scope(ws)
+    if migration_scope is not None:
+        sections.append(
+            "## 本次显式迁移边界（优先于角色说明中的全量迁移要求）\n"
+            "storage/migration_scope.json 是用户输入，不要修改。完整源规格仍需标注，不能删除保留端点来凑覆盖率。"
+            "只迁移下列 routes 的 selector 允许的非空任务组合；其他路由、混合任务、未知或无法解析的请求"
+            "整次保留在 retained_service，不拆请求、不丢字段、不改业务报错。\n"
+            "A1 将这份配置原样写入 blueprint.metadata.migration_scope；每个选中路由仍恰好一个 API 函数，"
+            "函数用 migration_scope_ids 列出对应 route id，entry_points 保留原 HTTP 路由。"
+            "保留功能不得写入 dropped_functions 或 adapter_map.dropped_endpoints。"
+            "A1 必须填写 work_packages.impl_packages，每个实现包包含非空函数集合，恰好覆盖选中函数一次；"
+            "不要给只保留的事实包建空实现包，也不要修改 migration_scope/migration_routes。"
+            "显式范围目前只支持固定路径。I1 只实现选中的任务，保持原调用契约；"
+            "测试需要分别覆盖选中请求和保留/混合请求，不能把 URL 覆盖当作全部任务已迁移。"
+            "已识别任务内部的模型参数等业务错误仍应由 handler 保留原响应。"
+            "默认 run_judge/run_judge_self_test 仍不支持部分迁移的部署验收，最终门禁 MS2 保留。"
+            "若已由用户准备 storage/local_hybrid.json，可显式 run_judge(mode=\"local-hybrid\") 执行本地请求分流/向量对照；"
+            "证据写 verification/verdict_local_hybrid.json，由 code/final 门禁 MS2L 检查。"
+            "这是补充本地验收，不是 V2/AWS/完整迁移通过；不得修改固定用例或配置凑绿灯。"
+            "部署验收尚不支持时，按既有 report_blocked 流程报告。\n"
+            "```json\n" + json.dumps(migration_scope, ensure_ascii=False, indent=2) + "\n```"
+        )
+    if spec.role == "m2s-architect" and (ws / "storage/image_recipe.json").is_file():
+        sections.append("## 已准备的本地镜像配方\n"
+                        "若本次实现使用 storage/image_recipe.json，在唯一的 impl_packages 包中显式写 "
+                        "artifact_type=local-image，保留非空 functions 和迁移范围；当前不支持多个镜像包或混合 Zip 包。"
+                        "这是本地镜像工作包声明，不代表 Lambda Image/SAM 兼容；原 J6 和最终验收要求仍保留。")
     if spec.role == "m2s-validator":
         import gates
 
@@ -217,7 +256,7 @@ def worker_prompt(spec: TaskSpec, ws: Path, monolith: Path, attempt: int,
             )
     if spec.line == "impl":
         sections.append(IMPL_NOTE)
-    if spec.extra.get("package") == "shared":
+    if spec.extra.get("package") == "shared" and spec.mode != "local-image-shared":
         sections.append(
             "## 共享任务\n"
             "这是按工作包展开后的共享任务：不负责某个包的接口，而是处理被多个包共用的部分。"
