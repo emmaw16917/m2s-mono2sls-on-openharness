@@ -6,3 +6,9 @@ node_modules/
 *.so
 *.pyd
 *.dylib
+
+# rsi-mono2esls runtime workspaces & build metadata
+rsi-mono2esls/runs/
+rsi-mono2esls/.openharness/
+*.egg-info/
+

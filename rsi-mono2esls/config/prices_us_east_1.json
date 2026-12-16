@@ -1,0 +1,87 @@
+{
+  "_meta": {
+    "region": "us-east-1",
+    "pricing_model": "H8 On-Demand Public Price (USD)",
+    "updated": "2026-12-14"
+  },
+  "ec2_hourly": {
+    "m7g.large": 0.0816,
+    "m7g.xlarge": 0.1632,
+    "m7g.2xlarge": 0.3264,
+    "c7g.large": 0.0725,
+    "c7g.xlarge": 0.145,
+    "c7g.2xlarge": 0.29,
+    "m6i.large": 0.096,
+    "m6i.xlarge": 0.192,
+    "m6i.2xlarge": 0.384,
+    "c6i.large": 0.085,
+    "c6i.xlarge": 0.17,
+    "c6i.2xlarge": 0.34
+  },
+  "fargate": {
+    "arm64_vcpu_per_hour": 0.03238,
+    "arm64_gb_per_hour": 0.00356,
+    "x86_vcpu_per_hour": 0.04048,
+    "x86_gb_per_hour": 0.004445
+  },
+  "lambda_event": {
+    "request_price": 0.0000002,
+    "arm64_gb_second": 0.0000133334,
+    "x86_gb_second": 0.0000166667,
+    "provisioned_arm64_gb_second": 0.0000033334,
+    "provisioned_x86_gb_second": 0.0000041667
+  },
+  "lambda_web": {
+    "request_price": 0.0000002,
+    "active_vcpu_second_arm64": 0.000024,
+    "lifecycle_gb_second_arm64": 0.0000032
+  },
+  "api_gateway": {
+    "http_api_per_request": 0.000001,
+    "rest_api_per_request": 0.0000035,
+    "websocket_per_message": 0.000001,
+    "websocket_connection_minute": 0.00000025
+  },
+  "alb": {
+    "hourly": 0.0225,
+    "lcu_hourly": 0.008
+  },
+  "rds_aurora": {
+    "db.r6g.large_hourly": 0.26,
+    "db.r6g.xlarge_hourly": 0.52,
+    "db.m6g.large_hourly": 0.171,
+    "aurora_acu_hourly": 0.12,
+    "rds_proxy_vcpu_hourly": 0.015,
+    "dsql_dpu_per_million": 1.20,
+    "storage_gb_month": 0.10
+  },
+  "dynamodb": {
+    "on_demand_wru_per_million": 0.625,
+    "on_demand_rru_per_million": 0.125,
+    "storage_gb_month": 0.25
+  },
+  "messaging_orchestration": {
+    "sqs_per_request": 0.0000004,
+    "sns_per_publish": 0.0000005,
+    "eventbridge_per_event": 0.000001,
+    "step_functions_standard_per_transition": 0.000025,
+    "step_functions_express_per_request": 0.000001,
+    "lambda_durable_state_transition": 0.000008
+  },
+  "storage_network": {
+    "s3_put_per_request": 0.000005,
+    "s3_get_per_request": 0.0000004,
+    "s3_gb_month": 0.023,
+    "ebs_gp3_gb_month": 0.08,
+    "nat_gateway_hourly": 0.045,
+    "nat_gateway_per_gb": 0.045,
+    "data_transfer_out_per_gb": 0.09
+  },
+  "observability_excluded_q2": {
+    "cw_logs_ingest_per_gb": 0.50,
+    "cw_logs_storage_gb_month": 0.03,
+    "cw_custom_metric_month": 0.30,
+    "xray_traces_recorded_per_million": 5.00,
+    "loadgen_c7g_xlarge_hourly": 0.145
+  }
+}

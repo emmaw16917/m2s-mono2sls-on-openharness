@@ -1,0 +1,86 @@
+# §6 暂定参数与参考系数表（单一事实源，对应 docs-workspace/hybrid-migration-pipeline-design.md §6）
+sizing:
+  sb_memory_divisor: 0.7               # 留 30% 余量：max(官方下限, 空闲内存 / 0.7)
+  min_memory_headroom: 0.20            # 压测任一负载点内存余量 >= 20%，否则回退 A3 升档
+  instance_ladder: ["large", "xlarge", "2xlarge"]
+  default_family_general: "m7g"
+  default_family_cpu: "c7g"
+  fallback_x86_general: "m6i"
+  fallback_x86_cpu: "c6i"
+  forbidden_families: ["t2", "t3", "t3a", "t4g"]
+
+calibration:
+  rmax_error_rate_max: 0.001           # 错误率 < 0.1%
+  rmax_p99_mult_max: 3.0               # 核心类别 p99 <= 3 * L1_p99
+  rmax_throughput_ratio_min: 0.95      # 实测吞吐 >= 0.95 * 目标 R
+  steady_window_min: 10                # 每级稳态窗口 >= 10 min
+  sample_granularity_min: 1            # 1 min 粒度采样（C7）
+  warmup_trim_min: 2                   # 去预热段分钟数
+  cooldown_trim_min: 1                 # 去收尾段分钟数
+  util_mean_tol_pp: 5.0                # 均值落在目标 ± 5 个百分点内
+  util_peak_tol_pp: 15.0               # 1 min 峰值 <= 目标 + 15 个百分点
+  load_points:
+    L0: 0.0                            # 无流量或极少流量
+    L1: 5.0
+    L2: 20.0
+    L3: 50.0
+    L4: 70.0
+    L5: 90.0
+  overload_multipliers:
+    L6_15x: 1.5
+    L6_20x: 2.0
+
+autoscaling:
+  target_utilization_pct: 70.0         # M-asg 与留存 Fargate/EC2 统一目标利用率 70%（对齐 L4）
+
+slo:
+  error_rate_max: 0.001                # 稳态与突发错误率硬门槛 < 0.1%
+  critical:
+    k: 1.5
+    delta_ms: 50.0                     # p99_new <= max(1.5 * p99_ref, p99_ref + 50ms)
+  background:
+    k: 2.5
+    delta_ms: 200.0                    # p99_new <= max(2.5 * p99_ref, p99_ref + 200ms)
+  async_equivalence:
+    t_func_s: 60.0                     # C4 功能等价低负载绝对上限 T_func
+    k_async: 2.0
+    delta_async_s: 5.0                 # T_new <= max(2.0 * T_ref, 5.0s)
+
+burst_waveform:
+  baseline_point: "L2"
+  pre_steady_min: 5
+  ramp_up_s: 30
+  peak_rmax_multiplier: 1.5
+  peak_hold_min: 12
+  cooldown_hold_min: 20
+
+stage_c_defaults:
+  lambda_arch: "arm64"
+  lambda_memory_mb_default: 512
+  lambda_memory_mb_heavy: 1024
+  lambda_provisioned_concurrency: 0
+  c3_max_local_fix_rounds: 3
+
+stage_d_controls:
+  diagnostic_points: ["L1", "L4", "L6_15x", "BURST"]
+  d_local_cost_gain_min: 0.05          # 单位成本降 >= 5%
+  d_local_p99_gain_min: 0.10           # 或瓶颈类 p99 降 >= 10%
+  d_local_max_rounds_per_variant: 5    # 每个架构变体对称最多 5 轮
+  d_local_early_stop_rounds: 2         # 连续 2 轮无有效改进即停
+  d_arch_max_variants: 2               # 单应用最多尝试 2 个替代架构变体
+  winner_cost_tie_band: 0.05           # 单位成本差 < 5% 时取关键路径 p99 余量更大者
+
+o6_self_improvement:
+  min_apps_for_promotion: 2            # 跨 >= 2 个应用同向证据才起草 seed 晋升建议
+  require_human_approval: true
+
+billing_profiles:
+  constant_24x7:
+    hours_per_month: 730.0
+    monolith_active_hours: 730.0
+  workday_8h:
+    hours_per_month: 730.0
+    monolith_active_hours: 243.33      # 每天 8h 按需缩容/启停等效时长（约 730 / 3）
+  burst_daily:
+    hours_per_month: 730.0
+    monolith_active_hours: 90.0        # 每天短时高峰 + ASG 扩容/缩容尾巴等效时长
