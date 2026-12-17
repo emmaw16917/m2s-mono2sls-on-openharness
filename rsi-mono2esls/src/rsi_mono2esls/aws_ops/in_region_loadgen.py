@@ -116,13 +116,21 @@ def handler(event, context):
         durs = sorted(x[0] for x in items)
         errs = sum(1 for x in items if x[1])
         n = len(durs)
+        # D-OPT-3: Return per-shard latency samples (rounded, capped at 20000 via deterministic stride) for exact global percentile merge
+        if n <= 20000:
+            samples_out = [round(v, 1) for v in durs]
+        else:
+            step = n / 20000.0
+            samples_out = [round(durs[min(n - 1, int(i * step))], 1) for i in range(20000)]
         out_cats[cid] = {
             "p50_ms": round(durs[n // 2], 3),
             "p95_ms": round(durs[min(n - 1, max(0, math.ceil(0.95 * n) - 1))], 3),
             "p99_ms": round(durs[min(n - 1, max(0, math.ceil(0.99 * n) - 1))], 3),
             "error_rate": round(errs / n, 6),
+            "errors": errs,
             "throughput_rps": round(n / elapsed, 3),
             "count": n,
+            "samples_ms": samples_out,
         }
 
     return {
@@ -233,6 +241,99 @@ def destroy_in_region_probe(run_tag: str, region: str = "us-east-1") -> dict[str
     return {"deleted": removed}
 
 
+def _percentile(sorted_vals: list[float], q: float) -> float:
+    n = len(sorted_vals)
+    if n == 0:
+        return 0.0
+    if q <= 0.5:
+        return float(sorted_vals[n // 2])
+    idx = min(n - 1, max(0, math.ceil(q * n) - 1))
+    return float(sorted_vals[idx])
+
+
+def merge_shard_category_metrics(
+    shard_results: list[dict[str, Any]],
+    category_ids: list[str],
+    elapsed_s: float,
+    *,
+    min_samples_for_p99: int | None = None,
+) -> dict[str, dict[str, Any]]:
+    """D-OPT-3: Merge per-shard latency samples to compute true global p50/p95/p99 (instead of max(shard p99))."""
+    seen: list[str] = []
+    for cid in category_ids:
+        if cid not in seen:
+            seen.append(cid)
+
+    merged_cats: dict[str, dict[str, Any]] = {}
+    for cid in seen:
+        parts = [
+            r["categories"][cid]
+            for r in shard_results
+            if cid in (r.get("categories") or {}) and int(r["categories"][cid].get("count", 0)) > 0
+        ]
+        if not parts:
+            entry: dict[str, Any] = {
+                "p50_ms": 0.0,
+                "p95_ms": 0.0,
+                "p99_ms": 0.0,
+                "error_rate": 0.0,
+                "throughput_rps": 0.0,
+                "count": 0,
+            }
+            if min_samples_for_p99 is not None and min_samples_for_p99 > 0:
+                entry["insufficient_samples"] = True
+            merged_cats[cid] = entry
+            continue
+
+        cnt = sum(int(p["count"]) for p in parts)
+        errs = sum(
+            int(p["errors"]) if "errors" in p else round(float(p.get("error_rate", 0.0)) * int(p["count"]))
+            for p in parts
+        )
+
+        all_samples: list[float] = []
+        has_all_samples = all(isinstance(p.get("samples_ms"), list) and len(p["samples_ms"]) > 0 for p in parts)
+        if has_all_samples:
+            for p in parts:
+                all_samples.extend(float(v) for v in p["samples_ms"])
+            all_samples.sort()
+            p50 = _percentile(all_samples, 0.50)
+            p95 = _percentile(all_samples, 0.95)
+            p99 = _percentile(all_samples, 0.99)
+            agg_mode = "exact_merged_samples"
+        else:
+            # Backward-compatible fallback if an older shard payload lacks samples_ms
+            p50 = sum(float(p["p50_ms"]) * int(p["count"]) for p in parts) / cnt
+            p95 = max(float(p["p95_ms"]) for p in parts)
+            p99 = max(float(p["p99_ms"]) for p in parts)
+            agg_mode = "fallback_max_shard"
+
+        entry = {
+            "p50_ms": round(p50, 3),
+            "p95_ms": round(p95, 3),
+            "p99_ms": round(p99, 3),
+            "error_rate": round(errs / cnt, 6),
+            "throughput_rps": round(cnt / max(elapsed_s, 0.001), 3),
+            "count": cnt,
+            "aggregation": agg_mode,
+        }
+        if min_samples_for_p99 is not None:
+            entry["insufficient_samples"] = cnt < min_samples_for_p99
+        merged_cats[cid] = entry
+
+    return merged_cats
+
+
+def _parse_utc_iso(ts: str) -> datetime:
+    cleaned = ts.strip()
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1] + "+00:00"
+    dt = datetime.fromisoformat(cleaned)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def run_in_region_open_loop_load(
     run_tag: str,
     base_url: str,
@@ -240,32 +341,29 @@ def run_in_region_open_loop_load(
     duration_s: float,
     scenarios: list[dict[str, Any]],
     region: str = "us-east-1",
+    *,
+    min_samples_for_p99: int | None = None,
 ) -> dict[str, Any]:
     """Drive an open-loop constant-arrival-rate load point from inside `us-east-1`.
 
     Automatically fans out across multiple concurrent probe Lambda invocations when `target_rps > 80`
     so a single Python GIL / thread pool never bottlenecks arrival accuracy.
+    Uses D-OPT-3 exact sample merge across shards for global p50/p95/p99.
     """
     import concurrent.futures
     import boto3
     from botocore.config import Config as BotoConfig
 
+    cat_ids = [s["category_id"] for s in scenarios]
+    win_start = datetime.now(timezone.utc)
     if target_rps <= 0:
         return {
             "total_sent": 0,
             "elapsed_s": duration_s,
             "achieved_total_rps": 0.0,
-            "categories": {
-                s["category_id"]: {
-                    "p50_ms": 0.0,
-                    "p95_ms": 0.0,
-                    "p99_ms": 0.0,
-                    "error_rate": 0.0,
-                    "throughput_rps": 0.0,
-                    "count": 0,
-                }
-                for s in scenarios
-            },
+            "window_start_utc": win_start.isoformat(),
+            "window_end_utc": win_start.isoformat(),
+            "categories": merge_shard_category_metrics([], cat_ids, duration_s, min_samples_for_p99=min_samples_for_p99),
         }
 
     fn_name = ensure_in_region_probe(run_tag, region=region)
@@ -288,28 +386,16 @@ def run_in_region_open_loop_load(
         resp = lam.invoke(FunctionName=fn_name, Payload=json.dumps(payload).encode("utf-8"))
         return json.loads(resp["Payload"].read().decode("utf-8"))
 
+    win_start = datetime.now(timezone.utc)
     with concurrent.futures.ThreadPoolExecutor(max_workers=shards) as pool:
         shard_results = [f.result() for f in [pool.submit(_invoke_shard) for _ in range(shards)]]
+    win_end = datetime.now(timezone.utc)
 
     total_sent = sum(int(r.get("total_sent", 0)) for r in shard_results)
     elapsed_s = max(float(r.get("elapsed_s", duration_s)) for r in shard_results)
-    merged_cats: dict[str, dict[str, Any]] = {}
-
-    for s in scenarios:
-        cid = s["category_id"]
-        parts = [r["categories"][cid] for r in shard_results if cid in (r.get("categories") or {}) and r["categories"][cid].get("count", 0) > 0]
-        if not parts:
-            merged_cats[cid] = {"p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0, "error_rate": 0.0, "throughput_rps": 0.0, "count": 0}
-            continue
-        cnt = sum(int(p["count"]) for p in parts)
-        merged_cats[cid] = {
-            "p50_ms": round(sum(p["p50_ms"] * p["count"] for p in parts) / cnt, 3),
-            "p95_ms": round(max(p["p95_ms"] for p in parts), 3),
-            "p99_ms": round(max(p["p99_ms"] for p in parts), 3),
-            "error_rate": round(sum(p["error_rate"] * p["count"] for p in parts) / cnt, 6),
-            "throughput_rps": round(sum(p["throughput_rps"] for p in parts), 3),
-            "count": cnt,
-        }
+    merged_cats = merge_shard_category_metrics(
+        shard_results, cat_ids, elapsed_s, min_samples_for_p99=min_samples_for_p99
+    )
 
     return {
         "probe_function": fn_name,
@@ -318,6 +404,189 @@ def run_in_region_open_loop_load(
         "achieved_total_rps": round(total_sent / max(elapsed_s, 0.001), 3),
         "total_sent": total_sent,
         "elapsed_s": round(elapsed_s, 3),
+        "window_start_utc": win_start.isoformat(),
+        "window_end_utc": win_end.isoformat(),
+        "categories": merged_cats,
+    }
+
+
+def run_adaptive_steady_load(
+    run_tag: str,
+    base_url: str,
+    target_rps: float,
+    scenarios: list[dict[str, Any]],
+    *,
+    region: str = "us-east-1",
+    slice_s: float = 60.0,
+    min_samples_per_category: int = 200,
+    min_aligned_cw_buckets: int = 2,
+    min_duration_s: float = 120.0,
+    max_duration_s: float = 300.0,
+    convergence_rel_tol: float = 0.05,
+    skip_warmup_slices: int = 0,
+    window_runner: Any | None = None,
+) -> dict[str, Any]:
+    """A-OPT-5: Adaptive steady-state load runner with CW 1-min bucket alignment & convergence stopping.
+
+    Stops early once ALL hold:
+      1. elapsed >= min_duration_s and aligned CloudWatch buckets >= min_aligned_cw_buckets;
+      2. every category reaches >= min_samples_per_category;
+      3. p99 across consecutive slices converges within `convergence_rel_tol`.
+    Hard-stops at `max_duration_s`, marking still-undersampled categories `insufficient_samples=True`.
+    """
+    runner = window_runner or (
+        lambda rps, dur: run_in_region_open_loop_load(run_tag, base_url, rps, dur, scenarios, region=region)
+    )
+    cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
+
+    slices: list[dict[str, Any]] = []
+    measured_slices: list[dict[str, Any]] = []
+    prev_p99: dict[str, float] | None = None
+    elapsed_total = 0.0
+    stop_reason = "max_duration_reached"
+    steady_start_utc: str | None = None
+    steady_end_utc: str | None = None
+
+    max_slices = max(1, math.ceil(max_duration_s / max(slice_s, 1.0)))
+    for idx in range(max_slices):
+        res = runner(target_rps, slice_s)
+        slices.append(res)
+        elapsed_total += float(res.get("elapsed_s", slice_s))
+
+        if idx < skip_warmup_slices:
+            continue
+        measured_slices.append(res)
+        if steady_start_utc is None:
+            steady_start_utc = res.get("window_start_utc") or datetime.now(timezone.utc).isoformat()
+        steady_end_utc = res.get("window_end_utc") or datetime.now(timezone.utc).isoformat()
+
+        steady_elapsed = sum(float(s.get("elapsed_s", slice_s)) for s in measured_slices)
+        agg_cats = merge_shard_category_metrics(
+            measured_slices, cat_ids, steady_elapsed, min_samples_for_p99=min_samples_per_category
+        )
+        cur_p99 = {cid: float(agg_cats[cid]["p99_ms"]) for cid in cat_ids}
+
+        buckets_ok = len(measured_slices) >= min_aligned_cw_buckets and steady_elapsed >= min_duration_s
+        samples_ok = all(not agg_cats[cid].get("insufficient_samples", False) for cid in cat_ids)
+        converged = False
+        if prev_p99 is not None:
+            deltas = [
+                abs(cur_p99[cid] - prev_p99[cid]) / max(prev_p99[cid], 1.0)
+                for cid in cat_ids
+                if agg_cats[cid].get("count", 0) > 0
+            ]
+            converged = bool(deltas) and max(deltas) <= convergence_rel_tol
+
+        prev_p99 = cur_p99
+        if buckets_ok and samples_ok and converged:
+            stop_reason = "converged_and_sampled"
+            break
+        if elapsed_total >= max_duration_s:
+            stop_reason = "max_duration_reached"
+            break
+
+    use_slices = measured_slices or slices
+    steady_elapsed = sum(float(s.get("elapsed_s", slice_s)) for s in use_slices)
+    total_sent = sum(int(s.get("total_sent", 0)) for s in use_slices)
+    merged_cats = merge_shard_category_metrics(
+        use_slices, cat_ids, steady_elapsed, min_samples_for_p99=min_samples_per_category
+    )
+    return {
+        "mode": "adaptive_steady",
+        "stop_reason": stop_reason,
+        "slices_executed": len(slices),
+        "measured_cw_buckets": len(use_slices),
+        "target_rps": target_rps,
+        "achieved_total_rps": round(total_sent / max(steady_elapsed, 0.001), 3),
+        "total_sent": total_sent,
+        "elapsed_s": round(steady_elapsed, 3),
+        "window_start_utc": steady_start_utc,
+        "window_end_utc": steady_end_utc,
+        "categories": merged_cats,
+    }
+
+
+def run_event_driven_burst_load(
+    run_tag: str,
+    base_url: str,
+    baseline_rps: float,
+    peak_rps: float,
+    scenarios: list[dict[str, Any]],
+    *,
+    region: str = "us-east-1",
+    slice_s: float = 60.0,
+    peak_max_s: float = 480.0,
+    cooldown_max_s: float = 600.0,
+    convergence_rel_tol: float = 0.05,
+    window_runner: Any | None = None,
+    capacity_probe: Any | None = None,
+) -> dict[str, Any]:
+    """A-OPT-5: Event-driven BURST state machine (pre-steady -> peak until scaled+stable -> cooldown until baseline)."""
+    runner = window_runner or (
+        lambda rps, dur: run_in_region_open_loop_load(run_tag, base_url, rps, dur, scenarios, region=region)
+    )
+    cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
+
+    baseline_cap = int((capacity_probe() or {}).get("running", 1)) if capacity_probe else 1
+    pre_res = runner(baseline_rps, slice_s)
+    win_start_utc = pre_res.get("window_start_utc") or datetime.now(timezone.utc).isoformat()
+
+    # Peak phase: run until scaling settled & p99 stable across 2 consecutive slices, or peak_max_s
+    peak_slices: list[dict[str, Any]] = []
+    peak_stop_reason = "peak_max_reached"
+    prev_peak_p99: dict[str, float] | None = None
+    stable_streak = 0
+    for _ in range(max(1, math.ceil(peak_max_s / max(slice_s, 1.0)))):
+        res = runner(peak_rps, slice_s)
+        peak_slices.append(res)
+        cap_state = (capacity_probe() or {}) if capacity_probe else {"desired": baseline_cap, "running": baseline_cap}
+        scaled_settled = int(cap_state.get("desired", 1)) == int(cap_state.get("running", 1))
+        cur_p99 = {cid: float((res.get("categories") or {}).get(cid, {}).get("p99_ms", 0.0)) for cid in cat_ids}
+        if prev_peak_p99 is not None and scaled_settled:
+            deltas = [abs(cur_p99[cid] - prev_peak_p99[cid]) / max(prev_peak_p99[cid], 1.0) for cid in cat_ids]
+            if deltas and max(deltas) <= convergence_rel_tol:
+                stable_streak += 1
+            else:
+                stable_streak = 0
+        prev_peak_p99 = cur_p99
+        if stable_streak >= 1 and len(peak_slices) >= 2:
+            peak_stop_reason = "scaled_and_stable"
+            break
+
+    # Cooldown phase: run until active capacity returns to baseline_cap or cooldown_max_s
+    cool_slices: list[dict[str, Any]] = []
+    cool_stop_reason = "cooldown_max_reached"
+    for _ in range(max(1, math.ceil(cooldown_max_s / max(slice_s, 1.0)))):
+        res = runner(baseline_rps, slice_s)
+        cool_slices.append(res)
+        if capacity_probe:
+            cap_state = capacity_probe() or {}
+            if int(cap_state.get("running", baseline_cap)) <= baseline_cap:
+                cool_stop_reason = "returned_to_baseline_capacity"
+                break
+        elif len(cool_slices) >= 2:
+            cool_stop_reason = "serverless_instant_cooldown"
+            break
+
+    all_slices = [pre_res, *peak_slices, *cool_slices]
+    win_end_utc = all_slices[-1].get("window_end_utc") or datetime.now(timezone.utc).isoformat()
+    total_elapsed = sum(float(s.get("elapsed_s", slice_s)) for s in all_slices)
+    total_sent = sum(int(s.get("total_sent", 0)) for s in all_slices)
+    merged_cats = merge_shard_category_metrics(all_slices, cat_ids, total_elapsed)
+
+    return {
+        "mode": "event_driven_burst",
+        "peak_stop_reason": peak_stop_reason,
+        "cooldown_stop_reason": cool_stop_reason,
+        "peak_slices": len(peak_slices),
+        "cooldown_slices": len(cool_slices),
+        "baseline_rps": baseline_rps,
+        "peak_rps": peak_rps,
+        "achieved_total_rps": round(total_sent / max(total_elapsed, 0.001), 3),
+        "total_sent": total_sent,
+        "elapsed_s": round(total_elapsed, 3),
+        "window_start_utc": win_start_utc,
+        "window_end_utc": win_end_utc,
         "categories": merged_cats,
     }
 
@@ -326,13 +595,16 @@ def collect_asg_1m_cpu_metrics(
     asg_name: str,
     lookback_minutes: int = 10,
     region: str = "us-east-1",
+    *,
+    start_utc: str | None = None,
+    end_utc: str | None = None,
 ) -> dict[str, Any]:
-    """Fetch 1-minute AWS/EC2 CPUUtilization series for an Auto Scaling Group (C7)."""
+    """Fetch 1-minute AWS/EC2 CPUUtilization series for an Auto Scaling Group (C7 / C-OPT-2)."""
     import boto3
 
     cw = boto3.client("cloudwatch", region_name=region)
-    end_t = datetime.now(timezone.utc)
-    start_t = end_t - timedelta(minutes=max(2, lookback_minutes))
+    end_t = _parse_utc_iso(end_utc) if end_utc else datetime.now(timezone.utc)
+    start_t = _parse_utc_iso(start_utc) if start_utc else (end_t - timedelta(minutes=max(2, lookback_minutes)))
     resp = cw.get_metric_statistics(
         Namespace="AWS/EC2",
         MetricName="CPUUtilization",
@@ -345,6 +617,8 @@ def collect_asg_1m_cpu_metrics(
     pts = sorted(resp.get("Datapoints") or [], key=lambda d: d["Timestamp"])
     return {
         "asg_name": asg_name,
+        "start_utc": start_t.isoformat(),
+        "end_utc": end_t.isoformat(),
         "datapoint_count": len(pts),
         "cpu_avg_1m_pct": [round(float(p["Average"]), 2) for p in pts],
         "cpu_max_1m_pct": [round(float(p["Maximum"]), 2) for p in pts],
@@ -355,12 +629,19 @@ def collect_lambda_reports_from_cloudwatch(
     function_names: list[str],
     lookback_minutes: int = 10,
     region: str = "us-east-1",
+    *,
+    start_utc: str | None = None,
+    end_utc: str | None = None,
 ) -> dict[str, Any]:
-    """Fetch and parse real CloudWatch Logs `REPORT` lines for a list of Lambda functions (Q2 / E4)."""
+    """Fetch and parse real CloudWatch Logs `REPORT` lines for Lambda functions with exact UTC window support (C-OPT-2)."""
     import boto3
 
     logs = boto3.client("logs", region_name=region)
-    start_ms = int((time.time() - lookback_minutes * 60) * 1000)
+    if start_utc:
+        start_ms = int(_parse_utc_iso(start_utc).timestamp() * 1000)
+    else:
+        start_ms = int((time.time() - lookback_minutes * 60) * 1000)
+    end_ms = int(_parse_utc_iso(end_utc).timestamp() * 1000) if end_utc else None
 
     per_fn: dict[str, Any] = {}
     all_lines: list[str] = []
@@ -370,7 +651,14 @@ def collect_lambda_reports_from_cloudwatch(
         fn_lines: list[str] = []
         try:
             paginator = logs.get_paginator("filter_log_events")
-            for page in paginator.paginate(logGroupName=group, startTime=start_ms, filterPattern="REPORT RequestId"):
+            kwargs: dict[str, Any] = {
+                "logGroupName": group,
+                "startTime": start_ms,
+                "filterPattern": "REPORT RequestId",
+            }
+            if end_ms is not None:
+                kwargs["endTime"] = end_ms
+            for page in paginator.paginate(**kwargs):
                 for ev in page.get("events") or []:
                     msg = str(ev.get("message") or "")
                     fn_lines.append(msg)
@@ -381,4 +669,9 @@ def collect_lambda_reports_from_cloudwatch(
         per_fn[fn] = parse_lambda_report_lines(fn_lines).to_dict()
 
     agg = parse_lambda_report_lines(all_lines).to_dict()
-    return {"aggregate": agg, "by_function": per_fn}
+    return {
+        "start_utc": start_utc,
+        "end_utc": end_utc,
+        "aggregate": agg,
+        "by_function": per_fn,
+    }

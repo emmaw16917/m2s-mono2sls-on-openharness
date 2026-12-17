@@ -34,7 +34,7 @@ tasks:
     role: rsi-cdk-engineer
     stage: A3
     deps: [A2]
-    scope: [storage/baseline_spec.json, baseline_infra/**, storage/stage_reports/A3.json]
+    scope: [storage/baseline_spec.json, storage/cdk_compliance.json, baseline_infra/**, storage/stage_reports/A3.json]
     check: [check_a3_baseline]
     on_stale: rerun
     max_turns: 250
@@ -113,7 +113,7 @@ tasks:
     stage: C2
     variant: v0
     deps: [C1_v0]
-    scope: [output/repo/**, storage/cdk_compliance.json, storage/stage_reports/C2_v0.json]
+    scope: [output/repo/**, storage/cdk_compliance.json, storage/variants/**, storage/stage_reports/C2_v0.json]
     check: [check_c2_cdk]
     on_stale: rerun
     max_turns: 250
@@ -126,7 +126,7 @@ tasks:
     stage: C3
     variant: v0
     deps: [C2_v0]
-    scope: [storage/c3_functional_gate.json, tests/functional/**, storage/stage_reports/C3_v0.json]
+    scope: [storage/c3_functional_gate.json, storage/variants/**, tests/functional/**, storage/stage_reports/C3_v0.json]
     check: [check_c3_functional]
     on_stale: rerun
     max_turns: 200
@@ -151,7 +151,7 @@ tasks:
     stage: D_LOCAL
     variant: v0
     deps: [E_INIT_v0]
-    scope: [output/repo/**, storage/cdk_compliance.json, storage/c3_functional_gate.json, eval/variants/v0-*.json, ledger/**, storage/stage_reports/D_LOCAL_v0.json]
+    scope: [output/repo/**, storage/cdk_compliance.json, storage/c3_functional_gate.json, storage/variants/**, eval/variants/v0-*.json, ledger/**, storage/stage_reports/D_LOCAL_v0.json]
     check: []
     on_stale: rerun
     max_turns: 250

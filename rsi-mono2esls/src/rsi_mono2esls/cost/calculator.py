@@ -42,11 +42,11 @@ def compute_hourly_cost_from_usage(
     - lambda_event_requests, lambda_event_arm64_gb_seconds (including INIT), lambda_pc_arm64_gb_seconds
     - lambda_web_requests, lambda_web_active_vcpu_seconds, lambda_web_lifecycle_gb_seconds
     - apigw_http_requests, apigw_rest_requests
-    - alb_hours, alb_lcu_hours
+    - alb_hours, alb_lcu_hours, nlb_hours, nlb_lcu_hours
     - db_instance_class, db_instance_hours, rds_proxy_vcpu_hours, aurora_acu_hours, dsql_dpus
     - dynamodb_wru, dynamodb_rru
     - sqs_requests, sns_publishes, eventbridge_events, sfn_express_requests, sfn_standard_transitions
-    - s3_puts, s3_gets, nat_hours, nat_gb, data_transfer_out_gb
+    - s3_puts, s3_gets, nat_hours, nat_gb, vpc_interface_endpoint_az_hours, vpc_interface_endpoint_gb, data_transfer_out_gb
     - cw_logs_ingest_gb, cw_custom_metrics, xray_traces, loadgen_hours (Q2 excluded)
     """
     if window_seconds <= 0:
@@ -106,6 +106,14 @@ def compute_hourly_cost_from_usage(
     if alb_cost > 0:
         comp["alb"] = alb_cost * scale
 
+    nlb_p = p.get("nlb") or {"hourly": 0.0225, "lcu_hourly": 0.006}
+    nlb_cost = (
+        float(usage.get("nlb_hours", 0.0)) * float(nlb_p["hourly"])
+        + float(usage.get("nlb_lcu_hours", 0.0)) * float(nlb_p["lcu_hourly"])
+    )
+    if nlb_cost > 0:
+        comp["nlb"] = nlb_cost * scale
+
     # Database & Data Layer
     db_cost = 0.0
     db_class = usage.get("db_instance_class")
@@ -135,11 +143,15 @@ def compute_hourly_cost_from_usage(
     if msg_cost > 0:
         comp["messaging"] = msg_cost * scale
 
+    vpce_az_hr = float(usage.get("vpc_interface_endpoint_az_hours", usage.get("vpc_endpoint_hours", 0.0)))
+    vpce_gb = float(usage.get("vpc_interface_endpoint_gb", 0.0))
     net_store_cost = (
         float(usage.get("s3_puts", 0.0)) * float(p["storage_network"]["s3_put_per_request"])
         + float(usage.get("s3_gets", 0.0)) * float(p["storage_network"]["s3_get_per_request"])
         + float(usage.get("nat_hours", 0.0)) * float(p["storage_network"]["nat_gateway_hourly"])
         + float(usage.get("nat_gb", 0.0)) * float(p["storage_network"]["nat_gateway_per_gb"])
+        + vpce_az_hr * float(p["storage_network"].get("vpc_interface_endpoint_az_hourly", 0.01))
+        + vpce_gb * float(p["storage_network"].get("vpc_interface_endpoint_per_gb", 0.01))
         + float(usage.get("data_transfer_out_gb", 0.0)) * float(p["storage_network"]["data_transfer_out_per_gb"])
     )
     if net_store_cost > 0:

@@ -97,6 +97,63 @@ def _cmd_o6_review(args: argparse.Namespace) -> int:
     return EXIT_DONE
 
 
+def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
+    from rsi_mono2esls.schemas import BaselineSpec
+
+    ws = Path(args.ws).resolve()
+    spec_path = ws / "storage" / "baseline_spec.json"
+    spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else BaselineSpec()
+    tables = json.loads(Path(args.tables_json).read_text(encoding="utf-8")) if args.tables_json else []
+    res = generate_baseline_cdk_project(
+        ws / "baseline_infra",
+        spec,
+        run_tag=ws.name,
+        app_id=args.app_id or ws.name,
+        app_port=args.app_port,
+        health_path=args.health_path,
+        start_cmd=args.start_cmd,
+        dynamodb_tables=tables,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return EXIT_DONE
+
+
+def _cmd_bench_sweep(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
+    from rsi_mono2esls.schemas import CalibrationReport
+
+    ws = Path(args.ws).resolve()
+    cal_path = ws / "storage" / "calibration_report.json"
+    cal = CalibrationReport.model_validate_json(cal_path.read_text(encoding="utf-8")) if cal_path.is_file() else None
+    scenarios = json.loads(Path(args.scenarios).read_text(encoding="utf-8"))
+    if args.points:
+        points: list[tuple[str, float]] = []
+        for item in args.points.split(","):
+            lbl, rps = item.split(":", 1)
+            points.append((lbl.strip(), float(rps)))
+    elif cal is not None:
+        points = [(k, float(v)) for k, v in cal.load_points_rps.items() if k != "L6_20x"]
+        points.append(("BURST", float(cal.load_points_rps.get("L6_15x", cal.r_max_rps * 1.5))))
+    else:
+        print("Provide --points or ensure storage/calibration_report.json exists", file=sys.stderr)
+        return EXIT_ERROR
+
+    res = run_bench_sweep(
+        run_tag=ws.name,
+        base_url=args.base_url,
+        points=points,
+        scenarios=scenarios,
+        out_dir=Path(args.out_dir).resolve(),
+        calibration=cal,
+        region=args.region,
+        duration_s=args.duration_s,
+        adaptive=args.adaptive,
+    )
+    print(json.dumps({"executed": res["executed_points"], "reused": res["reused_points"]}, ensure_ascii=False, indent=2))
+    return EXIT_DONE
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rsi-mono2esls")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -117,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
         "--fast-eval",
         action="store_true",
         help="Use 45-60s live AWS open-loop windows per load point instead of >=10 min paper benchmark windows",
+    )
+    p_run.add_argument(
+        "--parallel-c1",
+        action="store_true",
+        help="C-OPT-1: Expand C1_v0 into shared + parallel per-unit workers after B4 closes",
     )
 
     p_status = sub.add_parser("status", help="Show task board status")
@@ -146,6 +208,24 @@ def main(argv: list[str] | None = None) -> int:
     p_o6.add_argument("--approve", action="store_true")
     p_o6.add_argument("--comment", default="")
 
+    p_bcdk = sub.add_parser("generate-baseline-cdk", help="A-OPT-2: Generate parameterized A3 baseline CDK v2 project")
+    p_bcdk.add_argument("--ws", required=True)
+    p_bcdk.add_argument("--app-id", default="")
+    p_bcdk.add_argument("--app-port", type=int, default=5000)
+    p_bcdk.add_argument("--health-path", default="/health")
+    p_bcdk.add_argument("--start-cmd", default="python3 run.py")
+    p_bcdk.add_argument("--tables-json", default="")
+
+    p_sweep = sub.add_parser("bench-sweep", help="A-OPT-3 / E-OPT-1: Batch-run multi-point open-loop load sweep")
+    p_sweep.add_argument("--ws", required=True)
+    p_sweep.add_argument("--base-url", required=True)
+    p_sweep.add_argument("--scenarios", required=True)
+    p_sweep.add_argument("--out-dir", required=True)
+    p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
+    p_sweep.add_argument("--duration-s", type=float, default=60.0)
+    p_sweep.add_argument("--adaptive", action="store_true")
+    p_sweep.add_argument("--region", default="us-east-1")
+
     args = parser.parse_args(argv)
     if args.cmd == "validate-seeds":
         return _cmd_validate_seeds(args)
@@ -157,8 +237,17 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_rework(args)
     if args.cmd == "o6-review":
         return _cmd_o6_review(args)
+    if args.cmd == "generate-baseline-cdk":
+        return _cmd_generate_baseline_cdk(args)
+    if args.cmd == "bench-sweep":
+        return _cmd_bench_sweep(args)
 
-    flow = HybridMigrationFlow(mode=args.mode, target_scenario=args.scenario, fast_eval=args.fast_eval)
+    flow = HybridMigrationFlow(
+        mode=args.mode,
+        target_scenario=args.scenario,
+        fast_eval=args.fast_eval,
+        parallel_c1_units=args.parallel_c1,
+    )
     dispatcher = Dispatcher(
         ws=args.ws,
         monolith=args.monolith,

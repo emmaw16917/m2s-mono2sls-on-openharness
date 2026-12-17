@@ -268,6 +268,9 @@ class DArchCandidateSpec(BaseModel):
     replacement_summary: dict[str, Any] = Field(default_factory=dict)
     source_reason: Literal["o8_secondary_scenario", "b2_tied_candidate", "b4_soft_conflict", "h5_data_candidate"]
     seed_ids: list[str] = Field(default_factory=list)
+    priority: int = Field(default=99, ge=1)  # 1 = highest priority (B-OPT-1)
+    depends_on_variant: str | None = None    # causal prerequisite variant_id (e.g. v2 depends on v4)
+    expected_f_n_delta_hourly_usd: float | None = None
 
 
 class CostStructurePreview(BaseModel):
@@ -304,6 +307,9 @@ class CategoryMetricResult(BaseModel):
     throughput_rps: float
     async_completion_p99_s: float | None = None
     slo_passed: bool = True
+    sample_count: int | None = None
+    insufficient_samples: bool = False
+    slo_ratio: float | None = None
 
 
 class DiagnosticEvalReport(BaseModel):
@@ -316,6 +322,9 @@ class DiagnosticEvalReport(BaseModel):
     bottleneck_category: str
     bottleneck_p99_ms: float
     target_unit_outcome_cost_usd: float
+    outcome_denominator: str = "completed_and_settled_order"
+    fixed_hourly_cost_usd: float | None = None
+    diagnostic_point: str | None = None
     points: dict[str, list[CategoryMetricResult]] = Field(default_factory=dict)
     component_attribution: dict[str, Any] = Field(default_factory=dict)
 

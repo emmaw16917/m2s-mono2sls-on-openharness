@@ -1,0 +1,214 @@
+"""A-OPT-1 / A-OPT-3 / E-OPT-1: Built-in Concurrent Fixture Helper, Standard Point Runner & Batch Sweep Driver.
+
+Replaces repetitive per-run LLM-written `_ops/tools/*.py` scripts with a single deterministic engine
+shared across A4 calibration ladders, E_INIT diagnostic sweeps, and E_FULL 8-point sweeps.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import json
+from pathlib import Path
+from typing import Any, Callable
+
+from rsi_mono2esls.aws_ops.in_region_loadgen import (
+    run_adaptive_steady_load,
+    run_event_driven_burst_load,
+    run_in_region_open_loop_load,
+)
+from rsi_mono2esls.metrics.k6_parser import evaluate_k6_categories
+from rsi_mono2esls.schemas import CalibrationReport
+
+
+def normalize_cw_1m_cpu_bucket(
+    cpu_avg_bucket_pct: float,
+    idle_floor_pct: float,
+    overlap_ratio: float,
+) -> float:
+    """A-OPT-1: Normalize a 1-minute CloudWatch CPU bucket partially overlapped by a load window.
+
+    Formula validated in ecommerce-live-01 A4:
+      U = (cpu_avg_bucket - (1 - overlap) * idle_floor) / overlap
+    """
+    ov = max(0.05, min(1.0, float(overlap_ratio)))
+    val = (float(cpu_avg_bucket_pct) - (1.0 - ov) * float(idle_floor_pct)) / ov
+    return round(max(0.0, min(100.0, val)), 4)
+
+
+def populate_fixture_pool_concurrent(
+    factory_fn: Callable[[int], Any],
+    count: int,
+    *,
+    max_workers: int = 16,
+) -> dict[str, Any]:
+    """A-OPT-3: Build N single-use fixture orders/tokens concurrently instead of serially (~10x faster)."""
+    if count <= 0:
+        return {"requested": 0, "created": [], "failed": 0, "errors": []}
+
+    created: list[Any] = []
+    errors: list[str] = []
+    workers = max(1, min(int(max_workers), count))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = {pool.submit(factory_fn, idx): idx for idx in range(count)}
+        for fut in concurrent.futures.as_completed(futs):
+            try:
+                created.append(fut.result())
+            except Exception as exc:
+                errors.append(f"idx={futs[fut]}: {exc}")
+
+    return {
+        "requested": count,
+        "created": created,
+        "created_count": len(created),
+        "failed": len(errors),
+        "errors": errors[:10],
+    }
+
+
+def run_standard_load_point(
+    *,
+    run_tag: str,
+    point_label: str,
+    base_url: str,
+    target_rps: float,
+    scenarios: list[dict[str, Any]],
+    calibration: CalibrationReport | None = None,
+    region: str = "us-east-1",
+    duration_s: float = 60.0,
+    adaptive: bool = False,
+    burst_baseline_rps: float | None = None,
+    min_samples_per_category: int | None = None,
+    reset_hook: Callable[[str], None] | None = None,
+    render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
+    load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
+    out_path: Path | None = None,
+) -> dict[str, Any]:
+    """A-OPT-1: Execute one standardized load point (reset -> render -> open-loop load -> SLO eval -> save)."""
+    if reset_hook is not None:
+        reset_hook(point_label)
+    active_scenarios = render_hook(point_label, target_rps, duration_s) if render_hook is not None else scenarios
+
+    if load_runner is not None:
+        raw = load_runner(point_label, target_rps, duration_s, active_scenarios)
+    elif point_label.upper() == "BURST" and adaptive:
+        raw = run_event_driven_burst_load(
+            run_tag=run_tag,
+            base_url=base_url,
+            baseline_rps=burst_baseline_rps or max(1.0, target_rps * 0.5),
+            peak_rps=target_rps,
+            scenarios=active_scenarios,
+            region=region,
+        )
+    elif adaptive:
+        raw = run_adaptive_steady_load(
+            run_tag=run_tag,
+            base_url=base_url,
+            target_rps=target_rps,
+            scenarios=active_scenarios,
+            region=region,
+            min_samples_per_category=min_samples_per_category or 200,
+        )
+    else:
+        raw = run_in_region_open_loop_load(
+            run_tag=run_tag,
+            base_url=base_url,
+            target_rps=target_rps,
+            duration_s=duration_s,
+            scenarios=active_scenarios,
+            region=region,
+            min_samples_for_p99=min_samples_per_category,
+        )
+
+    result: dict[str, Any] = {
+        "label": point_label,
+        "target_rps": target_rps,
+        "load": raw,
+    }
+
+    if calibration is not None:
+        slos = (
+            calibration.burst_slos_anchored_l4
+            if point_label.upper() == "BURST"
+            else calibration.steady_slos_by_point.get(point_label, calibration.burst_slos_anchored_l4)
+        )
+        all_ok, eval_rows = evaluate_k6_categories(
+            raw.get("categories") or {}, slos, min_samples_per_category=min_samples_per_category
+        )
+        result["all_slo_passed"] = all_ok
+        result["category_results"] = [r.model_dump() for r in eval_rows]
+
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return result
+
+
+def run_bench_sweep(
+    *,
+    run_tag: str,
+    base_url: str,
+    points: list[tuple[str, float]],
+    scenarios: list[dict[str, Any]],
+    out_dir: Path,
+    calibration: CalibrationReport | None = None,
+    region: str = "us-east-1",
+    duration_s: float = 60.0,
+    adaptive: bool = False,
+    min_samples_per_category: int | None = None,
+    reuse_from_points: dict[str, dict[str, Any]] | None = None,
+    reset_hook: Callable[[str], None] | None = None,
+    render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
+    load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A-OPT-3 / E-OPT-1: Batch-execute a full ladder or 8-point E_FULL sweep in one deterministic call.
+
+    When ``reuse_from_points`` is supplied (e.g., winner had 0 kept D-local rounds so `tuned == init`),
+    matching points are reused verbatim without re-running AWS load windows!
+    """
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    reusable = reuse_from_points or {}
+
+    results: dict[str, Any] = {}
+    reused_labels: list[str] = []
+    executed_labels: list[str] = []
+
+    for label, rps in points:
+        pt_file = out_dir / label / "point.json"
+        if label in reusable:
+            pt_file.parent.mkdir(parents=True, exist_ok=True)
+            cached = dict(reusable[label])
+            cached["reused_from_e_init"] = True
+            pt_file.write_text(json.dumps(cached, ensure_ascii=False, indent=2), encoding="utf-8")
+            results[label] = cached
+            reused_labels.append(label)
+            continue
+
+        res = run_standard_load_point(
+            run_tag=run_tag,
+            point_label=label,
+            base_url=base_url,
+            target_rps=rps,
+            scenarios=scenarios,
+            calibration=calibration,
+            region=region,
+            duration_s=duration_s,
+            adaptive=adaptive,
+            min_samples_per_category=min_samples_per_category,
+            reset_hook=reset_hook,
+            render_hook=render_hook,
+            load_runner=load_runner,
+            out_path=pt_file,
+        )
+        results[label] = res
+        executed_labels.append(label)
+
+    summary = {
+        "run_tag": run_tag,
+        "points_total": len(points),
+        "executed_points": executed_labels,
+        "reused_points": reused_labels,
+        "results": results,
+    }
+    (out_dir / "sweep_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    return summary

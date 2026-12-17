@@ -34,13 +34,71 @@ class B4ValidationResult:
         }
 
 
+def _estimate_edge_trigger_weights(
+    plan: MigrationPlan,
+    workload: WorkloadProfile | None = None,
+    decomposition: DecompositionPlan | None = None,
+) -> dict[int, float]:
+    """Estimate expected per-arrival trigger probability for each async edge (B-OPT-2).
+
+    Prevents the 10.7x overestimation of summing every async edge as if every HTTP request
+    triggered all EventBridge/SQS edges simultaneously.
+    """
+    async_edges = [
+        (idx, e) for idx, e in enumerate(plan.edges) if e.interaction in ("sqs", "eventbridge", "step-functions")
+    ]
+    if not async_edges:
+        return {}
+
+    if workload is None:
+        # Conservative fallback when workload mix is unavailable: spread average async fan-out across edges
+        per_edge = min(0.25, 1.0 / max(len(async_edges), 1))
+        return {idx: per_edge for idx, _ in async_edges}
+
+    # Build unit -> traffic weight map from workload categories whose endpoints match unit routes
+    unit_async_weight: dict[str, float] = {}
+    if decomposition is not None:
+        unit_routes = {u.unit_id: set(u.routes) for u in decomposition.units}
+        for uid, routes in unit_routes.items():
+            w = 0.0
+            for cat in workload.categories:
+                if not (cat.is_async or cat.is_write):
+                    continue
+                if routes and any(ep in routes for ep in cat.endpoints):
+                    w += cat.weight
+            unit_async_weight[uid] = w
+
+    # Total async-triggering traffic share in the frozen mix
+    total_async_share = sum(c.weight for c in workload.categories if c.is_async)
+    if total_async_share <= 0:
+        total_async_share = sum(c.weight for c in workload.categories if c.is_write)
+
+    # Group async edges by caller so a caller with K outgoing async edges shares its trigger weight cleanly
+    by_caller: dict[str, list[int]] = {}
+    for idx, edge in async_edges:
+        by_caller.setdefault(edge.caller, []).append(idx)
+
+    weights: dict[int, float] = {}
+    for caller, idxs in by_caller.items():
+        cw = unit_async_weight.get(caller, 0.0)
+        if cw <= 0.0:
+            cw = total_async_share / max(len(by_caller), 1)
+        # Each outgoing edge from a caller fires on a subset of that unit's requests (average 1/len(idxs), capped at cw)
+        per_edge_prob = min(cw, cw / max(len(idxs), 1))
+        for idx in idxs:
+            weights[idx] = per_edge_prob
+    return weights
+
+
 def estimate_first_order_cost(
     baseline: BaselineSpec,
     calibration: CalibrationReport,
     plan: MigrationPlan,
     prices: dict[str, Any] | None = None,
+    workload: WorkloadProfile | None = None,
+    decomposition: DecompositionPlan | None = None,
 ) -> CostStructurePreview:
-    """Compute 1st-order fixed hourly cost (F_m vs F_n) and variable per-request cost (v_n)."""
+    """Compute 1st-order fixed hourly cost (F_m vs F_n) and weighted variable per-request cost (v_n)."""
     p = prices or load_prices()
     if baseline.db_engine.lower() == "dynamodb" or baseline.db_instance_class.lower() in ("on-demand", "none", ""):
         db_hr = 0.0
@@ -85,13 +143,17 @@ def estimate_first_order_cost(
         # Rough 50ms @ 512MB arm64 per request fan-out
         v_n += float(p["lambda_event"]["request_price"]) + 0.5 * 0.05 * float(p["lambda_event"]["arm64_gb_second"])
 
-    for edge in plan.edges:
+    edge_weights = _estimate_edge_trigger_weights(plan, workload=workload, decomposition=decomposition)
+    for idx, edge in enumerate(plan.edges):
+        w = edge_weights.get(idx, 0.0)
+        if w <= 0.0:
+            continue
         if edge.interaction == "sqs":
-            v_n += 3 * float(p["messaging_orchestration"]["sqs_per_request"])
+            v_n += w * 3 * float(p["messaging_orchestration"]["sqs_per_request"])
         elif edge.interaction == "eventbridge":
-            v_n += float(p["messaging_orchestration"]["eventbridge_per_event"])
+            v_n += w * float(p["messaging_orchestration"]["eventbridge_per_event"])
         elif edge.interaction == "step-functions":
-            v_n += 2 * float(p["messaging_orchestration"]["step_functions_express_per_request"])
+            v_n += w * 2 * float(p["messaging_orchestration"]["step_functions_express_per_request"])
 
     fixed_warning = f_n >= f_m
     if fixed_warning and v_n >= calibration.monolith_per_request_var_cost_usd:
@@ -200,7 +262,9 @@ def validate_b4_global_consistency(
             hard.append(f"[B4-Conflict-3] 有状态拆出单位 {extracted_without_state} 未外置进程内共享状态 (externalized_state_store='none')")
 
     # Class ④: Fixed component (F_n) amortization imbalance
-    cost_preview = estimate_first_order_cost(baseline, calibration, plan)
+    cost_preview = estimate_first_order_cost(
+        baseline, calibration, plan, workload=workload, decomposition=decomposition
+    )
     if cost_preview.fixed_cost_warning:
         soft.append(
             f"[B4-Conflict-4] 一阶固定成本预警 F_n (${cost_preview.f_n_hourly_usd}/h) >= F_m (${cost_preview.f_m_hourly_usd}/h)，请复核 NAT/RDS Proxy/留存实例是否可消除"

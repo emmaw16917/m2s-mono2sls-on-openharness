@@ -64,11 +64,23 @@ stage_c_defaults:
 stage_d_controls:
   diagnostic_points: ["L1", "L4", "L6_15x", "BURST"]
   d_local_cost_gain_min: 0.05          # 单位成本降 >= 5%
-  d_local_p99_gain_min: 0.10           # 或瓶颈类 p99 降 >= 10%
+  d_local_p99_gain_min: 0.10           # 或动态最差超标比 / 瓶颈类 p99 降 >= 10%
+  d_local_min_roi_ratio: 2.0           # D-OPT-5: 求可行解阶段为降延迟加成本时，延迟降幅 / 成本涨幅 >= 2:1
   d_local_max_rounds_per_variant: 5    # 每个架构变体对称最多 5 轮
   d_local_early_stop_rounds: 2         # 连续 2 轮无有效改进即停
   d_arch_max_variants: 2               # 单应用最多尝试 2 个替代架构变体
-  winner_cost_tie_band: 0.05           # 单位成本差 < 5% 时取关键路径 p99 余量更大者
+  winner_cost_tie_band: 0.05           # 单位成本差 < 5% 时取瓶颈 p99 更低者
+  winner_slo_tier_band: 0.15           # D-OPT-5: 均未全过 SLO 时，加权达标率差 >= 15% 构成显著梯队差 / Pareto 权衡
+  winner_pareto_preference: "cost_first"  # benchmark 模式默认偏好: cost_first 或 slo_first
+
+adaptive_load:
+  min_samples_per_category: 200        # A-OPT-5: 参评类别最小样本数
+  min_aligned_cw_buckets: 2            # 至少覆盖 >= 2 个整分对齐的 CloudWatch 1-min 计费桶
+  min_steady_duration_s: 120           # 稳态最小时长 (2 min 整分对齐)
+  max_steady_duration_s: 300           # 稳态最大时长护栏 (5 min，极低频类超限标 insufficient_samples)
+  convergence_rel_tol: 0.05            # 连续 2 个滑动窗口 p99 波动 <= 5% 视为收敛
+  burst_peak_max_s: 480                # 事件驱动突发峰值段上限 (8 min)
+  burst_cooldown_max_s: 600            # 事件驱动突发冷却段上限 (10 min)
 
 o6_self_improvement:
   min_apps_for_promotion: 2            # 跨 >= 2 个应用同向证据才起草 seed 晋升建议

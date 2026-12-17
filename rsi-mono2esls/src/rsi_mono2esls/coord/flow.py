@@ -44,12 +44,14 @@ class HybridMigrationFlow:
         mode: str = "benchmark",
         target_scenario: str | None = None,
         fast_eval: bool = False,
+        parallel_c1_units: bool = False,
         defaults: dict[str, Any] | None = None,
         hooks: dict[str, Callable[..., Any]] | None = None,
     ):
         self.mode = mode  # "benchmark" | "user"
         self.target_scenario = target_scenario
         self.fast_eval = fast_eval
+        self.parallel_c1_units = parallel_c1_units
         self.defaults = defaults or load_defaults()
         # Optional driver hooks for offline unit/integration tests
         self.hooks = hooks or {}
@@ -92,15 +94,31 @@ class HybridMigrationFlow:
     def _act_teardown_variant(self, spec: TaskSpec, dispatcher: "Dispatcher") -> CheckResult:
         variant = spec.variant or "v1"
         destroyed_stacks: list[str] = []
+        failed_stacks: dict[str, str] = {}
         if "teardown_variant" in self.hooks:
             self.hooks["teardown_variant"](dispatcher.ws, variant, spec)
         elif not self.hooks:
-            destroyed_stacks = self._destroy_aws_stacks_matching(
+            destroyed_stacks, failed_stacks = self._destroy_aws_stacks_matching(
                 run_tag=dispatcher.ws.name,
                 variant_suffix=f"-{variant}",
             )
         rec_path = dispatcher.ws / "eval" / "variants" / f"{variant}-teardown.json"
-        write_json_atomic(rec_path, {"variant_id": variant, "stack_destroyed": True, "stacks": destroyed_stacks})
+        ok = len(failed_stacks) == 0
+        write_json_atomic(
+            rec_path,
+            {
+                "variant_id": variant,
+                "stack_destroyed": ok,
+                "stacks": destroyed_stacks,
+                "failed_stacks": failed_stacks,
+            },
+        )
+        if not ok:
+            return CheckResult(
+                "teardown_variant",
+                False,
+                f"[E-OPT-2] {variant} stack teardown failed: {failed_stacks}",
+            )
         return CheckResult("teardown_variant", True, f"{variant} stack destroyed ({destroyed_stacks}) and diagnostic artifacts archived")
 
     def _act_e_full(self, spec: TaskSpec, dispatcher: "Dispatcher") -> CheckResult:
@@ -113,16 +131,21 @@ class HybridMigrationFlow:
             self.hooks["cleanup_and_audit"](dispatcher.ws, spec)
         audit_path = dispatcher.ws / "eval" / "cleanup_audit.json"
         if not self.hooks:
-            from rsi_mono2esls.aws_ops.cleanup_guard import verify_zero_residual_resources
+            from rsi_mono2esls.aws_ops.cleanup_guard import cleanup_run_s3_buckets, verify_zero_residual_resources
             from rsi_mono2esls.aws_ops.in_region_loadgen import destroy_in_region_probe
 
             probe_del = destroy_in_region_probe(dispatcher.ws.name, region="us-east-1")
-            stacks_del = self._destroy_aws_stacks_matching(run_tag=dispatcher.ws.name, variant_suffix=None)
+            stacks_del, stacks_failed = self._destroy_aws_stacks_matching(run_tag=dispatcher.ws.name, variant_suffix=None)
             ddb_del = self._destroy_tagged_dynamodb_tables(run_tag=dispatcher.ws.name)
+            s3_del = cleanup_run_s3_buckets(run_tag=dispatcher.ws.name, region="us-east-1", dry_run=False)
             audit = verify_zero_residual_resources(run_tag=dispatcher.ws.name, region="us-east-1", dry_run=False)
             audit["destroyed_probe"] = probe_del
             audit["destroyed_stacks"] = stacks_del
+            audit["failed_stacks"] = stacks_failed
             audit["destroyed_dynamodb_tables"] = ddb_del
+            audit["destroyed_s3_buckets"] = s3_del
+            if stacks_failed:
+                audit["clean"] = False
             write_json_atomic(audit_path, audit)
         elif not audit_path.is_file():
             from rsi_mono2esls.aws_ops.cleanup_guard import verify_zero_residual_resources
@@ -132,7 +155,12 @@ class HybridMigrationFlow:
         return dispatcher.checks["check_e5_final"](dispatcher.ws)
 
     @staticmethod
-    def _destroy_aws_stacks_matching(run_tag: str, variant_suffix: str | None = None, region: str = "us-east-1") -> list[str]:
+    def _destroy_aws_stacks_matching(
+        run_tag: str,
+        variant_suffix: str | None = None,
+        region: str = "us-east-1",
+    ) -> tuple[list[str], dict[str, str]]:
+        """Destroy matching CloudFormation stacks and strictly verify DELETE_COMPLETE (E-OPT-2)."""
         import boto3
 
         cf = boto3.client("cloudformation", region_name=region)
@@ -150,18 +178,33 @@ class HybridMigrationFlow:
                 if variant_suffix and not sname.lower().endswith(variant_suffix.lower()):
                     continue
                 targets.append(sname)
+
+        destroyed: list[str] = []
+        failed: dict[str, str] = {}
         for sname in targets:
             try:
                 cf.delete_stack(StackName=sname)
-            except Exception:
-                pass
+            except Exception as exc:
+                failed[sname] = f"delete_stack error: {exc}"
+
         waiter = cf.get_waiter("stack_delete_complete")
         for sname in targets:
+            if sname in failed:
+                continue
             try:
                 waiter.wait(StackName=sname, WaiterConfig={"Delay": 10, "MaxAttempts": 90})
-            except Exception:
-                pass
-        return targets
+                # Confirm stack is absent or DELETE_COMPLETE
+                try:
+                    desc = cf.describe_stacks(StackName=sname).get("Stacks") or []
+                    if desc and desc[0].get("StackStatus") != "DELETE_COMPLETE":
+                        failed[sname] = f"unexpected post-wait status: {desc[0].get('StackStatus')}"
+                    else:
+                        destroyed.append(sname)
+                except Exception:
+                    destroyed.append(sname)  # CloudFormation raises ValidationError once stack is gone
+            except Exception as exc:
+                failed[sname] = f"wait stack_delete_complete error: {exc}"
+        return destroyed, failed
 
     @staticmethod
     def _destroy_tagged_dynamodb_tables(run_tag: str, region: str = "us-east-1") -> list[str]:
@@ -187,6 +230,99 @@ class HybridMigrationFlow:
 
     # ------------------------------------------------------------------ D_ARCH_DECIDE & SELECT_WINNER
 
+    @staticmethod
+    def _select_d_arch_candidates(
+        candidates: list[Any],
+        v0_tuned: DiagnosticEvalReport,
+        *,
+        cost_above_masg: bool,
+        max_vars: int,
+    ) -> list[Any]:
+        """Rank and pick up to `max_vars` D-arch candidates using B4 priority + v0-tuned bottleneck + dependency order (B-OPT-1)."""
+        if not candidates or max_vars <= 0:
+            return []
+
+        by_id = {c.variant_id: c for c in candidates}
+        bn_cat = (v0_tuned.bottleneck_category or "").lower()
+
+        def _f_n_delta(cand: Any) -> float:
+            if getattr(cand, "expected_f_n_delta_hourly_usd", None) is not None:
+                return float(cand.expected_f_n_delta_hourly_usd)
+            rs = cand.replacement_summary if isinstance(cand.replacement_summary, dict) else {}
+            if "f_n_delta_hourly_usd" in rs:
+                try:
+                    return float(rs["f_n_delta_hourly_usd"])
+                except (TypeError, ValueError):
+                    pass
+            return 0.0 if cand.axis == "h5_data_layer" else 0.04
+
+        def _score(idx_cand: tuple[int, Any]) -> tuple[int, int, float, int]:
+            idx, cand = idx_cand
+            explicit_prio = int(getattr(cand, "priority", 99) or 99)
+            f_delta = _f_n_delta(cand)
+            # Bottleneck-aware bonus: when cost is above M-asg, prefer zero-fixed-cost (no-regret) data/interaction variants;
+            # when SLO is unmet on a specific category, also prefer variants targeting units whose name overlaps the bottleneck.
+            bottleneck_bonus = 0
+            if cost_above_masg and f_delta <= 0.0:
+                bottleneck_bonus -= 2
+            if not v0_tuned.all_slo_passed and bn_cat:
+                tokens = [t for t in bn_cat.replace("_", "-").split("-") if len(t) >= 4]
+                if any(any(tok in u.lower() for tok in tokens) for u in (cand.target_units or [])):
+                    bottleneck_bonus -= 1
+            return (explicit_prio, bottleneck_bonus, f_delta, idx)
+
+        ranked = [c for _, c in sorted(enumerate(candidates), key=_score)]
+        picked: list[Any] = []
+        picked_ids: set[str] = set()
+        for cand in ranked:
+            if len(picked) >= max_vars:
+                break
+            dep_id = getattr(cand, "depends_on_variant", None)
+            if dep_id and dep_id in by_id and dep_id not in picked_ids:
+                if len(picked) + 1 <= max_vars:
+                    picked.append(by_id[dep_id])
+                    picked_ids.add(dep_id)
+                if len(picked) >= max_vars:
+                    break
+            if cand.variant_id not in picked_ids:
+                picked.append(cand)
+                picked_ids.add(cand.variant_id)
+        return picked[:max_vars]
+
+    @staticmethod
+    def _compute_masg_reference_at_l4(ws: Path, cal: CalibrationReport) -> tuple[float, str, bool | None]:
+        """Compute M-asg unit outcome cost on the SAME business-result denominator & achieved rate as variants (E-BUG-3)."""
+        wl_raw = _read_json(ws / "storage" / "workload_profile.json") or {}
+        flows = wl_raw.get("business_flows") or []
+        outcome_unit = "completed_and_settled_order"
+        outcomes_per_req = 1.0
+        if flows and isinstance(flows[0], dict):
+            outcome_unit = str(flows[0].get("outcome_unit") or outcome_unit)
+            outcomes_per_req = max(float(flows[0].get("outcomes_per_request_mix") or 1.0), 1e-9)
+
+        # Prefer archived M-asg achieved rate & real SLO status at L4 if present
+        l4_rps = max(cal.load_points_rps.get("L4", 10.0), 0.1)
+        masg_slo_passed: bool | None = None
+        masg_raw = _read_json(ws / "eval" / "masg_baseline" / "masg_representative_points.json")
+        if isinstance(masg_raw, dict):
+            for pt in (masg_raw.get("points") or []):
+                if isinstance(pt, dict) and str(pt.get("label")) == "L4":
+                    ach = float(pt.get("achieved_rps") or 0.0)
+                    if ach > 0:
+                        l4_rps = ach
+                    err = float(pt.get("error_rate_overall") or 0.0)
+                    tp_ratio = float(pt.get("throughput_ratio") or 1.0)
+                    if err > 0.001 or tp_ratio < 0.95:
+                        masg_slo_passed = False
+                    elif "slo_passed" in pt:
+                        masg_slo_passed = bool(pt["slo_passed"])
+                    break
+
+        outcomes_per_hour = 3600.0 * l4_rps * outcomes_per_req
+        hourly_cost = cal.monolith_hourly_fixed_cost_usd + cal.monolith_per_request_var_cost_usd * (3600.0 * l4_rps)
+        unit_outcome_cost = hourly_cost / max(outcomes_per_hour, 1e-12)
+        return unit_outcome_cost, outcome_unit, masg_slo_passed
+
     def _act_d_arch_decide(self, spec: TaskSpec, dispatcher: "Dispatcher") -> CheckResult:
         plan_raw = _read_json(dispatcher.ws / "storage" / "migration_plan.json")
         cal_raw = _read_json(dispatcher.ws / "storage" / "calibration_report.json")
@@ -198,9 +334,8 @@ class HybridMigrationFlow:
         cal = CalibrationReport.model_validate(cal_raw)
         v0_tuned = DiagnosticEvalReport.model_validate(v0_raw)
 
-        # Estimate reference M-asg unit cost at L4 for trigger condition 2
-        l4_rps = max(cal.load_points_rps.get("L4", 10.0), 0.1)
-        masg_unit_cost = (cal.monolith_hourly_fixed_cost_usd / (3600.0 * l4_rps)) + cal.monolith_per_request_var_cost_usd
+        # Estimate reference M-asg unit outcome cost at L4 on the SAME business-result denominator (E-BUG-3)
+        masg_unit_cost, _, _ = self._compute_masg_reference_at_l4(dispatcher.ws, cal)
 
         cond_slo = not v0_tuned.all_slo_passed
         cond_cost = v0_tuned.target_unit_outcome_cost_usd > masg_unit_cost
@@ -214,7 +349,9 @@ class HybridMigrationFlow:
             return CheckResult("d_arch_decide", True, "D-arch not triggered; proceeding with v0-tuned")
 
         max_vars = int(self.defaults["stage_d_controls"]["d_arch_max_variants"])
-        chosen = plan.d_arch_candidates[:max_vars]
+        chosen = self._select_d_arch_candidates(
+            plan.d_arch_candidates, v0_tuned, cost_above_masg=cond_cost, max_vars=max_vars
+        )
         existing = set(dispatcher.board.tasks().keys())
         mounted: list[str] = []
         prev_dep = spec.id
@@ -247,7 +384,12 @@ class HybridMigrationFlow:
                     stage="C2",
                     variant=vid,
                     deps=(f"C1_{vid}",),
-                    scope=("output/repo/**", "storage/cdk_compliance.json", f"storage/stage_reports/C2_{vid}.json"),
+                    scope=(
+                        "output/repo/**",
+                        "storage/cdk_compliance.json",
+                        f"storage/variants/{vid}/**",
+                        f"storage/stage_reports/C2_{vid}.json",
+                    ),
                     check=("check_c2_cdk",),
                     on_stale="rerun",
                 ),
@@ -259,7 +401,12 @@ class HybridMigrationFlow:
                     stage="C3",
                     variant=vid,
                     deps=(f"C2_{vid}",),
-                    scope=("storage/c3_functional_gate.json", "tests/functional/**", f"storage/stage_reports/C3_{vid}.json"),
+                    scope=(
+                        "storage/c3_functional_gate.json",
+                        f"storage/variants/{vid}/**",
+                        "tests/functional/**",
+                        f"storage/stage_reports/C3_{vid}.json",
+                    ),
                     check=("check_c3_functional",),
                     on_stale="rerun",
                 ),
@@ -286,6 +433,7 @@ class HybridMigrationFlow:
                         "output/repo/**",
                         "storage/cdk_compliance.json",
                         "storage/c3_functional_gate.json",
+                        f"storage/variants/{vid}/**",
                         f"eval/variants/{vid}-*.json",
                         "ledger/**",
                         f"storage/stage_reports/D_LOCAL_{vid}.json",
@@ -342,14 +490,50 @@ class HybridMigrationFlow:
 
         cal_raw = _read_json(dispatcher.ws / "storage" / "calibration_report.json")
         masg_cost: float | None = None
+        masg_denom: str | None = None
+        masg_slo_passed: bool | None = None
         if cal_raw:
             cal = CalibrationReport.model_validate(cal_raw)
-            l4_rps = max(cal.load_points_rps.get("L4", 10.0), 0.1)
-            masg_cost = (cal.monolith_hourly_fixed_cost_usd / (3600.0 * l4_rps)) + cal.monolith_per_request_var_cost_usd
+            masg_cost, masg_denom, masg_slo_passed = self._compute_masg_reference_at_l4(dispatcher.ws, cal)
 
-        tie_band = float(self.defaults["stage_d_controls"]["winner_cost_tie_band"])
-        summary = select_fair_winner_and_ablation(tuned_reports, init_reports, masg_cost, tie_band)
+        wl_raw = _read_json(dispatcher.ws / "storage" / "workload_profile.json") or {}
+        cat_weights = {
+            str(c["category_id"]): float(c["weight"])
+            for c in (wl_raw.get("categories") or [])
+            if isinstance(c, dict) and "category_id" in c and "weight" in c
+        } or None
+
+        d_cfg = self.defaults["stage_d_controls"]
+        tie_band = float(d_cfg["winner_cost_tie_band"])
+        slo_tier_band = float(d_cfg.get("winner_slo_tier_band", 0.15))
+        pareto_pref = str(d_cfg.get("winner_pareto_preference", "cost_first"))
+
+        # Align denominator symbol when variants kept default placeholder while workload defines explicit outcome_unit
+        if masg_denom and all(r.outcome_denominator == "completed_and_settled_order" for r in tuned_reports.values()):
+            masg_denom = tuned_reports[next(iter(tuned_reports))].outcome_denominator
+
+        summary = select_fair_winner_and_ablation(
+            tuned_reports,
+            init_reports,
+            masg_cost,
+            tie_band,
+            masg_slo_passed=masg_slo_passed,
+            masg_outcome_denominator=masg_denom,
+            category_weights=cat_weights,
+            slo_tier_band=slo_tier_band,
+            pareto_preference=pareto_pref,
+        )
         write_json_atomic(dispatcher.ws / "eval" / "winner_selection.json", summary)
+
+        if self.mode == "user" and summary.get("pareto_tradeoff"):
+            dispatcher.human_gate(
+                "HUMAN_WINNER_PARETO",
+                (
+                    f"检测到 Pareto 权衡前沿 {summary.get('pareto_frontier_variants')}（一高加权 SLO 达标、一低单位成本），"
+                    "请确认最终进入 E_FULL 的胜出架构（见 eval/winner_selection.json）。"
+                ),
+                ["E_FULL"],
+            )
 
         # Write O6 counterfactual Case Note if D-arch evaluated >= 2 tuned variants
         plan_raw = _read_json(dispatcher.ws / "storage" / "migration_plan.json") or {}
@@ -398,19 +582,72 @@ class HybridMigrationFlow:
         return coord_dir / f"d_local_{variant}_state.json"
 
     def on_task_closed(self, spec: TaskSpec, dispatcher: "Dispatcher") -> None:
-        # 1. B4 user-mode scenario confirmation gate
-        if spec.id == "B4" and self.mode == "user" and not self.target_scenario:
+        # 1. B4 user-mode scenario confirmation gate & C-OPT-1 optional per-unit parallel C1 expansion
+        if spec.id == "B4":
             plan = _read_json(dispatcher.ws / "storage" / "migration_plan.json") or {}
-            diverged = any(
-                isinstance(c, dict) and c.get("source_reason") == "o8_secondary_scenario"
-                for c in (plan.get("d_arch_candidates") or [])
-            )
-            if diverged:
-                dispatcher.human_gate(
-                    "HUMAN_B4_SCENARIO",
-                    "稳态与突发流量形态推导出不同架构方案，请确认进入 C 阶段的主方案（见 storage/migration_plan.json）。",
-                    ["C1_v0"],
+            if self.mode == "user" and not self.target_scenario:
+                diverged = any(
+                    isinstance(c, dict) and c.get("source_reason") == "o8_secondary_scenario"
+                    for c in (plan.get("d_arch_candidates") or [])
                 )
+                if diverged:
+                    dispatcher.human_gate(
+                        "HUMAN_B4_SCENARIO",
+                        "稳态与突发流量形态推导出不同架构方案，请确认进入 C 阶段的主方案（见 storage/migration_plan.json）。",
+                        ["C1_v0"],
+                    )
+
+            if self.parallel_c1_units:
+                selected_units = plan.get("selected_units") or {}
+                extracted_uids = [
+                    uid for uid, opt in selected_units.items() if isinstance(opt, dict) and opt.get("extract", True)
+                ]
+                existing = set(dispatcher.board.tasks().keys())
+                if extracted_uids and "C1_v0_shared" not in existing:
+                    shared_spec = TaskSpec(
+                        id="C1_v0_shared",
+                        runner="agent",
+                        role="rsi-developer",
+                        stage="C1_SHARED",
+                        variant="v0",
+                        deps=("B4",),
+                        scope=(
+                            "output/repo/shared/**",
+                            "output/repo/tools/**",
+                            "output/repo/infra/README.md",
+                            "output/repo/pytest.ini",
+                            "output/repo/tests/conftest.py",
+                            "storage/stage_reports/C1_v0_shared.json",
+                        ),
+                        check=(),
+                        max_turns=120,
+                        timeout_min=60,
+                    )
+                    dispatcher.board.add_task(shared_spec.to_json(), shared_spec.deps)
+                    unit_task_ids: list[str] = []
+                    for uid in sorted(extracted_uids):
+                        safe_uid = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in uid)
+                        tid = f"C1_v0_u_{safe_uid}"
+                        u_spec = TaskSpec(
+                            id=tid,
+                            runner="agent",
+                            role="rsi-developer",
+                            stage="C1_UNIT",
+                            variant="v0",
+                            deps=("C1_v0_shared",),
+                            scope=(
+                                f"output/repo/services/{uid}/**",
+                                f"output/repo/tests/test_{safe_uid}*.py",
+                                f"storage/stage_reports/{tid}.json",
+                            ),
+                            check=(),
+                            max_turns=100,
+                            timeout_min=60,
+                        )
+                        dispatcher.board.add_task(u_spec.to_json(), u_spec.deps)
+                        dispatcher.board.add_dep("C1_v0", tid)
+                        unit_task_ids.append(tid)
+                    dispatcher.events.append("c1_parallel_expanded", shared="C1_v0_shared", units=unit_task_ids)
 
         # 2. Initialize symmetric D_LOCAL state right when E_INIT_v* closes
         if spec.stage == "E_INIT":
@@ -448,6 +685,21 @@ class HybridMigrationFlow:
             return make_variant_diag_check(variant, "tuned")(dispatcher.ws)
 
         r_num = int(state["round"]) + 1
+        if "run_d_local_verify" in self.hooks:
+            # D-OPT-1: Deterministic deploy + Env readback + C3 + 1-window diag hook
+            verify_res = self.hooks["run_d_local_verify"](dispatcher.ws, variant, r_num, spec)
+            if isinstance(verify_res, dict) and not verify_res.get("ok", True):
+                dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=("output/",))
+                state["no_gain_streak"] = int(state["no_gain_streak"]) + 1
+                state["round"] = r_num
+                write_json_atomic(state_path, state)
+                return CheckResult(
+                    "d_local_verify_failed",
+                    False,
+                    str(verify_res.get("summary") or "deterministic D-local verify failed"),
+                    detail={"d_local_next_round": True, "round": r_num},
+                    relay=f"第 {r_num} 轮确定性发运/校验失败并已自动回滚：{verify_res.get('summary')}",
+                )
         if "run_d_local_quick_eval" in self.hooks:
             self.hooks["run_d_local_quick_eval"](dispatcher.ws, variant, r_num, spec)
 
@@ -471,17 +723,91 @@ class HybridMigrationFlow:
         cfg = self.defaults["stage_d_controls"]
         min_cost_gain = float(cfg["d_local_cost_gain_min"])
         min_p99_gain = float(cfg["d_local_p99_gain_min"])
+        min_roi_ratio = float(cfg.get("d_local_min_roi_ratio", 2.0))
         max_rounds = int(cfg["d_local_max_rounds_per_variant"])
         early_stop = int(cfg["d_local_early_stop_rounds"])
 
         cost_gain = (best_rep.target_unit_outcome_cost_usd - cand_rep.target_unit_outcome_cost_usd) / max(
             best_rep.target_unit_outcome_cost_usd, 1e-12
         )
-        p99_gain = (best_rep.bottleneck_p99_ms - cand_rep.bottleneck_p99_ms) / max(best_rep.bottleneck_p99_ms, 1e-12)
+        cost_increase = max(0.0, -cost_gain)
 
-        slo_non_degraded = cand_rep.all_slo_passed or (not best_rep.all_slo_passed)
+        # D-OPT-5: Dynamic worst-SLO-ratio targeting when per-point category metrics exist
+        cal_raw = _read_json(dispatcher.ws / "storage" / "calibration_report.json") or {}
+        wl_raw = _read_json(dispatcher.ws / "storage" / "workload_profile.json") or {}
+        crit_cats = {
+            str(c["category_id"])
+            for c in (wl_raw.get("categories") or [])
+            if isinstance(c, dict) and c.get("critical_path")
+        }
+        cat_weights = {
+            str(c["category_id"]): float(c["weight"])
+            for c in (wl_raw.get("categories") or [])
+            if isinstance(c, dict) and "category_id" in c and "weight" in c
+        }
+
+        def _point_stats(rep: DiagnosticEvalReport) -> tuple[int, int, float, float]:
+            """Return (passed_cnt, crit_passed_cnt, weighted_pass_ratio, worst_slo_ratio)."""
+            pt = rep.diagnostic_point or ("L4" if "L4" in rep.points else (sorted(rep.points.keys())[0] if rep.points else None))
+            rows = [r for r in (rep.points.get(pt, []) if pt else []) if not r.insufficient_samples]
+            if not rows:
+                return (1 if rep.all_slo_passed else 0), (1 if rep.all_slo_passed else 0), (1.0 if rep.all_slo_passed else 0.0), 0.0
+            budgets: dict[str, float] = {}
+            for e in ((cal_raw.get("steady_slos_by_point") or {}).get(pt) or []):
+                if isinstance(e, dict) and "category_id" in e:
+                    budgets[str(e["category_id"])] = float(e.get("max_allowed_p99_ms") or 1.0)
+            p_cnt = sum(1 for r in rows if r.slo_passed)
+            cp_cnt = sum(1 for r in rows if r.slo_passed and r.category_id in crit_cats)
+            tot_w = sum(cat_weights.get(r.category_id, 1.0) for r in rows)
+            pass_w = sum(cat_weights.get(r.category_id, 1.0) for r in rows if r.slo_passed)
+            ratios = []
+            for r in rows:
+                if r.slo_ratio is not None:
+                    ratios.append(float(r.slo_ratio))
+                elif r.category_id in budgets and budgets[r.category_id] > 0:
+                    ratios.append(r.p99_ms / budgets[r.category_id])
+            worst_r = max(ratios) if ratios else 0.0
+            return p_cnt, cp_cnt, (pass_w / max(tot_w, 1e-12)), worst_r
+
+        best_pcnt, best_cpcnt, best_wpass, best_worst_r = _point_stats(best_rep)
+        cand_pcnt, cand_cpcnt, cand_wpass, cand_worst_r = _point_stats(cand_rep)
+
+        p99_gain = (best_rep.bottleneck_p99_ms - cand_rep.bottleneck_p99_ms) / max(best_rep.bottleneck_p99_ms, 1e-12)
+        if best_worst_r > 1.0 and cand_worst_r > 0.0:
+            ratio_gain = (best_worst_r - cand_worst_r) / max(best_worst_r, 1e-12)
+            # Use dynamic worst-SLO-ratio gain whenever the legacy bottleneck already passed or worst_ratio improved more
+            latency_gain = max(p99_gain, ratio_gain)
+        else:
+            latency_gain = p99_gain
+
+        # Two-stage constrained optimization (D-OPT-5):
         slo_newly_fixed = (not best_rep.all_slo_passed) and cand_rep.all_slo_passed
-        effective_gain = slo_newly_fixed or (cost_gain >= min_cost_gain) or (p99_gain >= min_p99_gain)
+        net_pass_improved = (cand_pcnt > best_pcnt) and (cand_cpcnt >= best_cpcnt)
+        # Non-degradation: all_slo_passed must not regress; if point rows exist, pass count must not regress
+        has_point_rows = bool(best_rep.points and cand_rep.points)
+        slo_non_degraded = (cand_rep.all_slo_passed or (not best_rep.all_slo_passed)) and (
+            (not has_point_rows) or (cand_pcnt >= best_pcnt and cand_cpcnt >= best_cpcnt)
+        )
+
+        # F_n >= F_m physical inflection breach guard
+        f_m = float(cal_raw.get("monolith_hourly_fixed_cost_usd") or 0.0)
+        f_n_breach = False
+        if f_m > 0 and cand_rep.fixed_hourly_cost_usd is not None:
+            prev_f_n = best_rep.fixed_hourly_cost_usd if best_rep.fixed_hourly_cost_usd is not None else 0.0
+            if cand_rep.fixed_hourly_cost_usd >= f_m and cand_rep.fixed_hourly_cost_usd > prev_f_n + 1e-6:
+                f_n_breach = True
+
+        if best_rep.all_slo_passed:
+            # Stage 2 (already feasible): disallow cost increases for latency chasing; only reduce cost or speed up at <= same cost
+            effective_gain = (cost_gain >= min_cost_gain) or (latency_gain >= min_p99_gain and cost_increase <= 1e-9)
+        else:
+            # Stage 1 (seeking feasibility): allow cost increase only if ROI is high or SLO attainment jumps meaningfully
+            roi_ok = (cost_increase <= 1e-9) or ((latency_gain / cost_increase) >= min_roi_ratio)
+            effective_gain = slo_newly_fixed or net_pass_improved or (cost_gain >= min_cost_gain) or (
+                latency_gain >= min_p99_gain and roi_ok
+            )
+            if f_n_breach and not (slo_newly_fixed or (cand_wpass - best_wpass) >= 0.15):
+                effective_gain = False
 
         kept = bool(cand_rep.c3_passed and slo_non_degraded and effective_gain)
         if kept:

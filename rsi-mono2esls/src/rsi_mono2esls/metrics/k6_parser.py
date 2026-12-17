@@ -7,12 +7,16 @@ from rsi_mono2esls.schemas import CategoryMetricResult, CategorySloEntry
 
 
 def evaluate_k6_categories(
-    raw_categories: dict[str, dict[str, float]],
+    raw_categories: dict[str, dict[str, Any]],
     slos: list[CategorySloEntry],
+    *,
+    min_samples_per_category: int | None = None,
 ) -> tuple[bool, list[CategoryMetricResult]]:
     """Evaluate per-category k6 scenario metrics against the point's relative SLO table.
 
-    ``raw_categories`` maps ``category_id`` -> ``{p50_ms, p95_ms, p99_ms, error_rate, throughput_rps, async_p99_s?}``.
+    ``raw_categories`` maps ``category_id`` -> ``{p50_ms, p95_ms, p99_ms, error_rate, throughput_rps, async_p99_s?, count?, insufficient_samples?}``.
+    A-OPT-5: When ``insufficient_samples`` is True (or ``count < min_samples_per_category``),
+    the category is flagged ``insufficient_samples=True`` instead of auto-failing with ``+inf`` p99.
     """
     slo_by_id = {s.category_id: s for s in slos}
     results: list[CategoryMetricResult] = []
@@ -21,6 +25,22 @@ def evaluate_k6_categories(
     for cid, slo in slo_by_id.items():
         obs = raw_categories.get(cid)
         if obs is None:
+            if min_samples_per_category is not None:
+                results.append(
+                    CategoryMetricResult(
+                        category_id=cid,
+                        p50_ms=0.0,
+                        p95_ms=0.0,
+                        p99_ms=0.0,
+                        error_rate=0.0,
+                        throughput_rps=0.0,
+                        slo_passed=True,
+                        sample_count=0,
+                        insufficient_samples=True,
+                        slo_ratio=None,
+                    )
+                )
+                continue
             all_ok = False
             results.append(
                 CategoryMetricResult(
@@ -31,14 +51,44 @@ def evaluate_k6_categories(
                     error_rate=1.0,
                     throughput_rps=0.0,
                     slo_passed=False,
+                    sample_count=0,
+                    insufficient_samples=False,
                 )
             )
             continue
+
+        cnt_raw = obs.get("count")
+        sample_cnt = int(cnt_raw) if cnt_raw is not None else None
+        insuff = bool(obs.get("insufficient_samples", False))
+        if min_samples_per_category is not None and sample_cnt is not None and sample_cnt < min_samples_per_category:
+            insuff = True
 
         p99 = float(obs.get("p99_ms", 0.0))
         err = float(obs.get("error_rate", 0.0))
         async_s = obs.get("async_p99_s")
         async_val = float(async_s) if async_s is not None else None
+        ratio = round(p99 / slo.max_allowed_p99_ms, 4) if slo.max_allowed_p99_ms > 0 else None
+
+        if insuff:
+            err_ok = (sample_cnt == 0) or (err < slo.max_error_rate)
+            if not err_ok:
+                all_ok = False
+            results.append(
+                CategoryMetricResult(
+                    category_id=cid,
+                    p50_ms=round(float(obs.get("p50_ms", 0.0)), 3),
+                    p95_ms=round(float(obs.get("p95_ms", 0.0)), 3),
+                    p99_ms=round(p99, 3),
+                    error_rate=round(err, 6),
+                    throughput_rps=round(float(obs.get("throughput_rps", 0.0)), 3),
+                    async_completion_p99_s=round(async_val, 3) if async_val is not None else None,
+                    slo_passed=err_ok,
+                    sample_count=sample_cnt,
+                    insufficient_samples=True,
+                    slo_ratio=ratio,
+                )
+            )
+            continue
 
         lat_ok = p99 <= slo.max_allowed_p99_ms
         err_ok = err < slo.max_error_rate
@@ -60,6 +110,9 @@ def evaluate_k6_categories(
                 throughput_rps=round(float(obs.get("throughput_rps", 0.0)), 3),
                 async_completion_p99_s=round(async_val, 3) if async_val is not None else None,
                 slo_passed=passed,
+                sample_count=sample_cnt,
+                insufficient_samples=False,
+                slo_ratio=ratio,
             )
         )
 

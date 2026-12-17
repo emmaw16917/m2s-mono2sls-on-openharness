@@ -2,7 +2,7 @@
   "_meta": {
     "region": "us-east-1",
     "pricing_model": "H8 On-Demand Public Price (USD)",
-    "updated": "2026-12-14"
+    "updated": "2026-12-17"
   },
   "ec2_hourly": {
     "m7g.large": 0.0816,
@@ -46,6 +46,10 @@
     "hourly": 0.0225,
     "lcu_hourly": 0.008
   },
+  "nlb": {
+    "hourly": 0.0225,
+    "lcu_hourly": 0.006
+  },
   "rds_aurora": {
     "db.r6g.large_hourly": 0.26,
     "db.r6g.xlarge_hourly": 0.52,
@@ -75,6 +79,8 @@
     "ebs_gp3_gb_month": 0.08,
     "nat_gateway_hourly": 0.045,
     "nat_gateway_per_gb": 0.045,
+    "vpc_interface_endpoint_az_hourly": 0.01,
+    "vpc_interface_endpoint_per_gb": 0.01,
     "data_transfer_out_per_gb": 0.09
   },
   "observability_excluded_q2": {

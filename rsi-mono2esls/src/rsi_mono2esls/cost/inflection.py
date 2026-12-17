@@ -112,17 +112,57 @@ def solve_cost_inflection(
     return result
 
 
+def _weighted_slo_pass_ratio(
+    rep: DiagnosticEvalReport,
+    category_weights: dict[str, float] | None = None,
+    diagnostic_point: str | None = None,
+) -> tuple[float, int, int, float]:
+    """Compute (weighted_pass_ratio, passed_count, total_evaluated, worst_slo_ratio) at the diagnostic point."""
+    pt_key = diagnostic_point or rep.diagnostic_point or ("L4" if "L4" in rep.points else None)
+    if pt_key is None and rep.points:
+        pt_key = sorted(rep.points.keys())[0]
+    rows = rep.points.get(pt_key, []) if pt_key else []
+    eval_rows = [r for r in rows if not r.insufficient_samples]
+    if not eval_rows:
+        return (1.0 if rep.all_slo_passed else 0.0), (1 if rep.all_slo_passed else 0), 1, (
+            0.0 if rep.all_slo_passed else 1.0
+        )
+
+    passed_cnt = sum(1 for r in eval_rows if r.slo_passed)
+    worst_ratio = max((r.slo_ratio if r.slo_ratio is not None else (0.5 if r.slo_passed else 2.0)) for r in eval_rows)
+
+    if category_weights:
+        tot_w = sum(float(category_weights.get(r.category_id, 0.0)) for r in eval_rows)
+        if tot_w > 1e-12:
+            pass_w = sum(float(category_weights.get(r.category_id, 0.0)) for r in eval_rows if r.slo_passed)
+            return pass_w / tot_w, passed_cnt, len(eval_rows), worst_ratio
+
+    return passed_cnt / len(eval_rows), passed_cnt, len(eval_rows), worst_ratio
+
+
 def select_fair_winner_and_ablation(
     tuned_reports: dict[str, DiagnosticEvalReport],
     init_reports: dict[str, DiagnosticEvalReport] | None = None,
     masg_unit_outcome_cost_usd: float | None = None,
     cost_tie_band: float = 0.05,
+    *,
+    masg_slo_passed: bool | None = None,
+    masg_outcome_denominator: str | None = None,
+    category_weights: dict[str, float] | None = None,
+    slo_tier_band: float = 0.15,
+    pareto_preference: str = "cost_first",
+    diagnostic_point: str | None = None,
 ) -> dict[str, Any]:
     """Compare all completed variants FAIRLY on their post-D-local `tuned` versions (tuned vs tuned).
 
-    Selection rule (§4.4 & implementation plan):
+    Selection rule (§4.4 + D-OPT-5 + E-BUG-3):
+    0. Hard assertion: all compared rows must share the exact same `outcome_denominator` symbol;
     1. Prefer variants with `c3_passed and all_slo_passed`;
-    2. Lowest `target_unit_outcome_cost_usd` (if within `cost_tie_band` 5%, prefer lower `bottleneck_p99_ms`);
+    2. When no variant passes all SLOs, compute traffic-weighted SLO pass ratio (`D-OPT-5`):
+       - Detect true Pareto tradeoffs (one variant >= `slo_tier_band` higher weighted SLO pass ratio
+         while another is > `cost_tie_band` cheaper) and disclose them explicitly;
+       - Within the same SLO tier (or under `cost_first` default), pick lowest `target_unit_outcome_cost_usd`
+         (within `cost_tie_band` 5%, prefer lower `bottleneck_p99_ms`);
     3. Compute O7 L3 counterfactual Top-1 hit (`v0` vs best tested `v*`) and cost/p99 Regret;
     4. Emit 2x2 four-quadrant ablation summary (`v0-init / v0-tuned / vk-init / vk-tuned`).
     """
@@ -130,11 +170,49 @@ def select_fair_winner_and_ablation(
         raise ValueError("No tuned variant reports available for winner selection")
 
     candidates = list(tuned_reports.values())
+
+    # E-BUG-3: Common business-result denominator hard assertion
+    denoms = {r.outcome_denominator for r in candidates}
+    if init_reports:
+        denoms |= {r.outcome_denominator for r in init_reports.values()}
+    if masg_outcome_denominator is not None:
+        denoms.add(masg_outcome_denominator)
+    if len(denoms) > 1:
+        raise ValueError(
+            f"[E-BUG-3] Ablation rows have mismatched outcome denominators: {sorted(denoms)}. "
+            "All variant and M-asg rows must use the same business-result denominator."
+        )
+    common_denom = next(iter(denoms)) if denoms else "completed_and_settled_order"
+
     feasible = [r for r in candidates if r.c3_passed and r.all_slo_passed]
     pool = feasible if feasible else [r for r in candidates if r.c3_passed] or candidates
 
-    best = pool[0]
-    for cand in pool[1:]:
+    slo_stats: dict[str, tuple[float, int, int, float]] = {
+        r.variant_id: _weighted_slo_pass_ratio(r, category_weights, diagnostic_point) for r in pool
+    }
+
+    # Detect Pareto tradeoff among non-all-pass candidates (D-OPT-5)
+    pareto_tradeoff = False
+    pareto_frontier: list[str] = []
+    if not feasible and len(pool) >= 2:
+        best_cost_v = min(pool, key=lambda r: (r.target_unit_outcome_cost_usd, r.bottleneck_p99_ms))
+        best_slo_v = max(pool, key=lambda r: (slo_stats[r.variant_id][0], -r.target_unit_outcome_cost_usd))
+        if best_cost_v.variant_id != best_slo_v.variant_id:
+            slo_gap = slo_stats[best_slo_v.variant_id][0] - slo_stats[best_cost_v.variant_id][0]
+            cost_gap = (
+                best_slo_v.target_unit_outcome_cost_usd - best_cost_v.target_unit_outcome_cost_usd
+            ) / max(best_cost_v.target_unit_outcome_cost_usd, 1e-12)
+            if slo_gap >= slo_tier_band and cost_gap > cost_tie_band:
+                pareto_tradeoff = True
+                pareto_frontier = [best_cost_v.variant_id, best_slo_v.variant_id]
+
+    selection_pool = list(pool)
+    if not feasible and pareto_preference == "slo_first" and len(pool) >= 2:
+        top_w = max(slo_stats[r.variant_id][0] for r in pool)
+        selection_pool = [r for r in pool if (top_w - slo_stats[r.variant_id][0]) < slo_tier_band]
+
+    best = selection_pool[0]
+    for cand in selection_pool[1:]:
         rel_diff = abs(cand.target_unit_outcome_cost_usd - best.target_unit_outcome_cost_usd) / max(
             best.target_unit_outcome_cost_usd, 1e-12
         )
@@ -145,7 +223,7 @@ def select_fair_winner_and_ablation(
             best = cand
 
     v0_tuned = tuned_reports.get("v0")
-    top1_hit = (best.variant_id == "v0")
+    top1_hit = best.variant_id == "v0"
     cost_regret_pct = 0.0
     p99_regret_ms = 0.0
     if v0_tuned is not None and not top1_hit:
@@ -163,8 +241,9 @@ def select_fair_winner_and_ablation(
         ablation_rows.append(
             {
                 "checkpoint": "M-asg (baseline)",
-                "slo_passed": True,
+                "slo_passed": masg_slo_passed,  # E-BUG-3: never hardcoded True when unmeasured
                 "unit_outcome_cost_usd": round(masg_unit_outcome_cost_usd, 9),
+                "outcome_denominator": common_denom,
                 "bottleneck_p99_ms": None,
             }
         )
@@ -176,15 +255,20 @@ def select_fair_winner_and_ablation(
                     "checkpoint": f"{vid}-init (post-C3 untuned)",
                     "slo_passed": ir.all_slo_passed,
                     "unit_outcome_cost_usd": round(ir.target_unit_outcome_cost_usd, 9),
+                    "outcome_denominator": ir.outcome_denominator,
                     "bottleneck_p99_ms": round(ir.bottleneck_p99_ms, 2),
                 }
             )
         tr = tuned_reports[vid]
+        w_ratio, p_cnt, t_cnt, _ = slo_stats.get(vid, (0.0, 0, 0, 0.0))
         ablation_rows.append(
             {
                 "checkpoint": f"{vid}-tuned (post-D-local)",
                 "slo_passed": tr.all_slo_passed,
+                "weighted_slo_pass_ratio": round(w_ratio, 4),
+                "passed_categories": f"{p_cnt}/{t_cnt}",
                 "unit_outcome_cost_usd": round(tr.target_unit_outcome_cost_usd, 9),
+                "outcome_denominator": tr.outcome_denominator,
                 "bottleneck_p99_ms": round(tr.bottleneck_p99_ms, 2),
             }
         )
@@ -192,6 +276,10 @@ def select_fair_winner_and_ablation(
     return {
         "winner_variant_id": best.variant_id,
         "comparison_basis": "post_d_local_tuned_vs_tuned",
+        "outcome_denominator": common_denom,
+        "pareto_tradeoff": pareto_tradeoff,
+        "pareto_frontier_variants": pareto_frontier,
+        "pareto_preference_applied": pareto_preference,
         "o7_l3_counterfactual": {
             "num_variants_compared": len(tuned_reports),
             "b_primary_top1_hit": top1_hit,

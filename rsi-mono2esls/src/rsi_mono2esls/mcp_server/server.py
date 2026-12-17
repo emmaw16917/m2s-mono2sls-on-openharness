@@ -9,10 +9,22 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
+from rsi_mono2esls.aws_ops.c3_probes import (
+    verify_apigw_route_parity,
+    verify_h7_auth_isolation,
+    verify_zero_runtime_errors,
+)
 from rsi_mono2esls.aws_ops.cdk_runner import check_cdk_out_directory
+from rsi_mono2esls.aws_ops.deploy_guard import (
+    extract_expected_env_from_cdk_out,
+    extract_expected_env_from_manifest,
+    verify_live_lambda_env_readback,
+)
 from rsi_mono2esls.aws_ops.in_region_loadgen import (
     collect_asg_1m_cpu_metrics,
     collect_lambda_reports_from_cloudwatch,
+    run_adaptive_steady_load,
     run_in_region_open_loop_load,
 )
 from rsi_mono2esls.coord import tools as coord_tools
@@ -145,44 +157,84 @@ def validate_migration_plan() -> str:
 def run_in_region_load_point(
     base_url: str,
     target_rps: float,
-    duration_s: float,
-    scenarios_json: str,
+    duration_s: float = 60.0,
+    scenarios_json: str = "",
+    scenarios_path: str = "",
     region: str = "us-east-1",
+    adaptive: bool = False,
 ) -> str:
     """Execute a strict open-loop constant-arrival-rate load point from inside `us-east-1` (<2ms in-region RTT).
 
-    Args:
-        base_url: Target endpoint base URL (e.g. 'http://my-alb.us-east-1.elb.amazonaws.com' or 'https://xyz.execute-api.us-east-1.amazonaws.com').
-        target_rps: Open-loop arrival rate in requests/second.
-        duration_s: Window duration in seconds (e.g. 60-90s in fast-eval mode, >=600s in full mode).
-        scenarios_json: JSON list of `{category_id, weight, method, path, headers, body}`.
-        region: AWS region (default 'us-east-1').
+    C-OPT-2: Pass ``scenarios_path`` (file path to scenarios.json) instead of inlining large 440 KB JSON payloads.
+    A-OPT-5: Set ``adaptive=True`` to stop dynamically once CW buckets, min samples, and p99 converge.
     """
     ws = _ws()
-    scenarios = json.loads(scenarios_json)
-    res = run_in_region_open_loop_load(
-        run_tag=ws.name,
-        base_url=base_url,
-        target_rps=float(target_rps),
-        duration_s=float(duration_s),
-        scenarios=scenarios,
+    if scenarios_path:
+        p = Path(scenarios_path)
+        if not p.is_absolute():
+            p = ws / p
+        scenarios = json.loads(p.read_text(encoding="utf-8"))
+    elif scenarios_json:
+        scenarios = json.loads(scenarios_json)
+    else:
+        raise ValueError("Provide either scenarios_path or scenarios_json")
+
+    if adaptive:
+        res = run_adaptive_steady_load(
+            run_tag=ws.name,
+            base_url=base_url,
+            target_rps=float(target_rps),
+            scenarios=scenarios,
+            region=region,
+        )
+    else:
+        res = run_in_region_open_loop_load(
+            run_tag=ws.name,
+            base_url=base_url,
+            target_rps=float(target_rps),
+            duration_s=float(duration_s),
+            scenarios=scenarios,
+            region=region,
+        )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def collect_ec2_asg_cpu_tool(
+    asg_name: str,
+    lookback_minutes: int = 10,
+    region: str = "us-east-1",
+    start_utc: str = "",
+    end_utc: str = "",
+) -> str:
+    """Fetch 1-minute AWS/EC2 CPUUtilization series for an Auto Scaling Group in CloudWatch (supports exact UTC window)."""
+    res = collect_asg_1m_cpu_metrics(
+        asg_name=asg_name,
+        lookback_minutes=lookback_minutes,
         region=region,
+        start_utc=start_utc or None,
+        end_utc=end_utc or None,
     )
     return json.dumps(res, ensure_ascii=False)
 
 
 @mcp.tool()
-def collect_ec2_asg_cpu_tool(asg_name: str, lookback_minutes: int = 10, region: str = "us-east-1") -> str:
-    """Fetch 1-minute AWS/EC2 CPUUtilization series for an Auto Scaling Group in CloudWatch."""
-    res = collect_asg_1m_cpu_metrics(asg_name=asg_name, lookback_minutes=lookback_minutes, region=region)
-    return json.dumps(res, ensure_ascii=False)
-
-
-@mcp.tool()
-def collect_lambda_reports_tool(function_names_json: str, lookback_minutes: int = 10, region: str = "us-east-1") -> str:
-    """Fetch and parse CloudWatch Logs `REPORT` lines (invocations, cold starts, billed GB-s + INIT) for Lambda functions."""
+def collect_lambda_reports_tool(
+    function_names_json: str,
+    lookback_minutes: int = 10,
+    region: str = "us-east-1",
+    start_utc: str = "",
+    end_utc: str = "",
+) -> str:
+    """Fetch and parse CloudWatch Logs `REPORT` lines with exact UTC [start_utc, end_utc] window support (C-OPT-2)."""
     fns = json.loads(function_names_json)
-    res = collect_lambda_reports_from_cloudwatch(function_names=fns, lookback_minutes=lookback_minutes, region=region)
+    res = collect_lambda_reports_from_cloudwatch(
+        function_names=fns,
+        lookback_minutes=lookback_minutes,
+        region=region,
+        start_utc=start_utc or None,
+        end_utc=end_utc or None,
+    )
     return json.dumps(res, ensure_ascii=False)
 
 
@@ -225,13 +277,104 @@ def evaluate_categories_against_slo_tool(raw_categories_json: str, load_point: s
 
 
 @mcp.tool()
-def check_cdk_compliance(cdk_out_path: str, allow_h5_db_replacement: bool = False) -> str:
-    """Validate synthesized CDK templates against H1, Q1.1, Q1.6, Q1.7 and save storage/cdk_compliance.json."""
+def check_cdk_compliance(
+    cdk_out_path: str,
+    allow_h5_db_replacement: bool = False,
+    output_path: str = "",
+) -> str:
+    """Validate synthesized CDK templates against H1, Q1.1, Q1.6, Q1.7 and save verdict JSON (A-OPT-4: supports custom output_path)."""
     ws = _ws()
     base = BaselineSpec.model_validate_json((ws / "storage" / "baseline_spec.json").read_text(encoding="utf-8"))
     verdict = check_cdk_out_directory(Path(cdk_out_path), base, allow_h5_db_replacement)
-    coord_tools.write_json_atomic(ws / "storage" / "cdk_compliance.json", verdict)
+    if output_path:
+        out_p = Path(output_path)
+        if not out_p.is_absolute():
+            out_p = ws / out_p
+    else:
+        out_p = ws / "storage" / "cdk_compliance.json"
+    coord_tools.write_json_atomic(out_p, verdict)
     return json.dumps(verdict, ensure_ascii=False)
+
+
+@mcp.tool()
+def verify_live_env_readback_tool(
+    cdk_out_path: str,
+    manifest_path: str = "",
+    region: str = "us-east-1",
+) -> str:
+    """D-OPT-2: Verify live AWS Lambda Environment.Variables against cdk.out template and deployment_manifest.json."""
+    ws = _ws()
+    out_dir = Path(cdk_out_path)
+    if not out_dir.is_absolute():
+        out_dir = ws / out_dir
+    expected = extract_expected_env_from_cdk_out(out_dir)
+    if manifest_path:
+        mp = Path(manifest_path)
+        if not mp.is_absolute():
+            mp = ws / mp
+        for fn, keys in extract_expected_env_from_manifest(mp).items():
+            expected.setdefault(fn, set()).update(keys)
+    verdict = verify_live_lambda_env_readback(expected, region=region)
+    return json.dumps(verdict.to_dict(), ensure_ascii=False)
+
+
+@mcp.tool()
+def generate_baseline_cdk_tool(
+    app_id: str,
+    app_port: int = 5000,
+    health_path: str = "/health",
+    start_cmd: str = "python3 run.py",
+    dynamodb_tables_json: str = "[]",
+) -> str:
+    """A-OPT-2: Generate parameterized A3 monolith baseline CDK v2 project under WS/baseline_infra/."""
+    ws = _ws()
+    spec_path = ws / "storage" / "baseline_spec.json"
+    spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else BaselineSpec()
+    res = generate_baseline_cdk_project(
+        ws / "baseline_infra",
+        spec,
+        run_tag=ws.name,
+        app_id=app_id,
+        app_port=app_port,
+        health_path=health_path,
+        start_cmd=start_cmd,
+        dynamodb_tables=json.loads(dynamodb_tables_json or "[]"),
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def run_c3_probes_tool(
+    base_url: str,
+    expected_routes_json: str,
+    public_routes_json: str = "[]",
+    protected_routes_json: str = "[]",
+    api_id: str = "",
+    function_names_json: str = "[]",
+    dlq_urls_json: str = "[]",
+    region: str = "us-east-1",
+) -> str:
+    """C-OPT-3: Built-in C3 auxiliary probes (APIGW route parity + H7 auth isolation + zero Lambda errors/DLQ)."""
+    route_parity = (
+        verify_apigw_route_parity(json.loads(expected_routes_json), api_id=api_id, region=region)
+        if api_id
+        else {"passed": True, "skipped": "no api_id supplied"}
+    )
+    h7 = verify_h7_auth_isolation(
+        base_url, json.loads(public_routes_json or "[]"), json.loads(protected_routes_json or "[]")
+    )
+    fns = json.loads(function_names_json or "[]")
+    dlqs = json.loads(dlq_urls_json or "[]")
+    err_chk = (
+        verify_zero_runtime_errors(fns, dlqs, region=region)
+        if (fns or dlqs)
+        else {"passed": True, "skipped": "no functions/dlqs supplied"}
+    )
+    passed = bool(route_parity.get("passed")) and bool(h7.get("passed")) and bool(err_chk.get("passed"))
+    return json.dumps(
+        {"passed": passed, "route_parity": route_parity, "h7_auth_isolation": h7, "runtime_errors": err_chk},
+        ensure_ascii=False,
+    )
 
 
 @mcp.tool()
