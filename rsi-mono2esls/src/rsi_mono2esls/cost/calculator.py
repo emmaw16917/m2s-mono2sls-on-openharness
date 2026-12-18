@@ -47,7 +47,7 @@ def compute_hourly_cost_from_usage(
     - dynamodb_wru, dynamodb_rru
     - sqs_requests, sns_publishes, eventbridge_events, sfn_express_requests, sfn_standard_transitions
     - s3_puts, s3_gets, nat_hours, nat_gb, vpc_interface_endpoint_az_hours, vpc_interface_endpoint_gb, data_transfer_out_gb
-    - cw_logs_ingest_gb, cw_custom_metrics, xray_traces, loadgen_hours (Q2 excluded)
+    - cw_logs_ingest_gb, cw_custom_metrics, xray_traces, loadgen_hours, canary_http_requests (Q2 excluded)
     """
     if window_seconds <= 0:
         raise ValueError("window_seconds must be > 0")
@@ -175,6 +175,10 @@ def compute_hourly_cost_from_usage(
     loadgen_cost = float(usage.get("loadgen_hours", hours)) * float(obs_p["loadgen_c7g_xlarge_hourly"]) * scale
     if loadgen_cost > 0:
         excl["loadgen_ec2"] = loadgen_cost
+    canary_reqs = float(usage.get("canary_http_requests", 0.0))
+    if canary_reqs > 0:
+        canary_rate = float(obs_p.get("canary_http_per_request", p["api_gateway"]["http_api_per_request"]))
+        excl["async_canary_probe"] = canary_reqs * canary_rate * scale
 
     return PointCostBreakdown(
         window_hours=hours,

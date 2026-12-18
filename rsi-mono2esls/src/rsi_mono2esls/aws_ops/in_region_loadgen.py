@@ -26,6 +26,19 @@ import time
 import urllib.error
 import urllib.request
 
+def _parse_cold_header(headers_obj):
+    if not headers_obj:
+        return None
+    val = headers_obj.get("X-RSI-Cold-Start")
+    if val is None:
+        return None
+    cleaned = str(val).strip().lower()
+    if cleaned in ("1", "true", "yes", "cold"):
+        return True
+    if cleaned in ("0", "false", "no", "warm"):
+        return False
+    return None
+
 def _one_call(req_spec):
     url = req_spec["url"]
     method = req_spec.get("method", "GET").upper()
@@ -39,19 +52,22 @@ def _one_call(req_spec):
     t0 = time.perf_counter()
     err = False
     status = 0
+    is_cold = None
     try:
         with urllib.request.urlopen(req, timeout=float(req_spec.get("timeout_s", 15.0))) as resp:
             status = resp.status
+            is_cold = _parse_cold_header(resp.headers)
             resp.read()
             if status >= 500:
                 err = True
     except urllib.error.HTTPError as exc:
         status = exc.code
+        is_cold = _parse_cold_header(getattr(exc, "headers", None))
         err = status >= 500
     except Exception:
         err = True
     dur_ms = (time.perf_counter() - t0) * 1000.0
-    return req_spec["category_id"], dur_ms, err, status
+    return req_spec["category_id"], dur_ms, err, status, is_cold
 
 def handler(event, context):
     base_url = event["base_url"].rstrip("/")
@@ -103,8 +119,15 @@ def handler(event, context):
 
     elapsed = max(time.perf_counter() - t_start, 0.001)
     by_cat = {}
-    for cid, dur, err, _st in records:
-        by_cat.setdefault(cid, []).append((dur, err))
+    for cid, dur, err, _st, is_cold in records:
+        by_cat.setdefault(cid, []).append((dur, err, is_cold))
+
+    def _cap_samples(sorted_vals, cap=20000):
+        m = len(sorted_vals)
+        if m <= cap:
+            return [round(v, 1) for v in sorted_vals]
+        step = m / float(cap)
+        return [round(sorted_vals[min(m - 1, int(i * step))], 1) for i in range(cap)]
 
     out_cats = {}
     for s in scenarios:
@@ -115,14 +138,12 @@ def handler(event, context):
             continue
         durs = sorted(x[0] for x in items)
         errs = sum(1 for x in items if x[1])
+        warm_durs = sorted(x[0] for x in items if x[2] is False)
+        cold_durs = sorted(x[0] for x in items if x[2] is True)
         n = len(durs)
-        # D-OPT-3: Return per-shard latency samples (rounded, capped at 20000 via deterministic stride) for exact global percentile merge
-        if n <= 20000:
-            samples_out = [round(v, 1) for v in durs]
-        else:
-            step = n / 20000.0
-            samples_out = [round(durs[min(n - 1, int(i * step))], 1) for i in range(20000)]
-        out_cats[cid] = {
+        tagged_n = len(warm_durs) + len(cold_durs)
+        # D-OPT-3 & V2-OPT-1: Return per-shard overall, warm, and cold samples for exact global percentile merge
+        cat_out = {
             "p50_ms": round(durs[n // 2], 3),
             "p95_ms": round(durs[min(n - 1, max(0, math.ceil(0.95 * n) - 1))], 3),
             "p99_ms": round(durs[min(n - 1, max(0, math.ceil(0.99 * n) - 1))], 3),
@@ -130,8 +151,22 @@ def handler(event, context):
             "errors": errs,
             "throughput_rps": round(n / elapsed, 3),
             "count": n,
-            "samples_ms": samples_out,
+            "samples_ms": _cap_samples(durs, 20000),
         }
+        if tagged_n > 0:
+            cat_out["warm_count"] = len(warm_durs)
+            cat_out["cold_count"] = len(cold_durs)
+            cat_out["tagged_count"] = tagged_n
+            cat_out["cold_start_rate"] = round(len(cold_durs) / tagged_n, 6)
+            if warm_durs:
+                wn = len(warm_durs)
+                cat_out["p99_warm_ms"] = round(warm_durs[min(wn - 1, max(0, math.ceil(0.99 * wn) - 1))], 3)
+                cat_out["warm_samples_ms"] = _cap_samples(warm_durs, 15000)
+            if cold_durs:
+                cn = len(cold_durs)
+                cat_out["p99_cold_ms"] = round(cold_durs[min(cn - 1, max(0, math.ceil(0.99 * cn) - 1))], 3)
+                cat_out["cold_samples_ms"] = _cap_samples(cold_durs, 5000)
+        out_cats[cid] = cat_out
 
     return {
         "total_sent": len(records),
@@ -317,6 +352,46 @@ def merge_shard_category_metrics(
             "count": cnt,
             "aggregation": agg_mode,
         }
+        # V2-OPT-1: Merge warm vs cold sample distributions across shards when X-RSI-Cold-Start headers are present
+        warm_samples: list[float] = []
+        cold_samples: list[float] = []
+        warm_cnt = 0
+        cold_cnt = 0
+        tagged_cnt = 0
+        for p in parts:
+            ws = p.get("warm_samples_ms")
+            cs = p.get("cold_samples_ms")
+            if isinstance(ws, list):
+                warm_samples.extend(float(v) for v in ws)
+            if isinstance(cs, list):
+                cold_samples.extend(float(v) for v in cs)
+            wc = int(p.get("warm_count", len(ws) if isinstance(ws, list) else 0))
+            cc = int(p.get("cold_count", len(cs) if isinstance(cs, list) else 0))
+            tc = int(p.get("tagged_count", wc + cc))
+            warm_cnt += wc
+            cold_cnt += cc
+            tagged_cnt += tc
+
+        if tagged_cnt > 0:
+            entry["warm_count"] = warm_cnt
+            entry["cold_count"] = cold_cnt
+            entry["tagged_count"] = tagged_cnt
+            entry["cold_start_rate"] = round(cold_cnt / tagged_cnt, 6)
+            if warm_samples:
+                warm_samples.sort()
+                entry["p99_warm_ms"] = round(_percentile(warm_samples, 0.99), 3)
+            else:
+                warm_vals = [float(p["p99_warm_ms"]) for p in parts if p.get("p99_warm_ms") is not None]
+                if warm_vals:
+                    entry["p99_warm_ms"] = round(max(warm_vals), 3)
+            if cold_samples:
+                cold_samples.sort()
+                entry["p99_cold_ms"] = round(_percentile(cold_samples, 0.99), 3)
+            else:
+                cold_vals = [float(p["p99_cold_ms"]) for p in parts if p.get("p99_cold_ms") is not None]
+                if cold_vals:
+                    entry["p99_cold_ms"] = round(max(cold_vals), 3)
+
         if min_samples_for_p99 is not None:
             entry["insufficient_samples"] = cnt < min_samples_for_p99
         merged_cats[cid] = entry

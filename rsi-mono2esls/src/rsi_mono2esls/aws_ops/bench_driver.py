@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
+from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
 from rsi_mono2esls.aws_ops.in_region_loadgen import (
     run_adaptive_steady_load,
     run_event_driven_burst_load,
@@ -77,38 +78,40 @@ def run_standard_load_point(
     adaptive: bool = False,
     burst_baseline_rps: float | None = None,
     min_samples_per_category: int | None = None,
+    canary_specs: list[Any] | None = None,
+    canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-1: Execute one standardized load point (reset -> render -> open-loop load -> SLO eval -> save)."""
+    """A-OPT-1 / V2-OPT-2: Execute one standardized load point (reset -> render -> concurrent open-loop load + async canary -> SLO eval -> save)."""
     if reset_hook is not None:
         reset_hook(point_label)
     active_scenarios = render_hook(point_label, target_rps, duration_s) if render_hook is not None else scenarios
 
-    if load_runner is not None:
-        raw = load_runner(point_label, target_rps, duration_s, active_scenarios)
-    elif point_label.upper() == "BURST" and adaptive:
-        raw = run_event_driven_burst_load(
-            run_tag=run_tag,
-            base_url=base_url,
-            baseline_rps=burst_baseline_rps or max(1.0, target_rps * 0.5),
-            peak_rps=target_rps,
-            scenarios=active_scenarios,
-            region=region,
-        )
-    elif adaptive:
-        raw = run_adaptive_steady_load(
-            run_tag=run_tag,
-            base_url=base_url,
-            target_rps=target_rps,
-            scenarios=active_scenarios,
-            region=region,
-            min_samples_per_category=min_samples_per_category or 200,
-        )
-    else:
-        raw = run_in_region_open_loop_load(
+    def _exec_main_load() -> dict[str, Any]:
+        if load_runner is not None:
+            return load_runner(point_label, target_rps, duration_s, active_scenarios)
+        if point_label.upper() == "BURST" and adaptive:
+            return run_event_driven_burst_load(
+                run_tag=run_tag,
+                base_url=base_url,
+                baseline_rps=burst_baseline_rps or max(1.0, target_rps * 0.5),
+                peak_rps=target_rps,
+                scenarios=active_scenarios,
+                region=region,
+            )
+        if adaptive:
+            return run_adaptive_steady_load(
+                run_tag=run_tag,
+                base_url=base_url,
+                target_rps=target_rps,
+                scenarios=active_scenarios,
+                region=region,
+                min_samples_per_category=min_samples_per_category or 200,
+            )
+        return run_in_region_open_loop_load(
             run_tag=run_tag,
             base_url=base_url,
             target_rps=target_rps,
@@ -118,11 +121,42 @@ def run_standard_load_point(
             min_samples_for_p99=min_samples_per_category,
         )
 
+    canary_res: dict[str, Any] | None = None
+    if canary_specs:
+        c_runner = canary_runner or (lambda url, specs, dur: run_async_canary_probe(url, specs, dur))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pair_pool:
+            main_fut = pair_pool.submit(_exec_main_load)
+            canary_fut = pair_pool.submit(c_runner, base_url, canary_specs, duration_s)
+            raw = main_fut.result()
+            canary_res = canary_fut.result()
+    else:
+        raw = _exec_main_load()
+
+    if canary_res is not None:
+        cats_map = raw.setdefault("categories", {})
+        for cid, cmetrics in (canary_res.get("by_category") or {}).items():
+            target_cat = cats_map.setdefault(
+                cid,
+                {"p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0, "error_rate": 0.0, "throughput_rps": 0.0, "count": 0},
+            )
+            if cmetrics.get("async_completion_p50_s") is not None:
+                target_cat["async_completion_p50_s"] = cmetrics["async_completion_p50_s"]
+            if cmetrics.get("async_completion_p95_s") is not None:
+                target_cat["async_completion_p95_s"] = cmetrics["async_completion_p95_s"]
+            if cmetrics.get("async_completion_p99_s") is not None:
+                target_cat["async_completion_p99_s"] = cmetrics["async_completion_p99_s"]
+                target_cat["async_p99_s"] = cmetrics["async_completion_p99_s"]
+            if cmetrics.get("async_completion_rate") is not None:
+                target_cat["async_completion_rate"] = cmetrics["async_completion_rate"]
+
     result: dict[str, Any] = {
         "label": point_label,
         "target_rps": target_rps,
         "load": raw,
     }
+    if canary_res is not None:
+        result["async_canary"] = canary_res
+        result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
 
     if calibration is not None:
         slos = (
@@ -155,6 +189,8 @@ def run_bench_sweep(
     duration_s: float = 60.0,
     adaptive: bool = False,
     min_samples_per_category: int | None = None,
+    canary_specs: list[Any] | None = None,
+    canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
@@ -195,6 +231,8 @@ def run_bench_sweep(
             duration_s=duration_s,
             adaptive=adaptive,
             min_samples_per_category=min_samples_per_category,
+            canary_specs=canary_specs,
+            canary_runner=canary_runner,
             reset_hook=reset_hook,
             render_hook=render_hook,
             load_runner=load_runner,

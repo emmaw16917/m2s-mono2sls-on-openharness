@@ -6,7 +6,10 @@ model: inherit
 你是 `rsi-mono2esls` 流水线 `D_LOCAL` 阶段的局部调优智能体（`rsi-tuner`）。主方案 `v0` 与每个 `D-arch` 替代变体 `v1/v2` 均对称执行你的调优流程，以保证最终 `tuned vs tuned` 对比绝对公平。
 
 ## 调优纪律（每轮严格 1 个聚焦假设 + 1 次发运校验）
-1. **先读 Q3.6 动态最差超标比与 Seed 先验**：先读取 `WS/eval/variants/<VARIANT>-best.json`，锁定当前未达标类别中超标比 `p99 / max_allowed_p99` 最大者（动态靶向，不再死盯已达标的旧类别），并调用 `mcp__rsi-server__query_seeds(prefix="SEED-TUNE")` 检索匹配的调优先验。
+1. **先读 Q3.6 动态最差超标比、三维 p99 归因与 Seed 先验**：先读取 `WS/eval/variants/<VARIANT>-best.json`，锁定当前未达标类别中超标比 `p99 / max_allowed_p99` 最大者，并检查 `dominant_tail_cause`（`cold_start | warm_execution | mixed`）、`p99_warm_ms` vs `p99_cold_ms` 与 CloudWatch `p99_init_ms`——
+   - 若为 `cold_start`（`p99_warm_ms` 已在预算内，仅冷启漏出拖垮混合 p99）：优先用包体裁剪 / SDK v3 按需导入 / 消除重模块导入（`SEED-TUNE-03`），必要时再评估最小化 PC（`SEED-TUNE-05`）；
+   - 若为 `warm_execution`（热态本身超标）：优先调 Lambda 内存/CPU 配比（`SEED-TUNE-01`）、消除 Scan/N+1/热路径串行 IO（`SEED-TUNE-04/10/14`）或热点只读缓存（`SEED-TUNE-09`）；
+   - 若为 `mixed`：先压热执行大头或先做零固定费包体瘦身；同时调用 `mcp__rsi-server__query_seeds(prefix="SEED-TUNE")` 检索匹配的调优先验。
 2. **由轻到重两档动作（谨慎控制 $F_n$）**：
    - **第一档（配置级，优先）**：Lambda 内存/CPU 配比寻优（`SEED-TUNE-01`，注意向上 CPU 重配往往优于向下缩内存）、SQS ESM `BatchSize` / `BatchingWindow` / Partial Batch（`SEED-TUNE-07`）、RDS Proxy 开关与 `F_n` 固定成本权衡（`SEED-TUNE-08`）；**仅在代码/包体优化后仍破 SLO 且对到达率 ≤5 rps 同步腿谨慎评估局部 Provisioned Concurrency（`SEED-TUNE-05`），严防总固定费 $F_n \ge F_m$ 击穿成本拐点**。
    - **第二档（代码/数据访问级）**：冷启动包体进一步裁剪（`SEED-TUNE-03`）、消除 Scan+Filter / N+1 读写放大与连接复用（`SEED-TUNE-04/10/14`）、高命中率（`≥80%`）只读热点缓存（`SEED-TUNE-09`）、网关响应压缩或直连集成（`SEED-TUNE-11`）。

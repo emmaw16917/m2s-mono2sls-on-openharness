@@ -33,22 +33,22 @@ STAGE_SCHEMAS: dict[str, Any] = {
 
 STAGE_SUMMARIES = {
     "A1": "分析单体代码库（静态分析为主，允许本地轻量探测），产出 WS/storage/monolith_profile.json（严格符合 MonolithProfile schema；若原生已使用 DynamoDB，database.engine_family 填 'dynamodb'）。",
-    "A2": "构建或复用功能测试套件（若仓库内 Mono2Sls-artifacts/tests/e2e-test-suite-<app> 存在可直接复制到 WS/tests/functional/ 复用并适配 custom_jwt）、冻结业务请求类别与混合比（权重和=1.0，frozen=true）、定义业务结果单位、准备种子数据脚本（WS/seed_data/）及压测场景配置（WS/loadtest/），产出 WS/storage/workload_profile.json。",
+    "A2": "构建或复用功能测试套件（若仓库内 Mono2Sls-artifacts/tests/e2e-test-suite-<app> 存在可直接复制到 WS/tests/functional/ 复用并适配 custom_jwt）、冻结业务请求类别与混合比（权重和=1.0，frozen=true）、定义业务结果单位与 V2-OPT-2 单跳异步 Canary 契约（async_canary_specs，C4 合规轮询公开只读 API）、准备种子数据脚本（WS/seed_data/）及压测场景配置（WS/loadtest/），产出 WS/storage/workload_profile.json。",
     "A3": "按 S-b 规则选择单体主机规格（默认 m7g.large，严禁 t 族；原生 DynamoDB 单体在 baseline_spec 中设 db_engine='dynamodb', db_instance_class='on-demand'），优先调用 mcp__rsi-server__generate_baseline_cdk_tool 一键生成 WS/baseline_infra/ 参数化 CDK v2 工程（单 AZ LaunchTemplate + 双 AZ ALB + 无 NAT + CPU 70% ASG + 隔离前缀表），调用 check_cdk_compliance(..., output_path='baseline_infra/cdk_compliance.json') 合规自检后真实部署并导入种子数据，验证 HTTP 连通后产出 WS/storage/baseline_spec.json。",
-    "A4": "在真实部署的 M-asg 上先跑通 WS/tests/functional/ 验证健康；将 ASG 锁为 1 台（M-ref），优先用 `python -m rsi_mono2esls bench-sweep` 或 mcp__rsi-server__run_in_region_load_point(scenarios_path=...) 施加 3-4 档阶梯开环速率，结合 collect_ec2_asg_cpu_tool(start_utc=..., end_utc=...) 调用 fit_calibration_tool 生成 WS/storage/calibration_report.json；随后恢复 M-asg 测完代表负载点归档至 WS/eval/masg_baseline/，并在归档后立即销毁 baseline_infra 栈（npx cdk destroy --force）释放单体常驻 EC2/ALB 控费！",
+    "A4": "在真实部署的 M-asg 上先跑通 WS/tests/functional/ 验证健康；将 ASG 锁为 1 台（M-ref），优先用 `python -m rsi_mono2esls bench-sweep` 或 mcp__rsi-server__run_in_region_load_point(scenarios_path=..., canary_specs_path='storage/workload_profile.json') 施加 3-4 档阶梯开环速率并同步采集低频异步 Canary 闭合时延，结合 collect_ec2_asg_cpu_tool(start_utc=..., end_utc=...) 调用 fit_calibration_tool 生成 WS/storage/calibration_report.json；随后恢复 M-asg 测完代表负载点归档至 WS/eval/masg_baseline/，并在归档后立即销毁 baseline_infra 栈（npx cdk destroy --force）释放单体常驻 EC2/ALB 控费！",
     "B1": "执行 4 步定性收敛划出候选服务单位（标注 online-api / async-worker / scheduled-job / internal-service 技术角色）、调用与事务依赖图及内嵌库/横切承载清单；必须用 query_seeds('服务边界') 检索并引用 Seed ID，产出 WS/storage/b1_units.json。",
     "B2": "对每个候选单位先调用 run_hard_gate_unit 执行硬约束过滤，再基于 Seed 库输出定性推荐档位与 Top-k 排序，100% 显式引用 Seed ID，产出 WS/storage/b2_recommendations.json。",
     "B3": "决策工作负载级唯一对外入口、VPC/NAT 网络边界与 H7 认证承载，调用 run_hard_gate_entry 自查并 100% 引用 Seed ID，产出 WS/storage/b3_entry.json。",
     "B4": "执行工作负载级汇总、5 类全局一致性冲突消解与一阶 F_n/v_n 优势区间预判，调用 validate_migration_plan 自查确保 0 硬冲突与 100% Seed ID 溯源，并给出带显式 priority（1 最高，零固定费无悔项优先）、depends_on_variant 与 expected_f_n_delta_hourly_usd 的 d_arch_candidates 供 D-arch 对称验证，产出 WS/storage/migration_plan.json。",
     "C1_SHARED": "仅实现 WS/output/repo/shared/ 跨切基础设施、tools/ 打包脚手架与 tests/conftest.py 公共测试夹具，为后续各服务单位并行实现建立稳定契约。",
-    "C1_UNIT": "基于已完成的 output/repo/shared/ 公共契约，仅在自己负责的 output/repo/services/<unit>/ 与对应单测文件内实现该微服务单元代码与单元测试。",
-    "C1": "按选定方案（若 VARIANT 为 v1/v2，读取 WS/storage/variants/<VARIANT>_spec.json 并在 output/repo 增量实施架构变体）在 WS/output/repo/ 完成 Monorepo 重构（services/, shared/, infra/, tests/）、按需最小打包、基础工程最佳实践（handler 外初始化、keep-alive、幂等、保持 H3 完全相同的 /api/... 路径与 H7 JWT 认证语义）及 Q3.6 追踪透传。C1 严格使用统一初始默认档位（Arm64 / 512MB / 无预置并发）。",
+    "C1_UNIT": "基于已完成的 output/repo/shared/ 公共契约，仅在自己负责的 output/repo/services/<unit>/ 与对应单测文件内实现该微服务单元代码与单元测试；每个 HTTP Lambda 响应头必须回传 `X-RSI-Cold-Start: 1|0`（V2-OPT-1，模块级布尔标志，首次调用为 '1' 后翻为 '0'）。",
+    "C1": "按选定方案（若 VARIANT 为 v1/v2，读取 WS/storage/variants/<VARIANT>_spec.json 并在 output/repo 增量实施架构变体）在 WS/output/repo/ 完成 Monorepo 重构（services/, shared/, infra/, tests/）、按需最小打包、基础工程最佳实践（handler 外初始化、keep-alive、幂等、保持 H3 完全相同的 /api/... 路径与 H7 JWT 认证语义）、V2-OPT-1 冷启动响应头（每个 HTTP Lambda 响应统一附带 `X-RSI-Cold-Start: 1|0` 响应头，模块级布尔标志零成本打点）及 Q3.6 追踪透传。C1 严格使用统一初始默认档位（Arm64 / 512MB / 无预置并发）。",
     "C2": "在 WS/output/repo/infra/ 编写 AWS CDK TypeScript 独立全栈应用（栈名 rsi-<app>-<VARIANT>，打标签 rsi:run=<WS目录名>，创建独立前缀 DynamoDB 表并写入种子数据），运行 npx cdk synth 后调用 check_cdk_compliance(cdk_out_path=..., output_path='storage/variants/<VARIANT>/cdk_compliance.json') 并同步一份至 storage/cdk_compliance.json，随后执行 npx cdk deploy --require-approval never 真实部署到 us-east-1，并调用 verify_live_env_readback_tool 核验线上 Lambda 环境变量无静默丢失，把端点 URL、函数名清单、表名写入 WS/output/repo/infra/stack_outputs_<VARIANT>.json。",
     "C3": "针对当前 VARIANT 的真实 AWS 部署端点（读取 stack_outputs_<VARIANT>.json）运行 WS/tests/functional/ 全量功能契约测试，并直接调用内置工具 mcp__rsi-server__run_c3_probes_tool 完成 API Gateway 路由对齐、H7 鉴权隔离与零错误/零 DLQ 核验，如实写入 WS/storage/c3_functional_gate.json（并备份至 storage/variants/<VARIANT>/c3_functional_gate.json）。",
-    "E_INIT": "对当前 VARIANT 的真实 AWS 部署栈使用 run_in_region_load_point(scenarios_path=...) 或 `python -m rsi_mono2esls bench-sweep` 运行关键代表负载点（L1, L4, L6_15x, BURST），调用 collect_lambda_reports_tool(start_utc=..., end_utc=...) 精确按窗口采集真实 CloudWatch REPORT 计费用量，调用 evaluate_categories_against_slo_tool 与 compute_point_cost_tool 计算目标单位业务结果成本与瓶颈类别 p99，写入 WS/eval/variants/<VARIANT>-init.json。",
-    "D_LOCAL": "基于最新 WS/eval/variants/<VARIANT>-best.json 的动态最差超标比（max(p99/budget)）与 query_seeds(prefix='SEED-TUNE') 先验，在 WS/output/repo/ 执行【单轮仅 1 个聚焦假设】的改动，完成 1 次部署 + verify_live_env_readback_tool 环境变量回读校验 + 1 次 C3 回归 + 1 次瓶颈点压测（run_in_region_load_point(scenarios_path=...) + collect_lambda_reports_tool(start_utc=..., end_utc=...)），将结果写入 WS/eval/variants/<VARIANT>-round-<当前轮次>.json。调度器会按两阶段约束规则自动校验保留或回滚。",
-    "E_FULL": "读取 WS/eval/winner_selection.json 确认最终胜出 VARIANT（若该栈已不在线则切回胜出分支重新 npx cdk deploy），优先用 `python -m rsi_mono2esls bench-sweep` 批跑 L0..L5 / L6_15x / BURST 全负载点，结合 collect_lambda_reports_tool(start_utc=..., end_utc=...)、compute_point_cost_tool、attribute_flow_costs_tool 与 solve_inflection_tool 计算成本与拐点 R*/u*/N*，写入 WS/eval/e_full_metrics_and_cost.json。",
-    "E5": "汇总全量评估结果、O7 三层验收（L1/L2/L3，其中 L3 严格基于 tuned vs tuned）与 2x2 四象限消融对照表，生成 WS/eval/evaluation_report.md 并用 record_o6_case_note 写回最终实测台账。",
+    "E_INIT": "对当前 VARIANT 的真实 AWS 部署栈使用 run_in_region_load_point(scenarios_path=..., canary_specs_path='storage/workload_profile.json') 或 `python -m rsi_mono2esls bench-sweep --canary-specs storage/workload_profile.json` 运行关键代表负载点（L1, L4, L6_15x, BURST），调用 collect_lambda_reports_tool(start_utc=..., end_utc=...) 精确按窗口采集真实 CloudWatch REPORT 计费用量（含 p50/p99_init_ms），调用 evaluate_categories_against_slo_tool 与 compute_point_cost_tool（将 q2_canary_requests_total 记入 canary_http_requests 走 Q2 排除栏）计算目标单位业务结果成本与瓶颈类别三维 p99（overall/warm/cold + dominant_tail_cause）及真实异步闭合时延，写入 WS/eval/variants/<VARIANT>-init.json。",
+    "D_LOCAL": "基于最新 WS/eval/variants/<VARIANT>-best.json 的动态最差超标比（max(p99/budget)）、三维 p99 归因（dominant_tail_cause: cold_start | warm_execution | mixed，区分冷启溢出与热执行瓶颈）及 query_seeds(prefix='SEED-TUNE') 先验，在 WS/output/repo/ 执行【单轮仅 1 个聚焦假设】的改动，完成 1 次部署 + verify_live_env_readback_tool 环境变量回读校验 + 1 次 C3 回归 + 1 次瓶颈点压测（run_in_region_load_point(scenarios_path=..., canary_specs_path='storage/workload_profile.json') + collect_lambda_reports_tool(start_utc=..., end_utc=...)），将结果写入 WS/eval/variants/<VARIANT>-round-<当前轮次>.json。调度器会按两阶段约束规则自动校验保留或回滚。",
+    "E_FULL": "读取 WS/eval/winner_selection.json 确认最终胜出 VARIANT（若该栈已不在线则切回胜出分支重新 npx cdk deploy），优先用 `python -m rsi_mono2esls bench-sweep --canary-specs storage/workload_profile.json` 批跑 L0..L5 / L6_15x / BURST 全负载点（同步记录 overall/warm/cold 三维 p99 与低频异步 Canary 真实 async_completion_p50/p95/p99_s & 完成率），结合 collect_lambda_reports_tool(start_utc=..., end_utc=...)、compute_point_cost_tool（Canary 请求入 Q2 canary_http_requests 单列排除）、attribute_flow_costs_tool 与 solve_inflection_tool 计算成本与拐点 R*/u*/N*，写入 WS/eval/e_full_metrics_and_cost.json。",
+    "E5": "汇总全量评估结果、O7 三层验收（L1/L2/L3，其中 L3 严格基于 tuned vs tuned）、2x2 四象限消融对照表、V2-OPT-1 冷热三维 p99（overall/warm/cold，主验收严格守混合 overall p99）以及 V2-OPT-2 逐负载点异步 Canary 闭合时延，生成 WS/eval/evaluation_report.md 并用 record_o6_case_note 写回最终实测台账。",
 }
 
 
@@ -69,9 +69,21 @@ def worker_prompt(
     feedback: list[dict[str, Any]],
     extra: str = "",
     fast_eval: bool = False,
+    no_official_tests: bool = False,
 ) -> str:
     stage_key = spec.stage or spec.id
     summary = STAGE_SUMMARIES.get(stage_key, f"完成阶段任务 {spec.id}（按你的系统角色说明执行）。")
+    if no_official_tests and stage_key == "A2":
+        summary = (
+            "【独立自生成功能测试模式（--no-official-tests / Track B 已启用）】：外部参考测试套件目录已被物理屏蔽，严禁访问或依赖任何外部预设测试套件！\n"
+            "1. 直接基于 `MONOLITH` 源码与 `WS/storage/monolith_profile.json`，独立在 `WS/tests/functional/` 编写 100% 端点覆盖的黑盒 E2E 契约测试套件（须覆盖全部公开/鉴权路由、H7 JWT 401/403 vs 200 隔离、400/404/409 错误语义、数据 CRUD 与状态流转、以及 C4 合规的异步效果公开只读 API 轮询断言，并支持 `BASE_URL` 环境变量与零外部测试框架重依赖一键执行）。\n"
+            "2. 在 `WS/storage/workload_profile.json` 中将 `mix_source` 设为 `synthesized_core_flow`，冻结全量业务请求类别与权重（权重和=1.0，`frozen=true`），定义业务结果单位与 `async_canary_specs`（V2-OPT-2 单跳异步 Canary 探针契约，轮询公开只读 API）。\n"
+            "3. 准备可复现种子数据与重置脚本（`WS/seed_data/`）及开环压测场景模板（`WS/loadtest/`）。该自生成测试套件将在 A4 针对真实部署的单体基线 `M-asg` 作为黄金 Oracle 跑通 100% PASS 后彻底冻结，作为 C3 与所有变体的唯一功能等价门禁。"
+        )
+    elif no_official_tests and stage_key == "A4":
+        summary += (
+            "\n\n【Track B Monolith-as-Oracle 黄金核验】：本次运行采用 A2 独立生成的 `WS/tests/functional/`，在开始标定压测前务必在真实 `M-asg` 上 100% 跑通所有用例以核验测试套件本身的正确性（确认零误报/零漏测），再锁 ASG=1 标定。"
+        )
     if fast_eval and stage_key in ("A4", "E_INIT", "D_LOCAL", "E_FULL"):
         summary += (
             "\n\n【快速真实 AWS 验证模式（--fast-eval 已启用）】：所有基础设施、部署、功能契约测试与 CloudWatch/REPORT 采集必须 100% 在真实 AWS us-east-1 执行，"
@@ -89,12 +101,17 @@ def worker_prompt(
                 next_r = 1
         summary += f"\n\n【当前 D_LOCAL 轮次】：第 `{next_r}` 轮，请将本轮调优并重部署实测后的诊断结果写入 `WS/eval/variants/{spec.variant or 'v0'}-round-{next_r}.json`。"
     variant_line = f"\n- VARIANT = {spec.variant}（请在对应架构分支/产物前缀下操作）" if spec.variant else ""
+    official_tests_line = (
+        "\n- OFFICIAL_TESTS_DIR = （已屏蔽，--no-official-tests 生效：禁止读取任何外部测试套件，须独立从单体源码构建 WS/tests/functional/）"
+        if no_official_tests
+        else f"\n- OFFICIAL_TESTS_DIR = {monolith.parents[1] / 'tests'}"
+    )
     scope = "、".join(spec.scope) or "（无）"
 
     sections = [
         f"TASK_ID: {spec.id}" + (f" (STAGE={spec.stage}, VARIANT={spec.variant})" if spec.variant else ""),
         f"这是 rsi-mono2esls 混合架构迁移流水线的任务，第 {attempt} 次尝试。",
-        f"## 绝对路径\n- MONOLITH = {monolith}\n- WS = {ws}\n- OFFICIAL_TESTS_DIR = {monolith.parents[1] / 'tests'}{variant_line}",
+        f"## 绝对路径\n- MONOLITH = {monolith}\n- WS = {ws}{official_tests_line}{variant_line}",
         "## 任务目标\n" + summary + (f"\n\n{extra.strip()}" if extra.strip() else ""),
     ]
     if stage_key in STAGE_SCHEMAS:

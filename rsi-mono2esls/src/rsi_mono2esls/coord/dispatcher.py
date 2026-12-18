@@ -89,6 +89,7 @@ class Dispatcher:
         stamp: Callable[[], dict[str, Any]] = harness.stamp,
         log: Callable[[str], None] = print,
         stop_after: str | None = None,
+        no_official_tests: bool = False,
     ):
         self.ws = Path(ws).resolve()
         self.coord = self.ws / "coord"
@@ -122,7 +123,23 @@ class Dispatcher:
         self.cases = Casebook(self.coord, self.events)
         self.running: dict[str, WorkerHandle] = {}
         self.waiting = False
+        self.no_official_tests = bool(no_official_tests)
         self.foreign_runs = other_run_dirs(self.ws, self.monolith)
+
+    def _official_tests_deny_rules(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """Physically block reading external Mono2Sls-artifacts/tests when --no-official-tests is enabled."""
+        if not self.no_official_tests or self.monolith is None:
+            return (), ()
+        deny_paths: list[str] = []
+        if len(self.monolith.parents) >= 2:
+            tests_dir = self.monolith.parents[1] / "tests"
+            deny_paths.append(str(tests_dir))
+        deny_cmds = (
+            "*Mono2Sls-artifacts/tests*",
+            "*Mono2Sls-artifacts\\tests*",
+            "*e2e-test-suite-*",
+        )
+        return tuple(deny_paths), deny_cmds
 
     # ------------------------------------------------------------------ setup / resume
 
@@ -141,6 +158,7 @@ class Dispatcher:
                 template=self.template.name,
                 max_workers=self.max_workers,
                 stop_after=self.stop_after,
+                no_official_tests=self.no_official_tests,
             )
             self.events.append("tool_baseline", baseline=self.guard.capture())
             self.shadow.init()
@@ -150,6 +168,8 @@ class Dispatcher:
         start = next((e for e in self.events.all() if e["type"] == "run_start"), None)
         if self.monolith is None and start:
             self.monolith = Path(start["monolith"])
+        if start and start.get("no_official_tests") and not self.no_official_tests:
+            self.no_official_tests = True
         baseline = next((e for e in self.events.all() if e["type"] == "tool_baseline"), None)
         if baseline:
             self.guard.load(baseline["baseline"])
@@ -313,6 +333,7 @@ class Dispatcher:
             for f in self.events.pending_feedback(spec.id)
         ]
         assert self.monolith is not None
+        extra_deny_read, extra_deny_cmds = self._official_tests_deny_rules()
         job = WorkerJob(
             task_id=spec.id,
             attempt=attempt,
@@ -327,12 +348,14 @@ class Dispatcher:
                 attempt,
                 feedback,
                 fast_eval=bool(getattr(self.flow, "fast_eval", False)),
+                no_official_tests=self.no_official_tests,
             ),
             scope=spec.scope,
             max_turns=spec.max_turns,
             timeout_s=spec.timeout_min * 60,
             variant=spec.variant or "",
-            deny_read=self.foreign_runs,
+            deny_read=self.foreign_runs + extra_deny_read,
+            deny_commands=extra_deny_cmds,
         )
         self.board.claim(spec.id, job.worker_name)
         snapshot = self.shadow.snapshot(f"before {spec.id} a{attempt}")

@@ -1,9 +1,40 @@
-"""k6 open-loop summary parser and per-business-category SLO evaluator (Q3.2)."""
+"""k6 open-loop summary parser and per-business-category SLO evaluator (Q3.2, V2-OPT-1, V2-OPT-2)."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from rsi_mono2esls.schemas import CategoryMetricResult, CategorySloEntry
+
+
+def classify_dominant_tail_cause(
+    p99_ms: float,
+    max_allowed_p99_ms: float,
+    p99_warm_ms: float | None,
+    p99_cold_ms: float | None,
+) -> Literal["cold_start", "warm_execution", "mixed", "within_budget"] | None:
+    """V2-OPT-1: Attribute tail latency SLO breach to cold_start, warm_execution, or mixed.
+
+    Primary SLO verdict remains strictly on mixed ``p99_ms <= max_allowed_p99_ms``.
+    This diagnostic label guides D-local tuning levers and E5 attribution tables.
+    """
+    if max_allowed_p99_ms <= 0:
+        return None
+    if p99_ms <= max_allowed_p99_ms:
+        return "within_budget"
+    if p99_warm_ms is None:
+        return None
+    if p99_warm_ms <= max_allowed_p99_ms:
+        return "cold_start"
+    if p99_cold_ms is not None and p99_cold_ms > p99_warm_ms * 1.5 and p99_ms >= p99_warm_ms * 1.2:
+        return "mixed"
+    return "warm_execution"
+
+
+def _opt_float(obs: dict[str, Any], *keys: str, digits: int = 3) -> float | None:
+    for k in keys:
+        if obs.get(k) is not None:
+            return round(float(obs[k]), digits)
+    return None
 
 
 def evaluate_k6_categories(
@@ -12,9 +43,11 @@ def evaluate_k6_categories(
     *,
     min_samples_per_category: int | None = None,
 ) -> tuple[bool, list[CategoryMetricResult]]:
-    """Evaluate per-category k6 scenario metrics against the point's relative SLO table.
+    """Evaluate per-category k6/probe scenario metrics against the point's relative SLO table.
 
-    ``raw_categories`` maps ``category_id`` -> ``{p50_ms, p95_ms, p99_ms, error_rate, throughput_rps, async_p99_s?, count?, insufficient_samples?}``.
+    Primary SLO hard verdict always uses mixed end-to-end ``p99_ms`` (V2-OPT-1).
+    Warm/cold diagnostics (``p99_warm_ms``, ``p99_cold_ms``, ``cold_start_rate``, ``dominant_tail_cause``)
+    and async canary metrics (``async_completion_p50_s/p95_s/p99_s``, ``async_completion_rate``) are passed through.
     A-OPT-5: When ``insufficient_samples`` is True (or ``count < min_samples_per_category``),
     the category is flagged ``insufficient_samples=True`` instead of auto-failing with ``+inf`` p99.
     """
@@ -64,10 +97,16 @@ def evaluate_k6_categories(
             insuff = True
 
         p99 = float(obs.get("p99_ms", 0.0))
+        p99_warm = _opt_float(obs, "p99_warm_ms", digits=3)
+        p99_cold = _opt_float(obs, "p99_cold_ms", digits=3)
+        cold_rate = _opt_float(obs, "cold_start_rate", digits=6)
         err = float(obs.get("error_rate", 0.0))
-        async_s = obs.get("async_p99_s")
-        async_val = float(async_s) if async_s is not None else None
+        async_p50 = _opt_float(obs, "async_completion_p50_s", "async_p50_s", digits=3)
+        async_p95 = _opt_float(obs, "async_completion_p95_s", "async_p95_s", digits=3)
+        async_val = _opt_float(obs, "async_completion_p99_s", "async_p99_s", digits=3)
+        async_rate = _opt_float(obs, "async_completion_rate", digits=6)
         ratio = round(p99 / slo.max_allowed_p99_ms, 4) if slo.max_allowed_p99_ms > 0 else None
+        tail_cause = classify_dominant_tail_cause(p99, slo.max_allowed_p99_ms, p99_warm, p99_cold)
 
         if insuff:
             err_ok = (sample_cnt == 0) or (err < slo.max_error_rate)
@@ -79,9 +118,16 @@ def evaluate_k6_categories(
                     p50_ms=round(float(obs.get("p50_ms", 0.0)), 3),
                     p95_ms=round(float(obs.get("p95_ms", 0.0)), 3),
                     p99_ms=round(p99, 3),
+                    p99_warm_ms=p99_warm,
+                    p99_cold_ms=p99_cold,
+                    cold_start_rate=cold_rate,
+                    dominant_tail_cause=tail_cause,
                     error_rate=round(err, 6),
                     throughput_rps=round(float(obs.get("throughput_rps", 0.0)), 3),
-                    async_completion_p99_s=round(async_val, 3) if async_val is not None else None,
+                    async_completion_p50_s=async_p50,
+                    async_completion_p95_s=async_p95,
+                    async_completion_p99_s=async_val,
+                    async_completion_rate=async_rate,
                     slo_passed=err_ok,
                     sample_count=sample_cnt,
                     insufficient_samples=True,
@@ -106,9 +152,16 @@ def evaluate_k6_categories(
                 p50_ms=round(float(obs.get("p50_ms", 0.0)), 3),
                 p95_ms=round(float(obs.get("p95_ms", 0.0)), 3),
                 p99_ms=round(p99, 3),
+                p99_warm_ms=p99_warm,
+                p99_cold_ms=p99_cold,
+                cold_start_rate=cold_rate,
+                dominant_tail_cause=tail_cause,
                 error_rate=round(err, 6),
                 throughput_rps=round(float(obs.get("throughput_rps", 0.0)), 3),
-                async_completion_p99_s=round(async_val, 3) if async_val is not None else None,
+                async_completion_p50_s=async_p50,
+                async_completion_p95_s=async_p95,
+                async_completion_p99_s=async_val,
+                async_completion_rate=async_rate,
                 slo_passed=passed,
                 sample_count=sample_cnt,
                 insufficient_samples=False,

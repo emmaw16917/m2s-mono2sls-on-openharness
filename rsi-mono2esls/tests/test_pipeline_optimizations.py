@@ -8,11 +8,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
 from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
 from rsi_mono2esls.aws_ops.bench_driver import (
     normalize_cw_1m_cpu_bucket,
     populate_fixture_pool_concurrent,
     run_bench_sweep,
+    run_standard_load_point,
 )
 from rsi_mono2esls.aws_ops.c3_probes import (
     verify_apigw_route_parity,
@@ -30,14 +32,18 @@ from rsi_mono2esls.aws_ops.in_region_loadgen import (
     run_adaptive_steady_load,
     run_event_driven_burst_load,
 )
+from rsi_mono2esls.coord.dispatcher import Dispatcher
 from rsi_mono2esls.coord.flow import HybridMigrationFlow
 from rsi_mono2esls.coord.prompts import worker_prompt
 from rsi_mono2esls.coord.template import TaskSpec
+from rsi_mono2esls.coord.workers import WorkerJob, worker_settings
 from rsi_mono2esls.cost.calculator import compute_hourly_cost_from_usage
 from rsi_mono2esls.cost.inflection import select_fair_winner_and_ablation
 from rsi_mono2esls.engine.b4_validator import estimate_first_order_cost
-from rsi_mono2esls.metrics.k6_parser import evaluate_k6_categories
+from rsi_mono2esls.metrics.cloudwatch import parse_lambda_report_lines
+from rsi_mono2esls.metrics.k6_parser import classify_dominant_tail_cause, evaluate_k6_categories
 from rsi_mono2esls.schemas import (
+    AsyncCanarySpec,
     BaselineSpec,
     BusinessFlowSpec,
     CalibrationReport,
@@ -484,3 +490,226 @@ def test_a_opt_1_2_3_e_opt_1_and_c_opt_3_builtin_drivers(tmp_path: Path) -> None
     spec = TaskSpec(id="C1_v0", runner="agent", role="rsi-developer", stage="C1", variant="v0", max_turns=300, timeout_min=180)
     prompt_txt = worker_prompt(spec, tmp_path, tmp_path / "mono" / "app", attempt=1, feedback=[])
     assert "300" in prompt_txt and "15 轮" in prompt_txt
+
+
+def test_v2_opt_1_warm_cold_overall_p99_and_cloudwatch_init_percentiles() -> None:
+    # 1. Shard merge splits warm vs cold samples accurately while keeping mixed overall p99 as primary
+    shards = [
+        {
+            "categories": {
+                "checkout": {
+                    "count": 100,
+                    "errors": 0,
+                    "p50_ms": 40.0,
+                    "p95_ms": 50.0,
+                    "p99_ms": 600.0,
+                    "samples_ms": [40.0] * 98 + [580.0, 620.0],
+                    "warm_samples_ms": [40.0] * 98,
+                    "cold_samples_ms": [580.0, 620.0],
+                    "warm_count": 98,
+                    "cold_count": 2,
+                    "tagged_count": 100,
+                }
+            }
+        },
+        {
+            "categories": {
+                "checkout": {
+                    "count": 100,
+                    "errors": 0,
+                    "p50_ms": 42.0,
+                    "p95_ms": 45.0,
+                    "p99_ms": 50.0,
+                    "samples_ms": [42.0] * 99 + [550.0],
+                    "warm_samples_ms": [42.0] * 99,
+                    "cold_samples_ms": [550.0],
+                    "warm_count": 99,
+                    "cold_count": 1,
+                    "tagged_count": 100,
+                }
+            }
+        },
+    ]
+    merged = merge_shard_category_metrics(shards, ["checkout"], elapsed_s=60.0)
+    co = merged["checkout"]
+    assert co["p99_ms"] == 550.0
+    assert co["p99_warm_ms"] == 42.0
+    assert co["p99_cold_ms"] == 620.0
+    assert co["cold_start_rate"] == pytest.approx(3 / 200, abs=1e-6)
+
+    # 2. Primary SLO verdict stays strictly on mixed p99_ms (fails at 250ms budget), while tail cause = cold_start!
+    slos = [CategorySloEntry(category_id="checkout", critical_path=True, ref_p99_ms=50.0, max_allowed_p99_ms=250.0)]
+    all_ok, rows = evaluate_k6_categories(merged, slos)
+    assert all_ok is False
+    assert rows[0].slo_passed is False
+    assert rows[0].p99_warm_ms == 42.0
+    assert rows[0].p99_cold_ms == 620.0
+    assert rows[0].dominant_tail_cause == "cold_start"
+
+    # 3. Dominant tail cause classification covers all 4 states
+    assert classify_dominant_tail_cause(100.0, 250.0, 90.0, 400.0) == "within_budget"
+    assert classify_dominant_tail_cause(500.0, 250.0, 80.0, 600.0) == "cold_start"
+    assert classify_dominant_tail_cause(350.0, 250.0, 340.0, 400.0) == "warm_execution"
+    assert classify_dominant_tail_cause(500.0, 250.0, 300.0, 700.0) == "mixed"
+
+    # 4. CloudWatch REPORT parser computes p50_init_ms & p99_init_ms
+    lines = [
+        "REPORT RequestId: r1 Duration: 40.0 ms Billed Duration: 41 ms Memory Size: 512 MB Max Memory Used: 120 MB Init Duration: 220.5 ms",
+        "REPORT RequestId: r2 Duration: 35.0 ms Billed Duration: 36 ms Memory Size: 512 MB Max Memory Used: 122 MB",
+        "REPORT RequestId: r3 Duration: 42.0 ms Billed Duration: 43 ms Memory Size: 512 MB Max Memory Used: 125 MB Init Duration: 410.0 ms",
+    ]
+    cw = parse_lambda_report_lines(lines)
+    assert cw.cold_starts == 2
+    assert cw.p50_init_ms == 410.0
+    assert cw.p99_init_ms == 410.0
+    assert "p99_init_ms" in cw.to_dict()
+
+
+def test_v2_opt_2_async_canary_probe_and_q2_cost_isolation(tmp_path: Path) -> None:
+    # Simulate async convergence: trigger returns orderId, poll #1 returns 404, poll #2 returns 200 with orderId
+    state = {"polls": {}, "clock": 0.0}
+
+    def _fake_clock() -> float:
+        return state["clock"]
+
+    def _fake_sleep(dt: float) -> None:
+        state["clock"] += dt
+
+    def _fake_http(method: str, url: str, headers: dict[str, str], body: Any, timeout_s: float) -> tuple[int, str]:
+        assert headers.get("X-RSI-Canary") == "1"
+        if method == "POST" and url.endswith("/api/orders"):
+            oid = f"ord-{len(state['polls']) + 1}"
+            state["polls"][oid] = 0
+            return 201, json.dumps({"order": {"id": oid}})
+        if method == "GET" and "/api/warehouse/packaging-requests/" in url:
+            oid = url.rsplit("/", 1)[-1]
+            state["polls"][oid] = state["polls"].get(oid, 0) + 1
+            if state["polls"][oid] < 2:
+                return 404, "{}"
+            return 200, json.dumps({"orderId": oid, "status": "PENDING"})
+        return 500, "unexpected"
+
+    spec = AsyncCanarySpec(
+        canary_id="ASYNC-01",
+        category_id="checkout-order-intake",
+        trigger_method="POST",
+        trigger_path="/api/orders",
+        trigger_body={"sku": "book-1", "qty": 1},
+        extract_id_path="order.id",
+        poll_method="GET",
+        poll_path_template="/api/warehouse/packaging-requests/{id}",
+        expect_status=200,
+        expect_json_contains_id=True,
+        poll_interval_ms=100,
+        timeout_s=5.0,
+        canary_rps=1.0,
+    )
+
+    canary_res = run_async_canary_probe(
+        "http://example.test",
+        [spec],
+        duration_s=2.0,
+        http_caller=_fake_http,
+        sleep_fn=_fake_sleep,
+        clock_fn=_fake_clock,
+    )
+    cat_m = canary_res["by_category"]["checkout-order-intake"]
+    assert cat_m["triggered_count"] == 2
+    assert cat_m["completed_count"] == 2
+    assert cat_m["async_completion_rate"] == 1.0
+    assert cat_m["async_completion_p99_s"] is not None
+    assert canary_res["q2_canary_requests_total"] == 6  # 2 triggers + 4 polls
+
+    # Concurrent integration inside run_standard_load_point feeds async_completion_p99_s into SLO evaluation
+    cal = CalibrationReport(
+        slope_u_per_rps=0.2,
+        intercept_u_pct=2.0,
+        r_max_rps=100.0,
+        load_points_rps={"L4": 100.0},
+        steady_slos_by_point={
+            "L4": [
+                CategorySloEntry(
+                    category_id="checkout-order-intake",
+                    critical_path=True,
+                    ref_p99_ms=60.0,
+                    max_allowed_p99_ms=250.0,
+                    is_async=True,
+                    ref_async_s=1.0,
+                    max_allowed_async_s=10.0,
+                )
+            ]
+        },
+        burst_slos_anchored_l4=[],
+        monolith_hourly_fixed_cost_usd=0.1,
+    )
+    pt = run_standard_load_point(
+        run_tag="demo",
+        point_label="L4",
+        base_url="http://example.test",
+        target_rps=50.0,
+        scenarios=[{"category_id": "checkout-order-intake"}],
+        calibration=cal,
+        duration_s=2.0,
+        canary_specs=[spec],
+        canary_runner=lambda u, sp, d: canary_res,
+        load_runner=lambda lbl, rps, dur, sc: {
+            "total_sent": 100,
+            "elapsed_s": dur,
+            "categories": {
+                "checkout-order-intake": {"p50_ms": 30.0, "p95_ms": 50.0, "p99_ms": 80.0, "error_rate": 0.0, "throughput_rps": 50.0, "count": 100}
+            },
+        },
+    )
+    assert pt["all_slo_passed"] is True
+    assert pt["q2_canary_requests_total"] == 6
+    assert pt["category_results"][0]["async_completion_p99_s"] == cat_m["async_completion_p99_s"]
+    assert pt["category_results"][0]["async_completion_rate"] == 1.0
+
+    # Q2 cost isolation: canary_http_requests billed in excluded_observability_hourly_usd, NEVER in included_total_hourly_usd
+    cost = compute_hourly_cost_from_usage(
+        {"apigw_http_requests": 10000, "canary_http_requests": 500, "loadgen_hours": 0.0},
+        window_seconds=3600.0,
+    )
+    assert "async_canary_probe" in cost.excluded_details_hourly_usd
+    assert cost.excluded_details_hourly_usd["async_canary_probe"] == pytest.approx(500 * 1e-6, abs=1e-9)
+    assert cost.included_total_hourly_usd == pytest.approx(10000 * 1e-6, abs=1e-9)
+
+
+def test_v2_opt_3_no_official_tests_hard_isolation(tmp_path: Path) -> None:
+    mono_root = tmp_path / "Mono2Sls-artifacts" / "mono_benchmark" / "bookstore"
+    tests_dir = tmp_path / "Mono2Sls-artifacts" / "tests"
+    mono_root.mkdir(parents=True)
+    tests_dir.mkdir(parents=True)
+    ws = tmp_path / "runs" / "bookstore-iso"
+
+    disp = Dispatcher(ws=ws, monolith=mono_root, no_official_tests=True)
+    deny_read, deny_cmds = disp._official_tests_deny_rules()
+    assert str(tests_dir) in deny_read
+    assert "*e2e-test-suite-*" in deny_cmds
+
+    job = WorkerJob(
+        task_id="A2",
+        attempt=1,
+        role="rsi-workload",
+        ws=ws,
+        coord_dir=ws / "coord",
+        system_prompt="sys",
+        prompt="p",
+        scope=("tests/functional/**",),
+        max_turns=100,
+        timeout_s=3600,
+        deny_read=deny_read,
+        deny_commands=deny_cmds,
+    )
+    settings = worker_settings(job, [])
+    patterns = [r["pattern"] for r in settings["permission"]["path_rules"] if r.get("allow") is False]
+    assert any("tests" in p for p in patterns)
+    assert "*e2e-test-suite-*" in settings["permission"]["denied_commands"]
+    assert "*Mono2Sls-artifacts/tests*" in settings["permission"]["denied_commands"]
+
+    spec_a2 = TaskSpec(id="A2", runner="agent", role="rsi-workload", stage="A2", max_turns=150, timeout_min=120)
+    prompt_a2 = worker_prompt(spec_a2, ws, mono_root, attempt=1, feedback=[], no_official_tests=True)
+    assert "Track B" in prompt_a2
+    assert "synthesized_core_flow" in prompt_a2
+    assert str(tests_dir) not in prompt_a2
+

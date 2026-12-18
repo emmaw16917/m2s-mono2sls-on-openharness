@@ -9,6 +9,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
 from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
 from rsi_mono2esls.aws_ops.c3_probes import (
     verify_apigw_route_parity,
@@ -162,12 +163,17 @@ def run_in_region_load_point(
     scenarios_path: str = "",
     region: str = "us-east-1",
     adaptive: bool = False,
+    canary_specs_path: str = "",
 ) -> str:
     """Execute a strict open-loop constant-arrival-rate load point from inside `us-east-1` (<2ms in-region RTT).
 
     C-OPT-2: Pass ``scenarios_path`` (file path to scenarios.json) instead of inlining large 440 KB JSON payloads.
     A-OPT-5: Set ``adaptive=True`` to stop dynamically once CW buckets, min samples, and p99 converge.
+    V2-OPT-2: Pass ``canary_specs_path`` (JSON list of AsyncCanarySpec, or workload_profile.json) to run low-rate
+    C4-compliant async canary probing concurrently under live load without perturbing main arrival rate.
     """
+    import concurrent.futures
+
     ws = _ws()
     if scenarios_path:
         p = Path(scenarios_path)
@@ -179,16 +185,27 @@ def run_in_region_load_point(
     else:
         raise ValueError("Provide either scenarios_path or scenarios_json")
 
-    if adaptive:
-        res = run_adaptive_steady_load(
-            run_tag=ws.name,
-            base_url=base_url,
-            target_rps=float(target_rps),
-            scenarios=scenarios,
-            region=region,
-        )
-    else:
-        res = run_in_region_open_loop_load(
+    canary_specs: list[dict] = []
+    if canary_specs_path:
+        cp = Path(canary_specs_path)
+        if not cp.is_absolute():
+            cp = ws / cp
+        raw_c = json.loads(cp.read_text(encoding="utf-8"))
+        if isinstance(raw_c, dict) and isinstance(raw_c.get("async_canary_specs"), list):
+            canary_specs = raw_c["async_canary_specs"]
+        elif isinstance(raw_c, list):
+            canary_specs = raw_c
+
+    def _run_main() -> dict:
+        if adaptive:
+            return run_adaptive_steady_load(
+                run_tag=ws.name,
+                base_url=base_url,
+                target_rps=float(target_rps),
+                scenarios=scenarios,
+                region=region,
+            )
+        return run_in_region_open_loop_load(
             run_tag=ws.name,
             base_url=base_url,
             target_rps=float(target_rps),
@@ -196,6 +213,53 @@ def run_in_region_load_point(
             scenarios=scenarios,
             region=region,
         )
+
+    if canary_specs:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            f_main = pool.submit(_run_main)
+            f_can = pool.submit(run_async_canary_probe, base_url, canary_specs, float(duration_s))
+            res = f_main.result()
+            canary_res = f_can.result()
+        cats = res.setdefault("categories", {})
+        for cid, cmetrics in (canary_res.get("by_category") or {}).items():
+            entry = cats.setdefault(
+                cid,
+                {"p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0, "error_rate": 0.0, "throughput_rps": 0.0, "count": 0},
+            )
+            for k in ("async_completion_p50_s", "async_completion_p95_s", "async_completion_p99_s", "async_completion_rate"):
+                if cmetrics.get(k) is not None:
+                    entry[k] = cmetrics[k]
+            if cmetrics.get("async_completion_p99_s") is not None:
+                entry["async_p99_s"] = cmetrics["async_completion_p99_s"]
+        res["async_canary"] = canary_res
+        res["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
+    else:
+        res = _run_main()
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def run_async_canary_tool(
+    base_url: str,
+    duration_s: float = 60.0,
+    canary_specs_json: str = "",
+    canary_specs_path: str = "",
+) -> str:
+    """V2-OPT-2: Run low-rate (1-2 rps) C4-compliant async canary probes against public read APIs and report Q2 request count."""
+    ws = _ws()
+    if canary_specs_path:
+        cp = Path(canary_specs_path)
+        if not cp.is_absolute():
+            cp = ws / cp
+        raw_c = json.loads(cp.read_text(encoding="utf-8"))
+        specs = raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
+    elif canary_specs_json:
+        specs = json.loads(canary_specs_json)
+    else:
+        wl_p = ws / "storage" / "workload_profile.json"
+        raw_wl = json.loads(wl_p.read_text(encoding="utf-8"))
+        specs = raw_wl.get("async_canary_specs") or []
+    res = run_async_canary_probe(base_url, specs, float(duration_s))
     return json.dumps(res, ensure_ascii=False)
 
 

@@ -139,6 +139,11 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         print("Provide --points or ensure storage/calibration_report.json exists", file=sys.stderr)
         return EXIT_ERROR
 
+    canary_specs = None
+    if getattr(args, "canary_specs", ""):
+        raw_c = json.loads(Path(args.canary_specs).read_text(encoding="utf-8"))
+        canary_specs = raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
+
     res = run_bench_sweep(
         run_tag=ws.name,
         base_url=args.base_url,
@@ -149,6 +154,7 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         region=args.region,
         duration_s=args.duration_s,
         adaptive=args.adaptive,
+        canary_specs=canary_specs,
     )
     print(json.dumps({"executed": res["executed_points"], "reused": res["reused_points"]}, ensure_ascii=False, indent=2))
     return EXIT_DONE
@@ -179,6 +185,11 @@ def main(argv: list[str] | None = None) -> int:
         "--parallel-c1",
         action="store_true",
         help="C-OPT-1: Expand C1_v0 into shared + parallel per-unit workers after B4 closes",
+    )
+    p_run.add_argument(
+        "--no-official-tests",
+        action="store_true",
+        help="Physically block Mono2Sls-artifacts/tests so A2 independently synthesizes E2E contract tests from monolith source (Track B)",
     )
 
     p_status = sub.add_parser("status", help="Show task board status")
@@ -224,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
     p_sweep.add_argument("--adaptive", action="store_true")
+    p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
     p_sweep.add_argument("--region", default="us-east-1")
 
     args = parser.parse_args(argv)
@@ -257,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         poll_s=args.poll,
         handler=not args.no_handler,
         stop_after=args.stop_after,
+        no_official_tests=args.no_official_tests,
     )
     return dispatcher.run()
 

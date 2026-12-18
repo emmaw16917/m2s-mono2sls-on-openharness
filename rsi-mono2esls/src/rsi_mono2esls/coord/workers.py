@@ -37,6 +37,7 @@ class WorkerJob:
     variant: str = ""
     read_coord: bool = False
     deny_read: tuple[str, ...] = ()
+    deny_commands: tuple[str, ...] = ()
 
     @property
     def run_dir(self) -> Path:
@@ -213,11 +214,19 @@ def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
         {"pattern": f"{PACKAGE_ROOT}/tests/*", "allow": False, "access": "write"},
         {"pattern": f"{home}/.openharness/*", "allow": False, "access": "write"},
     ]
-    path_rules += [{"pattern": f"{d}/*", "allow": False} for d in job.deny_read]
+    seen_deny: set[str] = set()
+    for d in job.deny_read:
+        for pat in (f"{d}/*", d, f"{d.replace(os.sep, '/')}/*", d.replace(os.sep, "/")):
+            if pat not in seen_deny:
+                seen_deny.add(pat)
+                path_rules.append({"pattern": pat, "allow": False})
     denied_commands: list[str] = []
     if not job.read_coord:
         path_rules.insert(0, {"pattern": f"{ws}/coord/*", "allow": False})
         denied_commands = ["*/coord/*", "*\\coord\\*"]
+    for cmd_pat in job.deny_commands:
+        if cmd_pat not in denied_commands:
+            denied_commands.append(cmd_pat)
     writable = (
         [f"{ws}/{pattern.replace('**', '*')}" for pattern in job.scope]
         + [

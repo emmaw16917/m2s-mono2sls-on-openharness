@@ -101,6 +101,30 @@ class BusinessFlowSpec(BaseModel):
     t_func_override_s: float | None = None
 
 
+class AsyncCanarySpec(BaseModel):
+    """V2-OPT-2: Declarative single-hop async edge contract for low-rate C4-compliant Canary probing."""
+
+    canary_id: str
+    category_id: str
+    description: str = ""
+    trigger_method: str = "POST"
+    trigger_path: str
+    trigger_headers: dict[str, str] = Field(default_factory=dict)
+    trigger_body: Any = None
+    extract_id_path: str = ""
+    poll_method: str = "GET"
+    poll_path_template: str
+    poll_headers: dict[str, str] = Field(default_factory=dict)
+    expect_status: int = 200
+    expect_json_path: str = ""
+    expect_json_equals: Any = None
+    expect_json_contains_id: bool = False
+    expect_numeric_delta: bool = False
+    poll_interval_ms: int = Field(default=75, ge=25, le=2000)
+    timeout_s: float = Field(default=60.0, gt=0.0)
+    canary_rps: float = Field(default=1.0, gt=0.0, le=5.0)
+
+
 class WorkloadProfile(BaseModel):
     """A2 deliverable: storage/workload_profile.json."""
 
@@ -113,6 +137,7 @@ class WorkloadProfile(BaseModel):
     reset_strategy: Literal["snapshot_restore", "cleanup_hook", "annotated_delta"] = "snapshot_restore"
     categories: list[RequestCategorySpec]
     business_flows: list[BusinessFlowSpec]
+    async_canary_specs: list[AsyncCanarySpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_weights(self) -> "WorkloadProfile":
@@ -303,9 +328,16 @@ class CategoryMetricResult(BaseModel):
     p50_ms: float
     p95_ms: float
     p99_ms: float
+    p99_warm_ms: float | None = None
+    p99_cold_ms: float | None = None
+    cold_start_rate: float | None = None
+    dominant_tail_cause: Literal["cold_start", "warm_execution", "mixed", "within_budget"] | None = None
     error_rate: float
     throughput_rps: float
+    async_completion_p50_s: float | None = None
+    async_completion_p95_s: float | None = None
     async_completion_p99_s: float | None = None
+    async_completion_rate: float | None = None
     slo_passed: bool = True
     sample_count: int | None = None
     insufficient_samples: bool = False
