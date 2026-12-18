@@ -637,7 +637,7 @@ class HybridMigrationFlow:
                             deps=("C1_v0_shared",),
                             scope=(
                                 f"output/repo/services/{uid}/**",
-                                f"output/repo/tests/test_{safe_uid}*.py",
+                                f"output/repo/tests/test_{safe_uid}*",
                                 f"storage/stage_reports/{tid}.json",
                             ),
                             check=(),

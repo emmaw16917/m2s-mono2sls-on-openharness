@@ -713,3 +713,94 @@ def test_v2_opt_3_no_official_tests_hard_isolation(tmp_path: Path) -> None:
     assert "synthesized_core_flow" in prompt_a2
     assert str(tests_dir) not in prompt_a2
 
+
+def test_parallel_workers_shadow_write_scope_isolation(tmp_path: Path) -> None:
+    """Parallel C1 unit workers sharing one Shadow git repo must never revert each other's in-scope files."""
+    from rsi_mono2esls.coord.template import Template
+    from rsi_mono2esls.coord.workers import WorkerHandle
+
+    ws = tmp_path / "run-parallel"
+    mono = tmp_path / "mono"
+    mono.mkdir()
+
+    spec_best = TaskSpec(
+        id="C1_v0_u_U-bestsellers",
+        runner="agent",
+        role="rsi-developer",
+        stage="C1_UNIT",
+        variant="v0",
+        scope=("output/repo/services/U-bestsellers/**", "storage/stage_reports/C1_v0_u_U-bestsellers.json"),
+    )
+    spec_cat = TaskSpec(
+        id="C1_v0_u_U-catalog",
+        runner="agent",
+        role="rsi-developer",
+        stage="C1_UNIT",
+        variant="v0",
+        scope=("output/repo/services/U-catalog/**", "storage/stage_reports/C1_v0_u_U-catalog.json"),
+    )
+    tpl = Template(name="parallel-test", tasks=(spec_best, spec_cat))
+
+    class _NoopGuard:
+        def capture(self) -> dict[str, Any]:
+            return {}
+        def load(self, baseline: dict[str, Any]) -> None:
+            pass
+        def violations(self) -> dict[str, list[str]]:
+            return {"repo_new": [], "repo_changed": [], "agents": []}
+        def revert(self, paths: list[str]) -> None:
+            pass
+
+    disp = Dispatcher(ws=ws, monolith=mono, template=tpl, guard=_NoopGuard(), max_workers=2, handler=False)  # type: ignore[arg-type]
+    disp.setup()
+
+    # Pre-existing file outside both scopes (must remain protected!)
+    plan_file = ws / "storage" / "migration_plan.json"
+    plan_file.parent.mkdir(parents=True, exist_ok=True)
+    plan_file.write_text('{"v": 1}', encoding="utf-8")
+
+    # Simulate both workers spawning concurrently
+    snap_best = disp.shadow.snapshot("before bestsellers a1")
+    disp.board.claim(spec_best.id, "dev-best")
+    ev_best = disp.events.append("spawn", task=spec_best.id, attempt=1, snapshot=snap_best)
+
+    snap_cat = disp.shadow.snapshot("before catalog a1")
+    disp.board.claim(spec_cat.id, "dev-cat")
+    ev_cat = disp.events.append("spawn", task=spec_cat.id, attempt=1, snapshot=snap_cat)
+    disp.running[spec_cat.id] = WorkerHandle(spec_cat.id, 1, "dev-cat", 99999, 0.0, 3600.0, ws / "coord" / "run" / "cat")
+
+    # Both workers write inside their own scopes concurrently
+    f_best = ws / "output" / "repo" / "services" / "U-bestsellers" / "handler.js"
+    f_best.parent.mkdir(parents=True, exist_ok=True)
+    f_best.write_text("module.exports = 'best';", encoding="utf-8")
+
+    f_cat = ws / "output" / "repo" / "services" / "U-catalog" / "app.js"
+    f_cat.parent.mkdir(parents=True, exist_ok=True)
+    f_cat.write_text("module.exports = 'cat';", encoding="utf-8")
+
+    # 1. U-bestsellers finishes first while U-catalog is still running -> MUST pass & keep U-catalog's file!
+    disp.board.set_status(spec_best.id, "checking")
+    disp._evaluate(spec_best, 1, {"status": "submitted", "summary": "ok"}, snap_best, timed_out=False, spawn_seq=ev_best["seq"])
+    assert disp.board.status(spec_best.id) == "closed"
+    assert f_best.is_file() and f_cat.is_file()
+
+    # 2. U-catalog finishes after U-bestsellers closed -> MUST ALSO pass & keep both files!
+    del disp.running[spec_cat.id]
+    disp.board.set_status(spec_cat.id, "checking")
+    disp._evaluate(spec_cat, 1, {"status": "submitted", "summary": "ok"}, snap_cat, timed_out=False, spawn_seq=ev_cat["seq"])
+    assert disp.board.status(spec_cat.id) == "closed"
+    assert f_best.is_file() and f_cat.is_file()
+
+    # 3. Truly illegal write outside ALL scopes is still caught & reverted without touching sibling files
+    snap_chk = disp.shadow.snapshot("before illegal check")
+    plan_file.write_text('{"v": 999}', encoding="utf-8")
+    disp.board.reopen(spec_cat.id)
+    disp.board.claim(spec_cat.id, "dev-cat-2")
+    ev_cat2 = disp.events.append("spawn", task=spec_cat.id, attempt=2, snapshot=snap_chk)
+    disp.board.set_status(spec_cat.id, "checking")
+    disp._evaluate(spec_cat, 2, {"status": "submitted", "summary": "oops"}, snap_chk, timed_out=False, spawn_seq=ev_cat2["seq"])
+    assert disp.board.status(spec_cat.id) != "closed"
+    assert plan_file.read_text(encoding="utf-8") == '{"v": 1}'
+    assert f_best.is_file() and f_cat.is_file()
+
+

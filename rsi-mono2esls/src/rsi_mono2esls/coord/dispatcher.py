@@ -205,7 +205,14 @@ class Dispatcher:
                 self.events.append("status", task=task_id, to="open", reason="reconcile: no live worker")
             elif status == "checking" and spawn and not self._open_case_for(task_id):
                 sub = _read_json(submission_path(self.coord, task_id, spawn["attempt"]))
-                self._evaluate(self._spec(task_id), spawn["attempt"], sub, spawn["snapshot"], timed_out=False)
+                self._evaluate(
+                    self._spec(task_id),
+                    spawn["attempt"],
+                    sub,
+                    spawn["snapshot"],
+                    timed_out=False,
+                    spawn_seq=int(spawn.get("seq", 0)),
+                )
             elif status == "checking" and not spawn and not self._open_case_for(task_id):
                 self.board.report_gate(task_id, False)
                 self.board.set_status(task_id, "rework")
@@ -461,7 +468,48 @@ class Dispatcher:
             return
         assert spawn is not None
         self.board.set_status(task_id, "checking")
-        self._evaluate(self._spec(task_id), attempt, sub, spawn["snapshot"], timed_out)
+        self._evaluate(
+            self._spec(task_id),
+            attempt,
+            sub,
+            spawn["snapshot"],
+            timed_out,
+            spawn_seq=int(spawn.get("seq", 0)),
+        )
+
+    def _concurrent_peer_scopes(self, task_id: str, spawn_seq: int) -> tuple[str, ...]:
+        """Collect write-scope patterns of sibling tasks that overlapped in time with this attempt.
+
+        Prevents parallel workers (--max-workers > 1) sharing a single Shadow git worktree from
+        misclassifying each other's in-scope files as out-of-scope violations and mutually reverting them.
+        """
+        peer_ids: set[str] = {
+            h.task_id
+            for h in self.running.values()
+            if h.kind == "task" and h.task_id != task_id
+        }
+        if spawn_seq > 0:
+            for ev in self.events.all():
+                seq = int(ev.get("seq", 0))
+                if seq < spawn_seq:
+                    continue
+                et = ev.get("type")
+                peer = ev.get("task")
+                if not peer or peer == task_id:
+                    continue
+                if et in ("spawn", "worker_exit", "checks", "status", "action_start"):
+                    peer_ids.add(str(peer))
+
+        scopes: list[str] = []
+        for pid in sorted(peer_ids):
+            try:
+                peer_spec = self._spec(pid)
+            except KeyError:
+                continue
+            for pat in peer_spec.scope:
+                if pat not in scopes:
+                    scopes.append(pat)
+        return tuple(scopes)
 
     def _evaluate(
         self,
@@ -470,10 +518,26 @@ class Dispatcher:
         sub: dict[str, Any] | None,
         snapshot: str,
         timed_out: bool,
+        spawn_seq: int = 0,
     ) -> None:
         results: list[CheckResult] = []
         changes = self.shadow.changes(snapshot)
-        outside = [(s, p) for s, p in changes if not in_scope(p, spec.scope) and not in_scope(p, ALWAYS_ALLOWED)]
+        peer_scopes = self._concurrent_peer_scopes(spec.id, spawn_seq)
+        peer_ignored = [
+            (s, p)
+            for s, p in changes
+            if not in_scope(p, spec.scope)
+            and not in_scope(p, ALWAYS_ALLOWED)
+            and bool(peer_scopes)
+            and in_scope(p, peer_scopes)
+        ]
+        outside = [
+            (s, p)
+            for s, p in changes
+            if not in_scope(p, spec.scope)
+            and not in_scope(p, ALWAYS_ALLOWED)
+            and not (bool(peer_scopes) and in_scope(p, peer_scopes))
+        ]
         if outside:
             self.shadow.restore(snapshot, outside)
             shown = [p for _, p in outside]
@@ -487,7 +551,9 @@ class Dispatcher:
                 )
             )
         else:
-            results.append(CheckResult("write_scope", True, f"{len(changes)} changes, all in scope"))
+            own_cnt = len(changes) - len(peer_ignored)
+            note = f" ({len(peer_ignored)} concurrent-peer paths ignored)" if peer_ignored else ""
+            results.append(CheckResult("write_scope", True, f"{own_cnt} changes, all in scope{note}"))
 
         tools = self.guard.violations()
         if tools["repo_new"]:
