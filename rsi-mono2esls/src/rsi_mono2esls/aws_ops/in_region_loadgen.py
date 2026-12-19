@@ -700,6 +700,51 @@ def collect_asg_1m_cpu_metrics(
     }
 
 
+def collect_cwagent_memory_metrics(
+    asg_name: str,
+    cw_namespace: str = "RSI/Baseline",
+    lookback_minutes: int = 10,
+    region: str = "us-east-1",
+    *,
+    start_utc: str | None = None,
+    end_utc: str | None = None,
+) -> dict[str, Any]:
+    """V3-OPT-5: Fetch 1-minute CloudWatch Agent memory metrics (`mem_used_percent` / `mem_free`) for an ASG."""
+    import boto3
+
+    cw = boto3.client("cloudwatch", region_name=region)
+    end_t = _parse_utc_iso(end_utc) if end_utc else datetime.now(timezone.utc)
+    start_t = _parse_utc_iso(start_utc) if start_utc else (end_t - timedelta(minutes=max(2, lookback_minutes)))
+
+    def _fetch(metric_name: str) -> list[dict[str, Any]]:
+        resp = cw.get_metric_statistics(
+            Namespace=cw_namespace,
+            MetricName=metric_name,
+            Dimensions=[{"Name": "AutoScalingGroupName", "Value": asg_name}],
+            StartTime=start_t,
+            EndTime=end_t,
+            Period=60,
+            Statistics=["Average", "Maximum"],
+        )
+        return sorted(resp.get("Datapoints") or [], key=lambda d: d["Timestamp"])
+
+    used_pts = _fetch("mem_used_percent")
+    free_pts = _fetch("mem_free")
+    used_pct = [round(float(p["Average"]), 2) for p in used_pts]
+    free_ratio = [round(max(0.0, min(1.0, (100.0 - u) / 100.0)), 4) for u in used_pct]
+    return {
+        "asg_name": asg_name,
+        "cw_namespace": cw_namespace,
+        "start_utc": start_t.isoformat(),
+        "end_utc": end_t.isoformat(),
+        "datapoint_count": len(used_pts),
+        "mem_used_1m_pct": used_pct,
+        "mem_free_ratio_1m": free_ratio,
+        "mem_free_bytes_1m": [round(float(p["Average"]), 1) for p in free_pts],
+        "min_mem_free_ratio_1m": min(free_ratio) if free_ratio else None,
+    }
+
+
 def collect_lambda_reports_from_cloudwatch(
     function_names: list[str],
     lookback_minutes: int = 10,

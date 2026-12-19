@@ -11,6 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
 from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
+from rsi_mono2esls.aws_ops.bundler_scaffold import generate_bundler_scaffold
 from rsi_mono2esls.aws_ops.c3_probes import (
     verify_apigw_route_parity,
     verify_h7_auth_isolation,
@@ -24,6 +25,7 @@ from rsi_mono2esls.aws_ops.deploy_guard import (
 )
 from rsi_mono2esls.aws_ops.in_region_loadgen import (
     collect_asg_1m_cpu_metrics,
+    collect_cwagent_memory_metrics,
     collect_lambda_reports_from_cloudwatch,
     run_adaptive_steady_load,
     run_in_region_open_loop_load,
@@ -136,6 +138,88 @@ def run_hard_gate_entry(entry_json: str, chosen_options_json: str) -> str:
     opts = {k: UnitOptionCandidate.model_validate(v) for k, v in raw_opts.items()}
     verdict = evaluate_entry_topology(mono, wl, entry, {u.unit_id: u for u in b1.units}, opts)
     return json.dumps(verdict.to_dict(), ensure_ascii=False)
+
+
+@mcp.tool()
+def run_hard_gate_units_batch(items_json: str) -> str:
+    """V3-OPT-6: Batch-evaluate multiple B2 (unit, candidate) pairs in one deterministic call.
+
+    Each item in ``items_json`` is ``{"unit": <CandidateUnit dict> | omit if "unit_id" given,
+    "unit_id": <str optional, resolved from WS/storage/b1_units.json>,
+    "candidate": <UnitOptionCandidate dict>, "proposed_db_replacement": <str optional>}``.
+    """
+    ws = _ws()
+    mono = MonolithProfile.model_validate_json((ws / "storage" / "monolith_profile.json").read_text(encoding="utf-8"))
+    b1_path = ws / "storage" / "b1_units.json"
+    b1_map: dict[str, CandidateUnit] = {}
+    if b1_path.is_file():
+        b1 = DecompositionPlan.model_validate_json(b1_path.read_text(encoding="utf-8"))
+        b1_map = {u.unit_id: u for u in b1.units}
+
+    items = json.loads(items_json)
+    results: list[dict] = []
+    passed_count = 0
+    for idx, item in enumerate(items):
+        if "unit" in item and item["unit"] is not None:
+            unit = CandidateUnit.model_validate(item["unit"])
+        else:
+            uid = str(item.get("unit_id") or "")
+            if uid not in b1_map:
+                raise ValueError(f"Item #{idx}: unknown unit_id '{uid}' and no inline 'unit' supplied")
+            unit = b1_map[uid]
+        cand = UnitOptionCandidate.model_validate(item["candidate"])
+        verdict = evaluate_unit_candidate(mono, unit, cand, item.get("proposed_db_replacement") or None)
+        vdict = verdict.to_dict()
+        vdict["unit_id"] = unit.unit_id
+        vdict["option_id"] = getattr(cand, "option_id", None) or getattr(cand, "compute_tier", "")
+        if verdict.passed:
+            passed_count += 1
+        results.append(vdict)
+
+    return json.dumps(
+        {
+            "total": len(results),
+            "passed_count": passed_count,
+            "failed_count": len(results) - passed_count,
+            "results": results,
+        },
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def run_hard_gate_entries_batch(entries_json: str, chosen_options_json: str) -> str:
+    """V3-OPT-6: Batch-evaluate multiple B3 EntryTopologyPlan candidates in one deterministic call."""
+    ws = _ws()
+    mono = MonolithProfile.model_validate_json((ws / "storage" / "monolith_profile.json").read_text(encoding="utf-8"))
+    wl = WorkloadProfile.model_validate_json((ws / "storage" / "workload_profile.json").read_text(encoding="utf-8"))
+    b1 = DecompositionPlan.model_validate_json((ws / "storage" / "b1_units.json").read_text(encoding="utf-8"))
+    raw_opts = json.loads(chosen_options_json)
+    opts = {k: UnitOptionCandidate.model_validate(v) for k, v in raw_opts.items()}
+    units_by_id = {u.unit_id: u for u in b1.units}
+
+    raw_entries = json.loads(entries_json)
+    results: list[dict] = []
+    passed_count = 0
+    for idx, raw_e in enumerate(raw_entries):
+        entry = EntryTopologyPlan.model_validate(raw_e)
+        verdict = evaluate_entry_topology(mono, wl, entry, units_by_id, opts)
+        vdict = verdict.to_dict()
+        vdict["index"] = idx
+        vdict["entry_kind"] = entry.entry_kind
+        if verdict.passed:
+            passed_count += 1
+        results.append(vdict)
+
+    return json.dumps(
+        {
+            "total": len(results),
+            "passed_count": passed_count,
+            "failed_count": len(results) - passed_count,
+            "results": results,
+        },
+        ensure_ascii=False,
+    )
 
 
 @mcp.tool()
@@ -283,6 +367,27 @@ def collect_ec2_asg_cpu_tool(
 
 
 @mcp.tool()
+def collect_cwagent_memory_tool(
+    asg_name: str,
+    cw_namespace: str = "RSI/Baseline",
+    lookback_minutes: int = 10,
+    region: str = "us-east-1",
+    start_utc: str = "",
+    end_utc: str = "",
+) -> str:
+    """V3-OPT-5: Fetch 1-minute CloudWatch Agent memory metrics (`mem_used_percent`, `mem_free_ratio_1m`) for an ASG."""
+    res = collect_cwagent_memory_metrics(
+        asg_name=asg_name,
+        cw_namespace=cw_namespace,
+        lookback_minutes=lookback_minutes,
+        region=region,
+        start_utc=start_utc or None,
+        end_utc=end_utc or None,
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
 def collect_lambda_reports_tool(
     function_names_json: str,
     lookback_minutes: int = 10,
@@ -388,9 +493,12 @@ def generate_baseline_cdk_tool(
     app_port: int = 5000,
     health_path: str = "/health",
     start_cmd: str = "python3 run.py",
+    runtime: str = "python",
+    monolith_dir: str = "",
+    cw_namespace: str = "RSI/Baseline",
     dynamodb_tables_json: str = "[]",
 ) -> str:
-    """A-OPT-2: Generate parameterized A3 monolith baseline CDK v2 project under WS/baseline_infra/."""
+    """A-OPT-2 / V3-OPT-4: Generate parameterized A3 monolith baseline CDK v2 project + S3 uploader + CWAgent verifier under WS/baseline_infra/."""
     ws = _ws()
     spec_path = ws / "storage" / "baseline_spec.json"
     spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else BaselineSpec()
@@ -402,8 +510,29 @@ def generate_baseline_cdk_tool(
         app_port=app_port,
         health_path=health_path,
         start_cmd=start_cmd,
+        runtime=runtime,
+        monolith_dir=monolith_dir,
+        cw_namespace=cw_namespace,
         dynamodb_tables=json.loads(dynamodb_tables_json or "[]"),
     )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def generate_bundler_scaffold_tool(
+    runtime: str = "nodejs",
+    repo_rel_path: str = "output/repo",
+    entries_json: str = "[]",
+    never_bundle_json: str = "",
+) -> str:
+    """V3-OPT-2: Generate standardized Q4.7 Node.js/Python minimal bundler & closure validator under WS/output/repo/tools/."""
+    ws = _ws()
+    target_dir = Path(repo_rel_path)
+    if not target_dir.is_absolute():
+        target_dir = ws / target_dir
+    entries = json.loads(entries_json or "[]")
+    never_bundle = json.loads(never_bundle_json) if never_bundle_json else None
+    res = generate_bundler_scaffold(target_dir, runtime=runtime, entries=entries, never_bundle_global=never_bundle)
     return json.dumps(res, ensure_ascii=False)
 
 

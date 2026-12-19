@@ -113,6 +113,9 @@ def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
         app_port=args.app_port,
         health_path=args.health_path,
         start_cmd=args.start_cmd,
+        runtime=args.runtime,
+        monolith_dir=args.monolith_dir,
+        cw_namespace=args.cw_namespace,
         dynamodb_tables=tables,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -155,6 +158,10 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         duration_s=args.duration_s,
         adaptive=args.adaptive,
         canary_specs=canary_specs,
+        reset_cmd=args.reset_cmd or None,
+        reset_cwd=ws,
+        asg_name=args.asg_name or None,
+        cw_namespace=args.cw_namespace or None,
     )
     print(json.dumps({"executed": res["executed_points"], "reused": res["reused_points"]}, ensure_ascii=False, indent=2))
     return EXIT_DONE
@@ -219,15 +226,18 @@ def main(argv: list[str] | None = None) -> int:
     p_o6.add_argument("--approve", action="store_true")
     p_o6.add_argument("--comment", default="")
 
-    p_bcdk = sub.add_parser("generate-baseline-cdk", help="A-OPT-2: Generate parameterized A3 baseline CDK v2 project")
+    p_bcdk = sub.add_parser("generate-baseline-cdk", help="A-OPT-2 / V3-OPT-4: Generate parameterized A3 baseline CDK v2 project")
     p_bcdk.add_argument("--ws", required=True)
     p_bcdk.add_argument("--app-id", default="")
     p_bcdk.add_argument("--app-port", type=int, default=5000)
     p_bcdk.add_argument("--health-path", default="/health")
     p_bcdk.add_argument("--start-cmd", default="python3 run.py")
+    p_bcdk.add_argument("--runtime", default="python", choices=("python", "nodejs"))
+    p_bcdk.add_argument("--monolith-dir", default="")
+    p_bcdk.add_argument("--cw-namespace", default="RSI/Baseline")
     p_bcdk.add_argument("--tables-json", default="")
 
-    p_sweep = sub.add_parser("bench-sweep", help="A-OPT-3 / E-OPT-1: Batch-run multi-point open-loop load sweep")
+    p_sweep = sub.add_parser("bench-sweep", help="A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-run multi-point open-loop load sweep")
     p_sweep.add_argument("--ws", required=True)
     p_sweep.add_argument("--base-url", required=True)
     p_sweep.add_argument("--scenarios", required=True)
@@ -236,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
     p_sweep.add_argument("--adaptive", action="store_true")
     p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
+    p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
+    p_sweep.add_argument("--asg-name", default="", help="V3-OPT-5: Auto-collect 1m ASG CPUUtilization for each load point window")
+    p_sweep.add_argument("--cw-namespace", default="", help="V3-OPT-5: CloudWatch Agent namespace for auto-collecting mem_used_percent/mem_free")
     p_sweep.add_argument("--region", default="us-east-1")
 
     args = parser.parse_args(argv)

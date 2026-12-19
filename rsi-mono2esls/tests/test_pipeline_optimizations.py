@@ -804,3 +804,240 @@ def test_parallel_workers_shadow_write_scope_isolation(tmp_path: Path) -> None:
     assert f_best.is_file() and f_cat.is_file()
 
 
+def test_v3_opt_1_and_3_c1_upstream_inline_and_windows_cheatsheet(tmp_path: Path) -> None:
+    reports_dir = tmp_path / "storage" / "stage_reports"
+    reports_dir.mkdir(parents=True)
+    (reports_dir / "C1_v0_shared.json").write_text(
+        json.dumps({"task_id": "C1_v0_shared", "summary": "shared auth + bundle ready", "handoff": {"jwt": "shared/jwt.js"}}),
+        encoding="utf-8",
+    )
+    (reports_dir / "C1_v0_u_U-catalog.json").write_text(
+        json.dumps({"task_id": "C1_v0_u_U-catalog", "summary": "catalog handler done", "known_issues": ["needs route mount"]}),
+        encoding="utf-8",
+    )
+
+    spec_c1 = TaskSpec(id="C1_v0", runner="agent", role="rsi-developer", stage="C1", variant="v0", max_turns=250, timeout_min=150)
+    prompt = worker_prompt(spec_c1, tmp_path, tmp_path / "mono" / "app", attempt=1, feedback=[])
+    assert "V3-OPT-1" in prompt
+    assert "C1_v0_shared" in prompt and "shared/jwt.js" in prompt
+    assert "C1_v0_u_U-catalog" in prompt and "needs route mount" in prompt
+    # V3-OPT-3 Windows PowerShell 5.1 cheat-sheet & anti-recursive-scan guard
+    assert "Windows PowerShell 5.1" in prompt
+    assert "Get-ChildItem -Recurse" in prompt
+    assert "UTF-8 无 BOM" in prompt
+
+
+def test_v3_opt_2_bundler_scaffold_node_and_python(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    from rsi_mono2esls.aws_ops.bundler_scaffold import generate_bundler_scaffold
+
+    # 1. Python bundler scaffold: excludes stdlib, flags BOM & neverBundle, passes clean entry
+    py_repo = tmp_path / "py_repo"
+    (py_repo / "services" / "u1").mkdir(parents=True)
+    (py_repo / "shared").mkdir(parents=True)
+    (py_repo / "shared" / "util.py").write_text("import json\nimport hashlib\nVAL = 42\n", encoding="utf-8")
+    (py_repo / "services" / "u1" / "handler.py").write_text(
+        "import os\nfrom shared.util import VAL\ndef main():\n    return VAL\n",
+        encoding="utf-8",
+    )
+    res_py = generate_bundler_scaffold(
+        py_repo,
+        runtime="python",
+        entries=[{"name": "u1", "entry": "services/u1/handler.py"}],
+    )
+    assert res_py["ok"] is True and res_py["runtime"] == "python"
+    proc = subprocess.run([sys.executable, str(py_repo / "tools" / "bundle.py")], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    rep_py = json.loads((py_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+    assert rep_py["ok"] is True and rep_py["entries"][0]["localFileCount"] == 2
+    assert "hashlib" in rep_py["entries"][0]["stdlibExcluded"]
+
+    # Inject disallowed boto3 import without allowBundle -> must fail
+    (py_repo / "services" / "u1" / "handler.py").write_text("import boto3\n", encoding="utf-8")
+    proc_bad = subprocess.run([sys.executable, str(py_repo / "tools" / "bundle.py"), "--check"], capture_output=True, text=True)
+    assert proc_bad.returncode == 1
+    rep_bad = json.loads((py_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+    assert any(v["type"] == "never_bundle_violation" for v in rep_bad["violations"])
+
+    # 2. Node.js bundler scaffold: excludes Node builtins (crypto, node:https), flags BOM, respects allowBundle
+    node_repo = tmp_path / "node_repo"
+    (node_repo / "services" / "u1").mkdir(parents=True)
+    (node_repo / "shared").mkdir(parents=True)
+    (node_repo / "shared" / "helper.js").write_text(
+        "const crypto = require('crypto');\nconst https = require('node:https');\nmodule.exports = { crypto, https };\n",
+        encoding="utf-8",
+    )
+    (node_repo / "services" / "u1" / "index.js").write_text(
+        "const helper = require('../../shared/helper');\nmodule.exports = { helper };\n",
+        encoding="utf-8",
+    )
+    res_node = generate_bundler_scaffold(
+        node_repo,
+        runtime="nodejs",
+        entries=[{"name": "u1", "entry": "services/u1/index.js"}],
+    )
+    assert res_node["ok"] is True and res_node["runtime"] == "nodejs"
+    import shutil
+
+    node_bin = shutil.which("node")
+    if node_bin:
+        p_node = subprocess.run([node_bin, str(node_repo / "tools" / "bundle.cjs")], capture_output=True, text=True)
+        assert p_node.returncode == 0, p_node.stderr
+        rep_n = json.loads((node_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+        assert rep_n["ok"] is True
+        assert "crypto" in rep_n["entries"][0]["builtinsExcluded"]
+        assert "node:https" in rep_n["entries"][0]["builtinsExcluded"]
+        # Inject UTF-8 BOM -> must be flagged!
+        (node_repo / "shared" / "helper.js").write_bytes(b"\xef\xbb\xbfmodule.exports = {};\n")
+        p_bom = subprocess.run([node_bin, str(node_repo / "tools" / "bundle.cjs"), "--check"], capture_output=True, text=True)
+        assert p_bom.returncode == 1
+        rep_bom = json.loads((node_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+        assert any(v["type"] == "utf8_bom" for v in rep_bom["violations"])
+
+
+def test_v3_opt_4_and_5_baseline_cdk_cwagent_and_bench_sweep_hooks(tmp_path: Path) -> None:
+    import sys
+
+    # V3-OPT-4: baseline CDK emits S3 bucket, CWAgent 60s mem/disk config, upload_bundle.py & verify_baseline.py
+    cdk_res = generate_baseline_cdk_project(
+        tmp_path / "baseline_infra",
+        BaselineSpec(instance_type="m7g.large", db_engine="dynamodb", db_instance_class="on-demand"),
+        run_tag="acme-01",
+        app_id="acmeair",
+        runtime="nodejs",
+        monolith_dir=str(tmp_path / "mono"),
+        cw_namespace="RSI/AcmeBaseline",
+    )
+    assert cdk_res["ok"] is True and cdk_res["runtime"] == "nodejs"
+    assert "scripts/upload_bundle.py" in cdk_res["files"]
+    assert "scripts/verify_baseline.py" in cdk_res["files"]
+    stack_ts = (tmp_path / "baseline_infra" / "lib" / "baseline-stack.ts").read_text(encoding="utf-8")
+    assert "MonolithArtifactBucket" in stack_ts
+    assert "CloudWatchAgentServerPolicy" in stack_ts
+    assert "mem_used_percent" in stack_ts and "disk_used_percent" in stack_ts
+    assert "ArtifactBucketName" in stack_ts
+
+    # V3-OPT-5: bench_sweep executes --reset-cmd per point and auto-collects ASG CPU + CWAgent memory headroom
+    marker_file = tmp_path / "reset_log.txt"
+    reset_cmd = f'"{sys.executable}" -c "import os, pathlib; pathlib.Path(r\'{marker_file}\').open(\'a\').write(os.environ[\'RSI_LOAD_POINT\'] + \'\\n\')"'
+    sweep = run_bench_sweep(
+        run_tag="acme-01",
+        base_url="http://example.test",
+        points=[("L1", 10.0), ("L4", 80.0)],
+        scenarios=[{"category_id": "flights"}],
+        out_dir=tmp_path / "sweep_out",
+        reset_cmd=reset_cmd,
+        asg_name="rsi-acme-asg",
+        cw_namespace="RSI/AcmeBaseline",
+        load_runner=lambda lbl, rps, dur, sc: {
+            "total_sent": 100,
+            "elapsed_s": dur,
+            "window_start_utc": "2026-12-20T00:00:00+00:00",
+            "window_end_utc": "2026-12-20T00:01:00+00:00",
+            "categories": {},
+        },
+        cpu_collector=lambda **kw: {"asg_name": kw["asg_name"], "cpu_avg_1m_pct": [42.5]},
+        mem_collector=lambda **kw: {"asg_name": kw["asg_name"], "cw_namespace": kw["cw_namespace"], "mem_free_ratio_1m": [0.72]},
+    )
+    assert marker_file.read_text(encoding="utf-8").splitlines() == ["L1", "L4"]
+    assert sweep["results"]["L4"]["host_headroom"]["asg_cpu"]["cpu_avg_1m_pct"] == [42.5]
+    assert sweep["results"]["L4"]["host_headroom"]["cwagent_memory"]["mem_free_ratio_1m"] == [0.72]
+
+
+def test_v3_opt_6_batch_hard_gate_mcp_tools(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rsi_mono2esls.mcp_server.server import run_hard_gate_entries_batch, run_hard_gate_units_batch
+    from rsi_mono2esls.schemas import (
+        ApiEndpointSpec,
+        BusinessFlowSpec,
+        CandidateUnit,
+        DatabaseProfile,
+        DecompositionPlan,
+        EntryTopologyPlan,
+        MonolithProfile,
+        RequestCategorySpec,
+        UnitOptionCandidate,
+        WorkloadProfile,
+    )
+
+    storage = tmp_path / "storage"
+    storage.mkdir(parents=True)
+    mono = MonolithProfile(
+        app_id="demo",
+        language="nodejs",
+        arm64_compatible=True,
+        endpoints=[ApiEndpointSpec(method="GET", path="/api/items", max_req_payload_mb=0.05, max_resp_payload_mb=0.1)],
+        database=DatabaseProfile(engine_family="dynamodb", tables=["items"]),
+    )
+    wl = WorkloadProfile(
+        app_id="demo",
+        categories=[RequestCategorySpec(category_id="read_items", weight=1.0, critical_path=True)],
+        business_flows=[BusinessFlowSpec(flow_id="browse", outcome_unit="item_viewed", request_categories=["read_items"])],
+        frozen=True,
+    )
+    u1 = CandidateUnit(unit_id="U-api", roles=["online-api"], endpoints=["GET /api/items"], seed_ids=["SEED-DECOMP-02"])
+    b1 = DecompositionPlan(units=[u1])
+
+    (storage / "monolith_profile.json").write_text(mono.model_dump_json(), encoding="utf-8")
+    (storage / "workload_profile.json").write_text(wl.model_dump_json(), encoding="utf-8")
+    (storage / "b1_units.json").write_text(b1.model_dump_json(), encoding="utf-8")
+    monkeypatch.setenv("RSI_WORKSPACE", str(tmp_path))
+
+    batch_units = json.loads(
+        run_hard_gate_units_batch(
+            json.dumps(
+                [
+                    {
+                        "unit_id": "U-api",
+                        "candidate": UnitOptionCandidate(
+                            option_id="o-lambda", compute="lambda_event", seed_ids=["SEED-COMP-01"]
+                        ).model_dump(),
+                    },
+                    {
+                        "unit_id": "U-api",
+                        "candidate": UnitOptionCandidate(
+                            option_id="o-fargate", compute="ecs_fargate", routing="alb_target", seed_ids=["SEED-COMP-02"]
+                        ).model_dump(),
+                    },
+                ]
+            )
+        )
+    )
+    assert batch_units["total"] == 2
+    assert batch_units["passed_count"] == 2
+    assert len(batch_units["results"]) == 2
+
+    batch_entries = json.loads(
+        run_hard_gate_entries_batch(
+            json.dumps(
+                [
+                    EntryTopologyPlan(
+                        entry_kind="apigw_http_front",
+                        auth_placement="gateway_authorizer",
+                        rationale="SEED-ENTRY-01 zero fixed cost HTTP API",
+                        seed_ids=["SEED-ENTRY-01"],
+                    ).model_dump(),
+                    EntryTopologyPlan(
+                        entry_kind="alb_front",
+                        auth_placement="app_middleware",
+                        rationale="SEED-ENTRY-02 ALB comparison",
+                        seed_ids=["SEED-ENTRY-02"],
+                    ).model_dump(),
+                ]
+            ),
+            json.dumps(
+                {
+                    "U-api": UnitOptionCandidate(
+                        option_id="o-lambda", compute="lambda_event", seed_ids=["SEED-COMP-01"]
+                    ).model_dump()
+                }
+            ),
+        )
+    )
+    assert batch_entries["total"] == 2
+    assert batch_entries["results"][0]["entry_kind"] == "apigw_http_front"
+    assert len(batch_entries["results"]) == 2
+
+
+

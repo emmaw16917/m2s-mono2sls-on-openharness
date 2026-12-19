@@ -7,11 +7,16 @@ from __future__ import annotations
 
 import concurrent.futures
 import json
+import os
+import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
 from rsi_mono2esls.aws_ops.in_region_loadgen import (
+    collect_asg_1m_cpu_metrics,
+    collect_cwagent_memory_metrics,
     run_adaptive_steady_load,
     run_event_driven_burst_load,
     run_in_region_open_loop_load,
@@ -65,6 +70,34 @@ def populate_fixture_pool_concurrent(
     }
 
 
+def build_subprocess_reset_hook(reset_cmd: str, cwd: Path | None = None, timeout_s: float = 300.0) -> Callable[[str], None]:
+    """V3-OPT-5: Wrap a shell command (supporting `{label}` placeholder & `RSI_LOAD_POINT` env var) as a point reset hook."""
+    def _hook(label: str) -> None:
+        cmd = reset_cmd.replace("{label}", label)
+        env = dict(os.environ)
+        env["RSI_LOAD_POINT"] = label
+        subprocess.run(cmd, shell=True, cwd=str(cwd) if cwd else None, env=env, check=True, timeout=timeout_s)
+
+    return _hook
+
+
+def _padded_utc_window(raw_load: dict[str, Any], pad_s: int = 60) -> tuple[str | None, str | None]:
+    ws_s = raw_load.get("window_start_utc")
+    we_s = raw_load.get("window_end_utc")
+    if not ws_s or not we_s:
+        return ws_s, we_s
+    try:
+        dt_s = datetime.fromisoformat(str(ws_s).replace("Z", "+00:00"))
+        dt_e = datetime.fromisoformat(str(we_s).replace("Z", "+00:00"))
+        if dt_s.tzinfo is None:
+            dt_s = dt_s.replace(tzinfo=timezone.utc)
+        if dt_e.tzinfo is None:
+            dt_e = dt_e.replace(tzinfo=timezone.utc)
+        return (dt_s - timedelta(seconds=pad_s)).isoformat(), (dt_e + timedelta(seconds=pad_s)).isoformat()
+    except Exception:
+        return str(ws_s), str(we_s)
+
+
 def run_standard_load_point(
     *,
     run_tag: str,
@@ -80,6 +113,10 @@ def run_standard_load_point(
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
+    asg_name: str | None = None,
+    cw_namespace: str | None = None,
+    cpu_collector: Callable[..., dict[str, Any]] | None = None,
+    mem_collector: Callable[..., dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
@@ -158,6 +195,23 @@ def run_standard_load_point(
         result["async_canary"] = canary_res
         result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
 
+    if asg_name:
+        win_s, win_e = _padded_utc_window(raw)
+        c_fn = cpu_collector or collect_asg_1m_cpu_metrics
+        headroom: dict[str, Any] = {
+            "asg_cpu": c_fn(asg_name=asg_name, region=region, start_utc=win_s, end_utc=win_e),
+        }
+        if cw_namespace:
+            m_fn = mem_collector or collect_cwagent_memory_metrics
+            headroom["cwagent_memory"] = m_fn(
+                asg_name=asg_name,
+                cw_namespace=cw_namespace,
+                region=region,
+                start_utc=win_s,
+                end_utc=win_e,
+            )
+        result["host_headroom"] = headroom
+
     if calibration is not None:
         slos = (
             calibration.burst_slos_anchored_l4
@@ -191,12 +245,18 @@ def run_bench_sweep(
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
+    asg_name: str | None = None,
+    cw_namespace: str | None = None,
+    cpu_collector: Callable[..., dict[str, Any]] | None = None,
+    mem_collector: Callable[..., dict[str, Any]] | None = None,
+    reset_cmd: str | None = None,
+    reset_cwd: Path | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-3 / E-OPT-1: Batch-execute a full ladder or 8-point E_FULL sweep in one deterministic call.
+    """A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-execute a full ladder or 8-point E_FULL sweep in one deterministic call.
 
     When ``reuse_from_points`` is supplied (e.g., winner had 0 kept D-local rounds so `tuned == init`),
     matching points are reused verbatim without re-running AWS load windows!
@@ -204,6 +264,7 @@ def run_bench_sweep(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     reusable = reuse_from_points or {}
+    effective_reset = reset_hook or (build_subprocess_reset_hook(reset_cmd, cwd=reset_cwd) if reset_cmd else None)
 
     results: dict[str, Any] = {}
     reused_labels: list[str] = []
@@ -233,7 +294,11 @@ def run_bench_sweep(
             min_samples_per_category=min_samples_per_category,
             canary_specs=canary_specs,
             canary_runner=canary_runner,
-            reset_hook=reset_hook,
+            asg_name=asg_name,
+            cw_namespace=cw_namespace,
+            cpu_collector=cpu_collector,
+            mem_collector=mem_collector,
+            reset_hook=effective_reset,
             render_hook=render_hook,
             load_runner=load_runner,
             out_path=pt_file,

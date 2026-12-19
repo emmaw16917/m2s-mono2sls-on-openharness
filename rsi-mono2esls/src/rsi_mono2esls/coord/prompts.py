@@ -34,13 +34,13 @@ STAGE_SCHEMAS: dict[str, Any] = {
 STAGE_SUMMARIES = {
     "A1": "分析单体代码库（静态分析为主，允许本地轻量探测），产出 WS/storage/monolith_profile.json（严格符合 MonolithProfile schema；若原生已使用 DynamoDB，database.engine_family 填 'dynamodb'）。",
     "A2": "构建或复用功能测试套件（若仓库内 Mono2Sls-artifacts/tests/e2e-test-suite-<app> 存在可直接复制到 WS/tests/functional/ 复用并适配 custom_jwt）、冻结业务请求类别与混合比（权重和=1.0，frozen=true）、定义业务结果单位与 V2-OPT-2 单跳异步 Canary 契约（async_canary_specs，C4 合规轮询公开只读 API）、准备种子数据脚本（WS/seed_data/）及压测场景配置（WS/loadtest/），产出 WS/storage/workload_profile.json。",
-    "A3": "按 S-b 规则选择单体主机规格（默认 m7g.large，严禁 t 族；原生 DynamoDB 单体在 baseline_spec 中设 db_engine='dynamodb', db_instance_class='on-demand'），优先调用 mcp__rsi-server__generate_baseline_cdk_tool 一键生成 WS/baseline_infra/ 参数化 CDK v2 工程（单 AZ LaunchTemplate + 双 AZ ALB + 无 NAT + CPU 70% ASG + 隔离前缀表），调用 check_cdk_compliance(..., output_path='baseline_infra/cdk_compliance.json') 合规自检后真实部署并导入种子数据，验证 HTTP 连通后产出 WS/storage/baseline_spec.json。",
-    "A4": "在真实部署的 M-asg 上先跑通 WS/tests/functional/ 验证健康；将 ASG 锁为 1 台（M-ref），优先用 `python -m rsi_mono2esls bench-sweep` 或 mcp__rsi-server__run_in_region_load_point(scenarios_path=..., canary_specs_path='storage/workload_profile.json') 施加 3-4 档阶梯开环速率并同步采集低频异步 Canary 闭合时延，结合 collect_ec2_asg_cpu_tool(start_utc=..., end_utc=...) 调用 fit_calibration_tool 生成 WS/storage/calibration_report.json；随后恢复 M-asg 测完代表负载点归档至 WS/eval/masg_baseline/，并在归档后立即销毁 baseline_infra 栈（npx cdk destroy --force）释放单体常驻 EC2/ALB 控费！",
+    "A3": "按 S-b 规则选择单体主机规格（默认 m7g.large，严禁 t 族；原生 DynamoDB 单体在 baseline_spec 中设 db_engine='dynamodb', db_instance_class='on-demand'），优先调用 mcp__rsi-server__generate_baseline_cdk_tool(runtime=..., monolith_dir=...) 一键生成 WS/baseline_infra/ 参数化 CDK v2 工程（内置 S3 代码包上传 scripts/upload_bundle.py、Node/Python 通用 UserData 拉包启停、amazon-cloudwatch-agent 60s 内存/磁盘上报、单 AZ LaunchTemplate + 双 AZ ALB + 无 NAT + CPU 70% ASG 及部署后 HTTP/CWAgent 验活脚本 scripts/verify_baseline.py），调用 check_cdk_compliance(..., output_path='baseline_infra/cdk_compliance.json') 合规自检后真实部署、上传代码包并导入种子数据，运行 scripts/verify_baseline.py 验证 HTTP 与 CWAgent 内存指标连通后产出 WS/storage/baseline_spec.json。",
+    "A4": "在真实部署的 M-asg 上先跑通 WS/tests/functional/ 验证健康；将 ASG 锁为 1 台（M-ref），优先用 `python -m rsi_mono2esls bench-sweep --reset-cmd ... --asg-name ... --cw-namespace RSI/Baseline --canary-specs storage/workload_profile.json` 一键批跑 3-4 档阶梯开环速率（内置点前重置 + 并发 Canary + 精准 UTC 窗口采集 ASG CPU 与 CWAgent 内存余量），调用 fit_calibration_tool 生成 WS/storage/calibration_report.json；随后恢复 M-asg 用 bench-sweep 测完代表负载点归档至 WS/eval/masg_baseline/，并在归档后立即销毁 baseline_infra 栈（npx cdk destroy --force）释放单体常驻 EC2/ALB 控费！",
     "B1": "执行 4 步定性收敛划出候选服务单位（标注 online-api / async-worker / scheduled-job / internal-service 技术角色）、调用与事务依赖图及内嵌库/横切承载清单；必须用 query_seeds('服务边界') 检索并引用 Seed ID，产出 WS/storage/b1_units.json。",
-    "B2": "对每个候选单位先调用 run_hard_gate_unit 执行硬约束过滤，再基于 Seed 库输出定性推荐档位与 Top-k 排序，100% 显式引用 Seed ID，产出 WS/storage/b2_recommendations.json。",
-    "B3": "决策工作负载级唯一对外入口、VPC/NAT 网络边界与 H7 认证承载，调用 run_hard_gate_entry 自查并 100% 引用 Seed ID，产出 WS/storage/b3_entry.json。",
+    "B2": "优先调用批量工具 run_hard_gate_units_batch 一次性提交全部候选单位与档位执行硬约束过滤（减少单次往返），再基于 Seed 库输出定性推荐档位与 Top-k 排序，100% 显式引用 Seed ID，产出 WS/storage/b2_recommendations.json。",
+    "B3": "决策工作负载级唯一对外入口、VPC/NAT 网络边界与 H7 认证承载，优先调用批量工具 run_hard_gate_entries_batch 一次性自查所有候选入口方案并 100% 引用 Seed ID，产出 WS/storage/b3_entry.json。",
     "B4": "执行工作负载级汇总、5 类全局一致性冲突消解与一阶 F_n/v_n 优势区间预判，调用 validate_migration_plan 自查确保 0 硬冲突与 100% Seed ID 溯源，并给出带显式 priority（1 最高，零固定费无悔项优先）、depends_on_variant 与 expected_f_n_delta_hourly_usd 的 d_arch_candidates 供 D-arch 对称验证，产出 WS/storage/migration_plan.json。",
-    "C1_SHARED": "仅实现 WS/output/repo/shared/ 跨切基础设施、tools/ 打包脚手架与 tests/conftest.py 公共测试夹具，为后续各服务单位并行实现建立稳定契约。",
+    "C1_SHARED": "仅实现 WS/output/repo/shared/ 跨切基础设施、tools/ 打包脚手架（优先直接调用 mcp__rsi-server__generate_bundler_scaffold_tool 生成标准化无 BOM/自动排除内置模块/校验 Linux 大小写路径的 Node.js 或 Python 打包校验器，避免手写踩坑）与 tests/conftest.py 公共测试夹具，为后续各服务单位并行实现建立稳定契约。",
     "C1_UNIT": "基于已完成的 output/repo/shared/ 公共契约，仅在自己负责的 output/repo/services/<unit>/ 与对应单测文件内实现该微服务单元代码与单元测试；每个 HTTP Lambda 响应头必须回传 `X-RSI-Cold-Start: 1|0`（V2-OPT-1，模块级布尔标志，首次调用为 '1' 后翻为 '0'）。",
     "C1": "按选定方案（若 VARIANT 为 v1/v2，读取 WS/storage/variants/<VARIANT>_spec.json 并在 output/repo 增量实施架构变体）在 WS/output/repo/ 完成 Monorepo 重构（services/, shared/, infra/, tests/）、按需最小打包、基础工程最佳实践（handler 外初始化、keep-alive、幂等、保持 H3 完全相同的 /api/... 路径与 H7 JWT 认证语义）、V2-OPT-1 冷启动响应头（每个 HTTP Lambda 响应统一附带 `X-RSI-Cold-Start: 1|0` 响应头，模块级布尔标志零成本打点）及 Q3.6 追踪透传。C1 严格使用统一初始默认档位（Arm64 / 512MB / 无预置并发）。",
     "C2": "在 WS/output/repo/infra/ 编写 AWS CDK TypeScript 独立全栈应用（栈名 rsi-<app>-<VARIANT>，打标签 rsi:run=<WS目录名>，创建独立前缀 DynamoDB 表并写入种子数据），运行 npx cdk synth 后调用 check_cdk_compliance(cdk_out_path=..., output_path='storage/variants/<VARIANT>/cdk_compliance.json') 并同步一份至 storage/cdk_compliance.json，随后执行 npx cdk deploy --require-approval never 真实部署到 us-east-1，并调用 verify_live_env_readback_tool 核验线上 Lambda 环境变量无静默丢失，把端点 URL、函数名清单、表名写入 WS/output/repo/infra/stack_outputs_<VARIANT>.json。",
@@ -59,6 +59,69 @@ def _feedback_block(feedback: list[dict[str, Any]]) -> str:
     for index, item in enumerate(feedback, 1):
         parts.append(f"### {index}. 来自 {item.get('source', 'dispatcher')}\n{item.get('text', '').strip()}")
     return "\n\n".join(parts)
+
+
+def _c1_upstream_summary_block(ws: Path, variant: str) -> str:
+    """V3-OPT-1: Inline compact summaries of upstream C1_<variant>_shared and C1_<variant>_u_* reports."""
+    reports_dir = ws / "storage" / "stage_reports"
+    if not reports_dir.is_dir():
+        return ""
+    candidates: list[Path] = []
+    shared_p = reports_dir / f"C1_{variant}_shared.json"
+    if shared_p.is_file():
+        candidates.append(shared_p)
+    candidates.extend(sorted(reports_dir.glob(f"C1_{variant}_u_*.json")))
+    if not candidates:
+        return ""
+
+    keep_keys = (
+        "task_id",
+        "stage",
+        "unit_id",
+        "status",
+        "summary",
+        "delivered_files",
+        "files",
+        "artifacts",
+        "handoff",
+        "contracts",
+        "exports",
+        "known_issues",
+        "open_issues",
+        "todo",
+        "notes",
+        "tests",
+    )
+    blocks = ["## 上游并行子任务阶段报告摘要（V3-OPT-1 自动内联，可直接进入集成与打包校验，无需重翻全部上游源码）"]
+    for p in candidates:
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            blocks.append(f"### {p.stem}\n（读取失败: {exc}）")
+            continue
+        if isinstance(raw, dict):
+            compact = {k: raw[k] for k in keep_keys if k in raw and raw[k] not in (None, "", [], {})}
+            if not compact:
+                compact = raw
+            text = json.dumps(compact, ensure_ascii=False, indent=2)
+        else:
+            text = json.dumps(raw, ensure_ascii=False)
+        if len(text) > 1400:
+            text = text[:1400] + "\n... (truncated; full file at WS/storage/stage_reports/" + p.name + ")"
+        blocks.append(f"### {p.stem}\n```json\n{text}\n```")
+    return "\n\n".join(blocks)
+
+
+WINDOWS_ENV_CHEATSHEET = (
+    "## 运行环境速查与防超时纪律（V3-OPT-3）\n"
+    "- 当前宿主为 **Windows PowerShell 5.1**：严禁使用 POSIX 专属命令（`head` / `tail` / `grep` / `ls -la` / `rm -rf`）、"
+    "严禁 `&&` 链式拼接与 `<<EOF` heredoc；请用 PowerShell 语法（`;`、`Get-Content -TotalCount`、`Select-String`）或 `write_file` + `python`。\n"
+    "- 本机**未安装 `aws` CLI**：所有 AWS 操作一律通过 `python + boto3` 或内置 `mcp__rsi-server__*` 工具完成，切勿尝试调用 `aws ...`。\n"
+    "- **严禁无排除递归扫盘**：切勿对包含 `node_modules/`、`.git/`、`cdk.out/` 或 `runs/` 的目录执行 `Get-ChildItem -Recurse` / `dir /s` / `os.walk`（极易触发 600s 硬超时）；"
+    "务必显式限定子目录或过滤上述目录，探索性命令应尽量快速完成。\n"
+    "- **UTF-8 无 BOM 落盘**：所有 `.json` / `.js` / `.cjs` / `.ts` / `.py` 文件一律使用无 BOM UTF-8 写出（`write_file` 或 Python `encoding='utf-8'`），"
+    "切勿使用 PowerShell `Out-File -Encoding utf8`（在 PS 5.1 中会默认写入 BOM 导致 `JSON.parse` 崩溃）。"
+)
 
 
 def worker_prompt(
@@ -114,6 +177,10 @@ def worker_prompt(
         f"## 绝对路径\n- MONOLITH = {monolith}\n- WS = {ws}{official_tests_line}{variant_line}",
         "## 任务目标\n" + summary + (f"\n\n{extra.strip()}" if extra.strip() else ""),
     ]
+    if stage_key == "C1":
+        c1_up = _c1_upstream_summary_block(ws, spec.variant or "v0")
+        if c1_up:
+            sections.append(c1_up)
     if stage_key in STAGE_SCHEMAS:
         out_label, model_cls = STAGE_SCHEMAS[stage_key]
         schema_str = json.dumps(model_cls.model_json_schema(), ensure_ascii=False, indent=2)
@@ -121,6 +188,7 @@ def worker_prompt(
     block = _feedback_block(feedback)
     if block:
         sections.append(block)
+    sections.append(WINDOWS_ENV_CHEATSHEET)
 
     sections.append(
         "## 完成与提交方式\n"

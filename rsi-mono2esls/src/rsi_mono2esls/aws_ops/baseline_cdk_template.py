@@ -26,19 +26,24 @@ def generate_baseline_cdk_project(
     app_port: int = 5000,
     health_path: str = "/health",
     start_cmd: str = "python3 run.py",
+    runtime: str = "python",
+    monolith_dir: str = "",
+    cw_namespace: str = "RSI/Baseline",
     dynamodb_tables: list[dict[str, Any]] | None = None,
     env_vars: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Generate a ready-to-synth/deploy A3 baseline CDK v2 TypeScript project under ``out_dir``."""
+    """Generate a ready-to-synth/deploy A3 baseline CDK v2 TypeScript project under ``out_dir`` (A-OPT-2 + V3-OPT-4)."""
     root = Path(out_dir)
     (root / "bin").mkdir(parents=True, exist_ok=True)
     (root / "lib").mkdir(parents=True, exist_ok=True)
+    (root / "scripts").mkdir(parents=True, exist_ok=True)
 
     stack_name = f"rsi-{run_tag}-baseline"
     tables = dynamodb_tables or []
     env_map = dict(env_vars or {})
     env_map.setdefault("LOG_LEVEL", spec.app_log_level)
     env_map.setdefault("PORT", str(app_port))
+    rt_norm = "nodejs" if (runtime or "").strip().lower().startswith("node") else "python"
 
     pkg_json = {
         "name": f"rsi-baseline-{app_id}",
@@ -81,6 +86,9 @@ def generate_baseline_cdk_project(
             "appPort": app_port,
             "healthPath": health_path,
             "startCmd": start_cmd,
+            "runtime": rt_norm,
+            "cwNamespace": cw_namespace,
+            "bundleKey": "monolith-bundle.zip",
             "tablePrefix": f"rsi-{run_tag}-",
             "dynamodbTables": tables,
             "envVars": env_map,
@@ -115,6 +123,7 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ec2 from 'aws-cdk-lib/aws-ec2';
 import * as elbv2 from 'aws-cdk-lib/aws-elasticloadbalancingv2';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
 
 export interface MonolithBaselineStackProps extends cdk.StackProps {
@@ -142,6 +151,9 @@ export class MonolithBaselineStack extends cdk.Stack {
     const appPort = Number(this.node.tryGetContext('appPort') ?? 5000);
     const healthPath = String(this.node.tryGetContext('healthPath') ?? '/health');
     const startCmd = String(this.node.tryGetContext('startCmd') ?? 'python3 run.py');
+    const runtime = String(this.node.tryGetContext('runtime') ?? 'python');
+    const cwNamespace = String(this.node.tryGetContext('cwNamespace') ?? 'RSI/Baseline');
+    const bundleKey = String(this.node.tryGetContext('bundleKey') ?? 'monolith-bundle.zip');
     const tablePrefix = String(this.node.tryGetContext('tablePrefix') ?? `rsi-${props.runTag}-`);
     const tableSpecs = (this.node.tryGetContext('dynamodbTables') ?? []) as TableSpec[];
     const envVars = (this.node.tryGetContext('envVars') ?? {}) as Record<string, string>;
@@ -157,8 +169,18 @@ export class MonolithBaselineStack extends cdk.Stack {
 
     const role = new iam.Role(this, 'MonolithRole', {
       assumedBy: new iam.ServicePrincipal('ec2.amazonaws.com'),
-      managedPolicies: [iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore')],
+      managedPolicies: [
+        iam.ManagedPolicy.fromAwsManagedPolicyName('AmazonSSMManagedInstanceCore'),
+        iam.ManagedPolicy.fromAwsManagedPolicyName('CloudWatchAgentServerPolicy'),
+      ],
     });
+
+    const artifactBucket = new s3.Bucket(this, 'MonolithArtifactBucket', {
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+    });
+    artifactBucket.grantRead(role);
 
     const createdTables: Record<string, string> = {};
     for (const ts of tableSpecs) {
@@ -181,18 +203,64 @@ export class MonolithBaselineStack extends cdk.Stack {
       createdTables[ts.name] = fullName;
     }
 
-    const envLines = Object.entries(envVars).map(([k, v]) => `export ${k}="${v.replace(/"/g, '\\\\"')}"`);
+    const envFileLines = Object.entries(envVars).map(([k, v]) => `${k}=${v.replace(/\n/g, ' ')}`);
+    const cwAgentConfig = JSON.stringify(
+      {
+        agent: { metrics_collection_interval: 60, run_as_user: 'root' },
+        metrics: {
+          namespace: cwNamespace,
+          append_dimensions: {
+            AutoScalingGroupName: '${aws:AutoScalingGroupName}',
+            InstanceId: '${aws:InstanceId}',
+          },
+          aggregation_dimensions: [['AutoScalingGroupName']],
+          metrics_collected: {
+            mem: {
+              measurement: ['mem_used_percent', 'mem_free', 'mem_available_percent'],
+              metrics_collection_interval: 60,
+            },
+            disk: {
+              measurement: ['disk_used_percent'],
+              metrics_collection_interval: 60,
+              resources: ['/'],
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+
+    const runtimeInstallCmd =
+      runtime === 'nodejs'
+        ? 'dnf install -y nodejs unzip amazon-cloudwatch-agent'
+        : 'dnf install -y python3-pip unzip amazon-cloudwatch-agent';
+    const depsInstallCmd =
+      runtime === 'nodejs'
+        ? '[ -f /opt/monolith/package.json ] && (cd /opt/monolith && (npm ci --omit=dev || npm install --omit=dev)) || true'
+        : '[ -f /opt/monolith/requirements.txt ] && pip3 install -r /opt/monolith/requirements.txt || true';
+
     const userData = ec2.UserData.forLinux();
     userData.addCommands(
       'set -euxo pipefail',
-      ...envLines,
-      'mkdir -p /opt/monolith',
+      runtimeInstallCmd,
+      'mkdir -p /opt/monolith /opt/aws/amazon-cloudwatch-agent/etc',
+      `cat <<'CWEOF' > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+${cwAgentConfig}
+CWEOF`,
+      '/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json',
+      `cat <<'ENVEOF' > /etc/monolith.env
+${envFileLines.join('\n')}
+ENVEOF`,
+      `if aws s3 cp "s3://${artifactBucket.bucketName}/${bundleKey}" /tmp/monolith-bundle.zip; then unzip -o /tmp/monolith-bundle.zip -d /opt/monolith; fi`,
+      depsInstallCmd,
       `cat <<'EOF' > /etc/systemd/system/monolith.service
 [Unit]
 Description=RSI Monolith Baseline
 After=network-online.target
 
 [Service]
+EnvironmentFile=/etc/monolith.env
 WorkingDirectory=/opt/monolith
 ExecStart=/bin/bash -lc '${startCmd}'
 Restart=always
@@ -201,6 +269,7 @@ Restart=always
 WantedBy=multi-user.target
 EOF`,
       'systemctl daemon-reload',
+      'systemctl enable --now monolith.service || true',
     );
 
     const lt = new ec2.LaunchTemplate(this, 'MonolithLaunchTemplate', {
@@ -247,21 +316,158 @@ EOF`,
 
     new cdk.CfnOutput(this, 'AlbUrl', { value: `http://${alb.loadBalancerDnsName}` });
     new cdk.CfnOutput(this, 'AsgName', { value: asg.autoScalingGroupName });
+    new cdk.CfnOutput(this, 'ArtifactBucketName', { value: artifactBucket.bucketName });
+    new cdk.CfnOutput(this, 'CwNamespace', { value: cwNamespace });
     new cdk.CfnOutput(this, 'TablesJson', { value: JSON.stringify(createdTables) });
   }
 }
 """
     (root / "lib" / "baseline-stack.ts").write_text(stack_ts, encoding="utf-8")
 
+    upload_py = f'''#!/usr/bin/env python3
+"""V3-OPT-4: Zip monolith source (excluding node_modules/.git/__pycache__) and upload to A3 ArtifactBucket."""
+from __future__ import annotations
+
+import argparse
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+
+import boto3
+
+EXCLUDE_DIRS = {{"node_modules", ".git", "__pycache__", ".venv", "venv", "cdk.out", "dist", ".pytest_cache"}}
+
+
+def build_zip(src_dir: Path, zip_path: Path) -> int:
+    count = 0
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for dirpath, dirnames, filenames in os.walk(src_dir):
+            dirnames[:] = [d for d in dirnames if d not in EXCLUDE_DIRS]
+            for fn in filenames:
+                full = Path(dirpath) / fn
+                arc = full.relative_to(src_dir).as_posix()
+                zf.write(full, arc)
+                count += 1
+    return count
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--monolith", default={monolith_dir!r}, help="Path to monolith source directory")
+    ap.add_argument("--bucket", required=True, help="Target S3 ArtifactBucketName from stack outputs")
+    ap.add_argument("--key", default="monolith-bundle.zip")
+    ap.add_argument("--region", default={spec.region!r})
+    ap.add_argument("--asg-name", default="", help="Optional ASG name to trigger instance refresh after upload")
+    args = ap.parse_args()
+
+    src = Path(args.monolith).resolve()
+    if not src.is_dir():
+        raise SystemExit(f"Monolith directory not found: {{src}}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        zpath = Path(tmp) / "monolith-bundle.zip"
+        n_files = build_zip(src, zpath)
+        size_mb = zpath.stat().st_size / (1024 * 1024)
+        boto3.client("s3", region_name=args.region).upload_file(str(zpath), args.bucket, args.key)
+        print(f"Uploaded {{n_files}} files ({{size_mb:.2f}} MB) to s3://{{args.bucket}}/{{args.key}}")
+
+    if args.asg_name:
+        boto3.client("autoscaling", region_name=args.region).start_instance_refresh(
+            AutoScalingGroupName=args.asg_name,
+            Preferences={{"MinHealthyPercentage": 0, "InstanceWarmup": 90}},
+        )
+        print(f"Triggered instance refresh for ASG {{args.asg_name}}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+    (root / "scripts" / "upload_bundle.py").write_text(upload_py, encoding="utf-8")
+
+    verify_py = f'''#!/usr/bin/env python3
+"""V3-OPT-4: Post-deploy HTTP health + CloudWatch Agent memory/disk + EC2 CPU telemetry verifier."""
+from __future__ import annotations
+
+import argparse
+import json
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+import boto3
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--alb-url", required=True)
+    ap.add_argument("--asg-name", required=True)
+    ap.add_argument("--health-path", default={health_path!r})
+    ap.add_argument("--cw-namespace", default={cw_namespace!r})
+    ap.add_argument("--region", default={spec.region!r})
+    args = ap.parse_args()
+
+    url = args.alb_url.rstrip("/") + "/" + args.health_path.lstrip("/")
+    http_status = 0
+    http_error = ""
+    try:
+        with urllib.request.urlopen(url, timeout=10) as resp:
+            http_status = int(resp.status)
+    except Exception as exc:
+        http_error = str(exc)
+
+    cw = boto3.client("cloudwatch", region_name=args.region)
+    end_t = datetime.now(timezone.utc)
+    start_t = end_t - timedelta(minutes=15)
+
+    def _query(ns: str, metric: str) -> int:
+        r = cw.get_metric_statistics(
+            Namespace=ns,
+            MetricName=metric,
+            Dimensions=[{{"Name": "AutoScalingGroupName", "Value": args.asg_name}}],
+            StartTime=start_t,
+            EndTime=end_t,
+            Period=60,
+            Statistics=["Average"],
+        )
+        return len(r.get("Datapoints") or [])
+
+    cpu_pts = _query("AWS/EC2", "CPUUtilization")
+    mem_pts = _query(args.cw_namespace, "mem_used_percent")
+    disk_pts = _query(args.cw_namespace, "disk_used_percent")
+
+    out = {{
+        "ok": http_status == 200 and mem_pts > 0,
+        "http_url": url,
+        "http_status": http_status,
+        "http_error": http_error,
+        "ec2_cpu_datapoints": cpu_pts,
+        "cwagent_mem_datapoints": mem_pts,
+        "cwagent_disk_datapoints": disk_pts,
+        "cw_namespace": args.cw_namespace,
+    }}
+    print(json.dumps(out, indent=2))
+    return 0 if out["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+    (root / "scripts" / "verify_baseline.py").write_text(verify_py, encoding="utf-8")
+
     return {
         "ok": True,
         "out_dir": str(root),
         "stack_name": stack_name,
+        "runtime": rt_norm,
+        "cw_namespace": cw_namespace,
         "files": [
             "package.json",
             "tsconfig.json",
             "cdk.json",
             "bin/baseline.ts",
             "lib/baseline-stack.ts",
+            "scripts/upload_bundle.py",
+            "scripts/verify_baseline.py",
         ],
     }
