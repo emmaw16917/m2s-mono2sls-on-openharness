@@ -512,6 +512,12 @@ class HybridMigrationFlow:
         if masg_denom and all(r.outcome_denominator == "completed_and_settled_order" for r in tuned_reports.values()):
             masg_denom = tuned_reports[next(iter(tuned_reports))].outcome_denominator
 
+        d_local_rounds: dict[str, int] = {}
+        for vid in tuned_reports:
+            st = _read_json(self._d_local_state_path(dispatcher.coord, vid)) or {}
+            if "round" in st:
+                d_local_rounds[vid] = int(st["round"])
+
         summary = select_fair_winner_and_ablation(
             tuned_reports,
             init_reports,
@@ -522,6 +528,7 @@ class HybridMigrationFlow:
             category_weights=cat_weights,
             slo_tier_band=slo_tier_band,
             pareto_preference=pareto_pref,
+            d_local_rounds_by_variant=d_local_rounds,
         )
         write_json_atomic(dispatcher.ws / "eval" / "winner_selection.json", summary)
 

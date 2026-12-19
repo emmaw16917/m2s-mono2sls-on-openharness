@@ -435,13 +435,22 @@ def fit_calibration_tool(
 
 
 @mcp.tool()
-def evaluate_categories_against_slo_tool(raw_categories_json: str, load_point: str = "L4") -> str:
-    """Evaluate observed per-category metrics `{cat_id: {p50_ms, p95_ms, p99_ms, error_rate, throughput_rps}}`
-    against WS/storage/calibration_report.json's relative SLOs (`load_point` in L0..L6_15x or `BURST`)."""
+def evaluate_categories_against_slo_tool(
+    raw_categories_json: str,
+    load_point: str = "L4",
+    min_samples_per_category: int = 30,
+) -> str:
+    """Evaluate observed per-category metrics `{cat_id: {p50_ms, p95_ms, p99_ms, error_rate, throughput_rps, count}}`
+    against WS/storage/calibration_report.json's relative SLOs (`load_point` in L0..L6_15x or `BURST`).
+
+    V4-OPT-4: Defaults `min_samples_per_category=30` so sparse windows (e.g. L1) return `slo_status="inconclusive"`
+    instead of false red on single-sample cold tails; pass `0` to disable the low-sample guard.
+    """
     ws = _ws()
     cal = CalibrationReport.model_validate_json((ws / "storage" / "calibration_report.json").read_text(encoding="utf-8"))
     slos = cal.burst_slos_anchored_l4 if load_point.upper() == "BURST" else cal.steady_slos_by_point.get(load_point, cal.burst_slos_anchored_l4)
-    all_ok, results = evaluate_k6_categories(json.loads(raw_categories_json), slos)
+    min_s = int(min_samples_per_category) if min_samples_per_category and int(min_samples_per_category) > 0 else None
+    all_ok, results = evaluate_k6_categories(json.loads(raw_categories_json), slos, min_samples_per_category=min_s)
     return json.dumps({"all_slo_passed": all_ok, "categories": [r.model_dump() for r in results]}, ensure_ascii=False)
 
 

@@ -68,6 +68,7 @@ def evaluate_k6_categories(
                         error_rate=0.0,
                         throughput_rps=0.0,
                         slo_passed=True,
+                        slo_status="inconclusive",
                         sample_count=0,
                         insufficient_samples=True,
                         slo_ratio=None,
@@ -84,6 +85,7 @@ def evaluate_k6_categories(
                     error_rate=1.0,
                     throughput_rps=0.0,
                     slo_passed=False,
+                    slo_status="fail",
                     sample_count=0,
                     insufficient_samples=False,
                 )
@@ -129,6 +131,7 @@ def evaluate_k6_categories(
                     async_completion_p99_s=async_val,
                     async_completion_rate=async_rate,
                     slo_passed=err_ok,
+                    slo_status="inconclusive" if err_ok else "fail",
                     sample_count=sample_cnt,
                     insufficient_samples=True,
                     slo_ratio=ratio,
@@ -141,6 +144,8 @@ def evaluate_k6_categories(
         async_ok = True
         if slo.is_async and slo.max_allowed_async_s is not None and async_val is not None:
             async_ok = async_val <= slo.max_allowed_async_s
+        if slo.is_async and async_rate is not None:
+            async_ok = async_ok and (async_rate >= float(getattr(slo, "min_async_completion_rate", 0.95)))
 
         passed = lat_ok and err_ok and async_ok
         if not passed:
@@ -163,6 +168,7 @@ def evaluate_k6_categories(
                 async_completion_p99_s=async_val,
                 async_completion_rate=async_rate,
                 slo_passed=passed,
+                slo_status="pass" if passed else "fail",
                 sample_count=sample_cnt,
                 insufficient_samples=False,
                 slo_ratio=ratio,

@@ -1040,4 +1040,247 @@ def test_v3_opt_6_batch_hard_gate_mcp_tools(tmp_path: Path, monkeypatch: pytest.
     assert len(batch_entries["results"]) == 2
 
 
+def test_v4_opt_1_idle_hang_watchdog_and_prompt_hygiene(tmp_path: Path) -> None:
+    import os
+    import time
+
+    from rsi_mono2esls.coord.workers import WorkerHandle
+
+    run_dir = tmp_path / "run_dir"
+    run_dir.mkdir()
+    stream = run_dir / "stream.jsonl"
+    stream.write_text('{"type":"init"}\n', encoding="utf-8")
+    old_ts = time.time() - 2400.0  # 40 min ago
+    os.utime(stream, (old_ts, old_ts))
+
+    h_idle = WorkerHandle("D_LOCAL_v0", 4, "tuner", 99999, old_ts, 9000.0, run_dir)
+    assert h_idle.idle_timed_out(idle_timeout_s=2100.0) is True
+    assert h_idle.idle_timed_out(idle_timeout_s=0.0) is False
+
+    # Fresh write resets idle clock
+    stream.write_text('{"type":"tool_use"}\n', encoding="utf-8")
+    assert h_idle.idle_timed_out(idle_timeout_s=2100.0) is False
+
+    spec = TaskSpec(id="D_LOCAL_v2", runner="agent", role="rsi-tuner", stage="D_LOCAL", variant="v2", max_turns=200, timeout_min=120)
+    prompt = worker_prompt(spec, tmp_path, tmp_path / "mono" / "app", attempt=1, feedback=[])
+    assert "process.exit(code)" in prompt
+    assert "window_hygiene" in prompt
+
+
+def test_v4_opt_2_and_5_winner_ablation_bugfix_dual_regret_and_h_breakeven() -> None:
+    from rsi_mono2esls.cost.inflection import select_fair_winner_and_ablation, solve_cost_inflection
+    from rsi_mono2esls.schemas import CategoryMetricResult
+
+    def _rows(fail_idx: int | None, fail_ratio: float = 1.04) -> list[CategoryMetricResult]:
+        out = []
+        for i in range(9):
+            passed = i != fail_idx
+            out.append(
+                CategoryMetricResult(
+                    category_id=f"cat_{i}",
+                    p50_ms=40.0,
+                    p95_ms=70.0,
+                    p99_ms=100.0 if passed else 250.0,
+                    error_rate=0.0,
+                    throughput_rps=20.0,
+                    slo_passed=passed,
+                    slo_status="pass" if passed else "fail",
+                    sample_count=500,
+                    slo_ratio=0.7 if passed else fail_ratio,
+                )
+            )
+        return out
+
+    tuned = {
+        "v0": DiagnosticEvalReport(
+            variant_id="v0", stage_tag="tuned", c3_passed=True, all_slo_passed=True,
+            bottleneck_category="cat_8", bottleneck_p99_ms=369.6, target_unit_outcome_cost_usd=4.1858e-5,
+            diagnostic_point="L4", window_hygiene="prewarm_45s", points={"L4": _rows(None)},
+        ),
+        "v1": DiagnosticEvalReport(
+            variant_id="v1", stage_tag="tuned", c3_passed=True, all_slo_passed=False,
+            bottleneck_category="cat_1", bottleneck_p99_ms=693.0, target_unit_outcome_cost_usd=3.9812e-5,
+            diagnostic_point="L4", window_hygiene="cold_start", points={"L4": _rows(1, fail_ratio=3.87)},
+        ),
+        "v2": DiagnosticEvalReport(
+            variant_id="v2", stage_tag="tuned", c3_passed=True, all_slo_passed=False,
+            bottleneck_category="cat_2", bottleneck_p99_ms=228.0, target_unit_outcome_cost_usd=4.1115e-5,
+            diagnostic_point="L4", window_hygiene="cold_start", points={"L4": _rows(2, fail_ratio=1.04)},
+        ),
+    }
+
+    summary = select_fair_winner_and_ablation(
+        tuned,
+        d_local_rounds_by_variant={"v0": 5, "v1": 3, "v2": 5},
+    )
+    assert summary["winner_variant_id"] == "v0"
+    by_cp = {r["checkpoint"]: r for r in summary["ablation_2x2_table"]}
+    # V4-OPT-2 (E5-IMP-7): v1 & v2 MUST report real 8/9 and non-zero weighted pass ratio, NEVER "0/0"!
+    assert by_cp["v1-tuned (post-D-local)"]["passed_categories"] == "8/9"
+    assert by_cp["v1-tuned (post-D-local)"]["weighted_slo_pass_ratio"] == pytest.approx(8 / 9, abs=1e-3)
+    assert by_cp["v1-tuned (post-D-local)"]["d_local_rounds_used"] == 3
+    assert by_cp["v2-tuned (post-D-local)"]["passed_categories"] == "8/9"
+    assert by_cp["v0-tuned (post-D-local)"]["window_hygiene"] == "prewarm_45s"
+
+    # V4-OPT-2 (E5-IMP-4): Dual-domain regret explicitly separates feasible vs unconstrained
+    l3 = summary["o7_l3_counterfactual"]
+    assert l3["feasible_variants"] == ["v0"]
+    assert l3["cost_regret_pct"] == 0.0
+    assert l3["unconstrained_best_cost_variant"] == "v1"
+    assert l3["unconstrained_cost_regret_pct"] == pytest.approx(5.14, abs=0.05)
+    assert l3["worst_slo_ratio_regret"] == 0.0
+
+    # V4-OPT-5 (E5-IMP-9): solve_cost_inflection outputs monthly F_M/F_n breakdown & h_breakeven (~166h/mo, 5.46h/day)
+    cal = CalibrationReport(
+        slope_u_per_rps=0.5, intercept_u_pct=2.0, r_max_rps=99.898,
+        load_points_rps={"L4": 247.37}, steady_slos_by_point={}, burst_slos_anchored_l4=[],
+        monolith_hourly_fixed_cost_usd=0.1041,
+    )
+    inf = solve_cost_inflection(0.1041, 2.6e-7, 0.023668, 2.327e-6, cal)
+    assert inf["h_breakeven_hours_per_month"] == pytest.approx(165.97, abs=0.5)
+    assert inf["h_breakeven_hours_per_day"] == pytest.approx(5.46, abs=0.1)
+    burst_p = inf["billing_cycle_n_star"]["burst_daily"]
+    assert burst_p["status"] == "never_cheaper_in_profile"
+    assert burst_p["f_n_monthly_usd"] > burst_p["f_m_monthly_usd"]
+    assert burst_p["f_n_share_of_f_m"] > 1.8
+
+
+def test_v4_opt_3_and_4_anti_self_anchoring_async_floor_and_inconclusive_verdict() -> None:
+    from rsi_mono2esls.metrics.calibration import StepObservation, fit_calibration
+    from rsi_mono2esls.schemas import BusinessFlowSpec, RequestCategorySpec, WorkloadProfile
+
+    wl = WorkloadProfile(
+        app_id="bookstore",
+        categories=[
+            RequestCategorySpec(category_id="checkout", weight=1.0, critical_path=True, is_async=True),
+        ],
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="order", request_categories=["checkout"])],
+        frozen=True,
+    )
+    steps = [
+        StepObservation(target_rps=20.0, achieved_rps=20.0, cpu_1m_pct=[20.0, 20.0], mem_free_ratio_1m=[0.7, 0.7], category_p99_ms={"checkout": 60.0}),
+        StepObservation(target_rps=80.0, achieved_rps=80.0, cpu_1m_pct=[70.0, 70.0], mem_free_ratio_1m=[0.6, 0.6], category_p99_ms={"checkout": 80.0}),
+    ]
+    # Simulate bookstore M-asg L4 degradation (40.694s vs 2.0s at other points)
+    cal = fit_calibration(
+        steps,
+        wl,
+        monolith_hourly_fixed_cost_usd=0.1041,
+        masg_async_by_point={
+            "L1": {"checkout": 2.08},
+            "L2": {"checkout": 3.33},
+            "L3": {"checkout": 1.78},
+            "L4": {"checkout": 40.694},
+            "L5": {"checkout": 2.26},
+        },
+    )
+    assert "L4.checkout" in cal.degraded_anchor_overrides
+    l4_slo = cal.steady_slos_by_point["L4"][0]
+    assert l4_slo.ref_async_s < 5.0
+    assert l4_slo.max_allowed_async_s <= 10.0
+
+    # V4-OPT-3: async_completion_rate=0.85 < 0.95 MUST fail SLO even when async p99 is within budget!
+    ok_low_rate, rows_low = evaluate_k6_categories(
+        {
+            "checkout": {
+                "p50_ms": 40.0, "p95_ms": 60.0, "p99_ms": 80.0, "error_rate": 0.0,
+                "throughput_rps": 50.0, "count": 500, "async_completion_p99_s": 3.0, "async_completion_rate": 0.85,
+            }
+        },
+        [l4_slo],
+    )
+    assert ok_low_rate is False
+    assert rows_low[0].slo_passed is False
+    assert rows_low[0].slo_status == "fail"
+
+    # V4-OPT-4: Sparse L1 window (5 samples < 30, 0 errors) returns slo_status="inconclusive"
+    ok_sparse, rows_sparse = evaluate_k6_categories(
+        {
+            "checkout": {
+                "p50_ms": 40.0, "p95_ms": 900.0, "p99_ms": 1030.0, "error_rate": 0.0,
+                "throughput_rps": 0.5, "count": 5,
+            }
+        },
+        [l4_slo],
+        min_samples_per_category=30,
+    )
+    assert ok_sparse is True
+    assert rows_sparse[0].insufficient_samples is True
+    assert rows_sparse[0].slo_status == "inconclusive"
+
+
+def test_v4_opt_6_b4_sqs_esm_floor_and_bidirectional_seed_prose() -> None:
+    from rsi_mono2esls.engine.b4_validator import estimate_first_order_cost, validate_b4_global_consistency
+    from rsi_mono2esls.engine.seeds import SeedRegistry
+    from rsi_mono2esls.schemas import (
+        ApiEndpointSpec,
+        BusinessFlowSpec,
+        CandidateUnit,
+        CostStructurePreview,
+        DatabaseProfile,
+        DecompositionPlan,
+        DependencyEdge,
+        EntryTopologyPlan,
+        MigrationPlan,
+        MonolithProfile,
+        RequestCategorySpec,
+        UnitOptionCandidate,
+        WorkloadProfile,
+    )
+
+    mono = MonolithProfile(
+        app_id="bookstore",
+        language="nodejs",
+        arm64_compatible=True,
+        endpoints=[ApiEndpointSpec(method="POST", path="/api/orders")],
+        database=DatabaseProfile(engine_family="dynamodb", tables=["orders"]),
+    )
+    wl = WorkloadProfile(
+        app_id="bookstore",
+        categories=[RequestCategorySpec(category_id="checkout", weight=1.0, critical_path=True, is_write=True, is_async=True)],
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="order", request_categories=["checkout"])],
+        frozen=True,
+    )
+    base = BaselineSpec(instance_type="m7g.large", db_engine="dynamodb", db_instance_class="on-demand")
+    cal = CalibrationReport(
+        slope_u_per_rps=0.5, intercept_u_pct=2.0, r_max_rps=100.0,
+        load_points_rps={"L4": 200.0}, steady_slos_by_point={}, burst_slos_anchored_l4=[],
+        monolith_hourly_fixed_cost_usd=0.1041,
+    )
+    u_api = CandidateUnit(unit_id="U-api", roles=["online-api"], routes=["POST /api/orders"], seed_ids=["SEED-DECOMP-02"])
+    u_worker = CandidateUnit(unit_id="U-worker", roles=["async-worker"], seed_ids=["SEED-DECOMP-02"])
+    b1 = DecompositionPlan(units=[u_api, u_worker])
+
+    plan = MigrationPlan(
+        app_id="bookstore",
+        selected_scenario="steady",
+        entry=EntryTopologyPlan(
+            entry_kind="apigw_http_front",
+            auth_carrier="gateway_authorizer",
+            seed_ids=["SEED-ENTRY-01"],
+            rationale="Use SEED-ENTRY-01 HTTP API",
+        ),
+        selected_units={
+            "U-api": UnitOptionCandidate(
+                option_id="o1", compute="lambda_event", seed_ids=["SEED-COMP-01", "SEED-COMP-02"],
+                rationale="Applies SEED-COMP-01 only (omits second ID in prose)",
+            ),
+            "U-worker": UnitOptionCandidate(
+                option_id="o2", compute="lambda_event", seed_ids=["SEED-COMP-01"],
+                rationale="Applies SEED-COMP-01 for async SQS consumer",
+            ),
+        },
+        edges=[DependencyEdge(caller="U-api", callee="U-worker", interaction="sqs")],
+        cost_preview=CostStructurePreview(f_m_hourly_usd=0.1041, f_n_hourly_usd=0.0, v_n_per_req_est_usd=1e-6, predicted_advantage_regime="low_and_bursty"),
+    )
+
+    preview = estimate_first_order_cost(base, cal, plan, workload=wl, decomposition=b1)
+    assert preview.f_n_hourly_usd == pytest.approx(0.018, abs=1e-4)
+    assert "SQS EventSourceMapping" in preview.notes
+
+    res = validate_b4_global_consistency(mono, wl, base, cal, b1, plan, SeedRegistry.load())
+    assert any("[B4-Seed-Prose]" in w and "U-api:SEED-COMP-02" in w for w in res.soft_warnings)
+
+
+
 

@@ -174,6 +174,7 @@ class CategorySloEntry(BaseModel):
     is_async: bool = False
     ref_async_s: float | None = None
     max_allowed_async_s: float | None = None
+    min_async_completion_rate: float = 0.95
 
 
 class CalibrationReport(BaseModel):
@@ -192,6 +193,7 @@ class CalibrationReport(BaseModel):
     burst_slos_anchored_l4: list[CategorySloEntry]
     monolith_hourly_fixed_cost_usd: float
     monolith_per_request_var_cost_usd: float = 0.0
+    degraded_anchor_overrides: dict[str, Any] = Field(default_factory=dict)
 
 
 # --------------------------------------------------------------------------- Stage B
@@ -339,6 +341,7 @@ class CategoryMetricResult(BaseModel):
     async_completion_p99_s: float | None = None
     async_completion_rate: float | None = None
     slo_passed: bool = True
+    slo_status: Literal["pass", "fail", "inconclusive"] = "pass"
     sample_count: int | None = None
     insufficient_samples: bool = False
     slo_ratio: float | None = None
@@ -357,6 +360,7 @@ class DiagnosticEvalReport(BaseModel):
     outcome_denominator: str = "completed_and_settled_order"
     fixed_hourly_cost_usd: float | None = None
     diagnostic_point: str | None = None
+    window_hygiene: str | None = None
     points: dict[str, list[CategoryMetricResult]] = Field(default_factory=dict)
     component_attribution: dict[str, Any] = Field(default_factory=dict)
 

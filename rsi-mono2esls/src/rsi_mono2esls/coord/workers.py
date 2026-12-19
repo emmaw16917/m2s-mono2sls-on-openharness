@@ -81,6 +81,25 @@ class WorkerHandle:
     def timed_out(self, now: float | None = None) -> bool:
         return (now or time.time()) - self.started > self.timeout_s
 
+    def last_activity_ts(self) -> float:
+        """Return newest activity timestamp across start time, stream.jsonl, and stderr.log (V4-OPT-1)."""
+        latest = float(self.started)
+        for fname in ("stream.jsonl", "stderr.log"):
+            p = self.run_dir / fname
+            try:
+                if p.is_file():
+                    mt = p.stat().st_mtime
+                    if mt > latest:
+                        latest = mt
+            except OSError:
+                pass
+        return latest
+
+    def idle_timed_out(self, idle_timeout_s: float, now: float | None = None) -> bool:
+        if idle_timeout_s <= 0:
+            return False
+        return (now or time.time()) - self.last_activity_ts() > idle_timeout_s
+
     def kill(self) -> None:
         kill_tree(self.pid)
         if self.proc is not None:

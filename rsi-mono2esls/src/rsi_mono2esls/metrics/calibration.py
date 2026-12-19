@@ -224,9 +224,34 @@ def fit_calibration(
     for label, mult in cal_cfg["overload_multipliers"].items():
         load_points_rps[label] = round(float(mult) * r_max, 3)
 
-    # 5. Derive per-point steady SLOs and burst SLO anchored to M-asg steady L4 (§4.1 A4)
+    # 5. Derive per-point steady SLOs and burst SLO anchored to M-asg steady L4 (§4.1 A4 + V4-OPT-3 anti-self-anchoring)
     p99_table = masg_p99_by_point or {}
-    async_table = masg_async_by_point or {}
+    async_table = {pt: dict(v) for pt, v in (masg_async_by_point or {}).items()}
+    degraded_overrides: dict[str, Any] = {}
+
+    # V4-OPT-3: Guard against baseline degradation self-anchoring (e.g., M-asg async p99 degrading 20x at L4).
+    # If a point's ref_async_s exceeds 3.0x the median across points AND > 10.0s, replace with non-degraded median!
+    async_by_cat: dict[str, list[tuple[str, float]]] = {}
+    for pt, cat_map in async_table.items():
+        for cid, val in cat_map.items():
+            if val is not None and float(val) > 0:
+                async_by_cat.setdefault(cid, []).append((pt, float(val)))
+    for cid, pairs in async_by_cat.items():
+        if len(pairs) < 2:
+            continue
+        vals_sorted = sorted(v for _, v in pairs)
+        med = vals_sorted[len(vals_sorted) // 2]
+        for pt, val in pairs:
+            if val > max(10.0, 3.0 * med):
+                non_deg = [v for _, v in pairs if v <= max(10.0, 3.0 * med)]
+                safe_ref = sorted(non_deg)[len(non_deg) // 2] if non_deg else med
+                async_table[pt][cid] = round(safe_ref, 3)
+                degraded_overrides[f"{pt}.{cid}"] = {
+                    "observed_degraded_ref_async_s": round(val, 3),
+                    "substituted_safe_ref_async_s": round(safe_ref, 3),
+                    "reason": f"exceeded 3x non-degraded median ({med:.3f}s) and 10s floor (V4-OPT-3)",
+                }
+
     fallback_p99 = valid_steps[-1].category_p99_ms or base_p99
 
     steady_slos: dict[str, list[CategorySloEntry]] = {}
@@ -252,4 +277,5 @@ def fit_calibration(
         steady_slos_by_point=steady_slos,
         burst_slos_anchored_l4=burst_slos,
         monolith_hourly_fixed_cost_usd=round(monolith_hourly_fixed_cost_usd, 6),
+        degraded_anchor_overrides=degraded_overrides,
     )

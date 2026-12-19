@@ -131,6 +131,19 @@ def estimate_first_order_cost(
         elif opt.extract and opt.compute == "ec2":
             f_n += ec2_hr
 
+    # V4-OPT-6 (E5-IMP-2): Account for SQS EventSourceMapping idle polling floor on Lambda consumers
+    sqs_esm_consumers = {
+        edge.callee
+        for edge in plan.edges
+        if edge.interaction == "sqs"
+        and edge.callee in plan.selected_units
+        and plan.selected_units[edge.callee].compute in ("lambda_event", "lambda_web")
+    }
+    sqs_esm_floor_hr = len(sqs_esm_consumers) * float(
+        p["messaging_orchestration"].get("sqs_esm_idle_hourly", 0.018)
+    )
+    f_n += sqs_esm_floor_hr
+
     # v_n: 1st-order variable per-request estimate
     v_n = 0.0
     if plan.entry.entry_kind == "apigw_http_front":
@@ -165,6 +178,14 @@ def estimate_first_order_cost(
     else:
         regime = "high_steady_only"
 
+    base_note = (
+        "F_n >= F_m 黄灯：固定件过多抵消了缩零收益"
+        if fixed_warning
+        else "F_n < F_m：具备低负载/突发区间成本优势潜力"
+    )
+    if sqs_esm_floor_hr > 0:
+        base_note += f"（含 {len(sqs_esm_consumers)} 个 SQS EventSourceMapping 常驻轮询地板 ${sqs_esm_floor_hr:.4f}/h）"
+
     return CostStructurePreview(
         f_m_hourly_usd=round(f_m, 6),
         f_n_hourly_usd=round(f_n, 6),
@@ -172,7 +193,7 @@ def estimate_first_order_cost(
         v_n_per_req_est_usd=round(v_n, 9),
         fixed_cost_warning=fixed_warning,
         predicted_advantage_regime=regime,
-        notes="F_n >= F_m 黄灯：固定件过多抵消了缩零收益" if fixed_warning else "F_n < F_m：具备低负载/突发区间成本优势潜力",
+        notes=base_note,
     )
 
 
@@ -198,6 +219,25 @@ def validate_b4_global_consistency(
     cite_verdict = verify_seed_citations(seed_registry, plan=plan)
     if not cite_verdict.passed:
         hard.extend(cite_verdict.violations)
+
+    # V4-OPT-6 (E5-IMP-5): Bidirectional Seed ID -> prose citation check across B4 decision blocks
+    missing_in_prose: list[str] = []
+    for sid in plan.entry.seed_ids:
+        if sid not in (plan.entry.rationale or ""):
+            missing_in_prose.append(f"entry:{sid}")
+    for uid, opt in plan.selected_units.items():
+        for sid in opt.seed_ids:
+            if sid not in (opt.rationale or ""):
+                missing_in_prose.append(f"{uid}:{sid}")
+    for cand in plan.d_arch_candidates:
+        for sid in cand.seed_ids:
+            if sid not in (cand.description or ""):
+                missing_in_prose.append(f"{cand.variant_id}:{sid}")
+    if missing_in_prose:
+        soft.append(
+            f"[B4-Seed-Prose] 以下 {len(missing_in_prose)} 条声明的 seed_ids 未在对应块散文 rationale/description 中逐字具名"
+            f"（建议与 B3 一致做到 100% 双向具名）：{missing_in_prose[:10]}"
+        )
 
     # Class ①: Entry x Routing x Payload/Protocol conflicts
     entry_verdict = evaluate_entry_topology(monolith, workload, plan.entry, units_by_id, plan.selected_units)

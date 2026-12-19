@@ -86,26 +86,41 @@ def solve_cost_inflection(
                 result["u_star_pct"] = round(max(0.0, min(100.0, u_star)), 2)
                 result["rho_star"] = round(rho_star, 4) if rho_star is not None else None
 
-    # Q3.1b: N* = (F_m * H - F_n * H_bill) / (v_n - v_m) for 3 declared traffic shapes
+    # Q3.1b + V4-OPT-5: N* = (F_m * H_mono - F_n * H_bill) / (v_n - v_m) + monthly breakdown & h_breakeven threshold
+    h_breakeven_month = round(730.0 * f_n_hourly / f_m_hourly, 2) if f_m_hourly > 1e-12 else None
+    h_breakeven_day = round(h_breakeven_month / (730.0 / 24.0), 2) if h_breakeven_month is not None else None
+    result["h_breakeven_hours_per_month"] = h_breakeven_month
+    result["h_breakeven_hours_per_day"] = h_breakeven_day
+
     n_star_by_profile: dict[str, dict[str, Any]] = {}
     for prof_name, p_cfg in profiles.items():
         h_bill = float(p_cfg["hours_per_month"])
         h_mono = float(p_cfg["monolith_active_hours"])
-        num = f_m_hourly * h_mono - f_n_hourly * h_bill
+        f_m_month = f_m_hourly * h_mono
+        f_n_month = f_n_hourly * h_bill
+        num = f_m_month - f_n_month
+        meta_fields = {
+            "monolith_active_hours": round(h_mono, 2),
+            "serverless_billed_hours": round(h_bill, 2),
+            "f_m_monthly_usd": round(f_m_month, 4),
+            "f_n_monthly_usd": round(f_n_month, 4),
+            "f_n_share_of_f_m": round(f_n_month / f_m_month, 4) if f_m_month > 1e-12 else None,
+        }
         if num <= 0 and dv_req >= 0:
-            n_star_by_profile[prof_name] = {"status": "never_cheaper_in_profile", "n_star_requests_per_month": None}
+            n_star_by_profile[prof_name] = {"status": "never_cheaper_in_profile", "n_star_requests_per_month": None, **meta_fields}
         elif num >= 0 and dv_req <= 0:
-            n_star_by_profile[prof_name] = {"status": "always_cheaper_in_profile", "n_star_requests_per_month": None}
+            n_star_by_profile[prof_name] = {"status": "always_cheaper_in_profile", "n_star_requests_per_month": None, **meta_fields}
         elif abs(dv_req) <= 1e-15:
-            n_star_by_profile[prof_name] = {"status": "equal_variable_cost", "n_star_requests_per_month": None}
+            n_star_by_profile[prof_name] = {"status": "equal_variable_cost", "n_star_requests_per_month": None, **meta_fields}
         else:
             n_val = num / dv_req
             if n_val < 0:
-                n_star_by_profile[prof_name] = {"status": "no_positive_inflection", "n_star_requests_per_month": None}
+                n_star_by_profile[prof_name] = {"status": "no_positive_inflection", "n_star_requests_per_month": None, **meta_fields}
             else:
                 n_star_by_profile[prof_name] = {
                     "status": "inflection_exists",
                     "n_star_requests_per_month": round(n_val, 0),
+                    **meta_fields,
                 }
 
     result["billing_cycle_n_star"] = n_star_by_profile
@@ -152,6 +167,7 @@ def select_fair_winner_and_ablation(
     slo_tier_band: float = 0.15,
     pareto_preference: str = "cost_first",
     diagnostic_point: str | None = None,
+    d_local_rounds_by_variant: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Compare all completed variants FAIRLY on their post-D-local `tuned` versions (tuned vs tuned).
 
@@ -187,8 +203,14 @@ def select_fair_winner_and_ablation(
     feasible = [r for r in candidates if r.c3_passed and r.all_slo_passed]
     pool = feasible if feasible else [r for r in candidates if r.c3_passed] or candidates
 
+    # V4-OPT-2 (E5-IMP-7): Compute slo_stats for ALL candidates (not just `pool`) so non-all-pass
+    # variants in the 2x2 ablation table never misreport `passed_categories="0/0"` / `weighted_slo_pass_ratio=0.0`!
     slo_stats: dict[str, tuple[float, int, int, float]] = {
-        r.variant_id: _weighted_slo_pass_ratio(r, category_weights, diagnostic_point) for r in pool
+        r.variant_id: _weighted_slo_pass_ratio(r, category_weights, diagnostic_point) for r in candidates
+    }
+    init_slo_stats: dict[str, tuple[float, int, int, float]] = {
+        vid: _weighted_slo_pass_ratio(ir, category_weights, diagnostic_point)
+        for vid, ir in (init_reports or {}).items()
     }
 
     # Detect Pareto tradeoff among non-all-pass candidates (D-OPT-5)
@@ -236,6 +258,23 @@ def select_fair_winner_and_ablation(
             )
             p99_regret_ms = round(v0_tuned.bottleneck_p99_ms - best.bottleneck_p99_ms, 2)
 
+    # V4-OPT-2 (E5-IMP-4): Explicit dual-domain regret (feasible-set vs unconstrained cost & cross-variant comparable worst_slo_ratio)
+    c3_ok_cands = [r for r in candidates if r.c3_passed] or candidates
+    best_cost_unconstrained = min(c3_ok_cands, key=lambda r: (r.target_unit_outcome_cost_usd, r.bottleneck_p99_ms))
+    best_ratio_unconstrained = min(c3_ok_cands, key=lambda r: slo_stats[r.variant_id][3])
+    ref_v = v0_tuned if (v0_tuned is not None and v0_tuned.c3_passed) else best
+    unconstrained_cost_regret_pct = round(
+        100.0
+        * (ref_v.target_unit_outcome_cost_usd - best_cost_unconstrained.target_unit_outcome_cost_usd)
+        / max(best_cost_unconstrained.target_unit_outcome_cost_usd, 1e-12),
+        2,
+    )
+    worst_slo_ratio_regret = round(
+        slo_stats[ref_v.variant_id][3] - slo_stats[best_ratio_unconstrained.variant_id][3],
+        4,
+    )
+
+    rounds_map = d_local_rounds_by_variant or {}
     ablation_rows: list[dict[str, Any]] = []
     if masg_unit_outcome_cost_usd is not None:
         ablation_rows.append(
@@ -250,23 +289,31 @@ def select_fair_winner_and_ablation(
     for vid in sorted(tuned_reports.keys()):
         if init_reports and vid in init_reports:
             ir = init_reports[vid]
+            iw_ratio, ip_cnt, it_cnt, i_worst = init_slo_stats.get(vid, (0.0, 0, 0, 0.0))
             ablation_rows.append(
                 {
                     "checkpoint": f"{vid}-init (post-C3 untuned)",
                     "slo_passed": ir.all_slo_passed,
+                    "weighted_slo_pass_ratio": round(iw_ratio, 4),
+                    "passed_categories": f"{ip_cnt}/{it_cnt}",
+                    "worst_slo_ratio": round(i_worst, 4),
                     "unit_outcome_cost_usd": round(ir.target_unit_outcome_cost_usd, 9),
                     "outcome_denominator": ir.outcome_denominator,
                     "bottleneck_p99_ms": round(ir.bottleneck_p99_ms, 2),
+                    "window_hygiene": ir.window_hygiene,
                 }
             )
         tr = tuned_reports[vid]
-        w_ratio, p_cnt, t_cnt, _ = slo_stats.get(vid, (0.0, 0, 0, 0.0))
+        w_ratio, p_cnt, t_cnt, w_worst = slo_stats[vid]
         ablation_rows.append(
             {
                 "checkpoint": f"{vid}-tuned (post-D-local)",
                 "slo_passed": tr.all_slo_passed,
                 "weighted_slo_pass_ratio": round(w_ratio, 4),
                 "passed_categories": f"{p_cnt}/{t_cnt}",
+                "worst_slo_ratio": round(w_worst, 4),
+                "d_local_rounds_used": rounds_map.get(vid),
+                "window_hygiene": tr.window_hygiene,
                 "unit_outcome_cost_usd": round(tr.target_unit_outcome_cost_usd, 9),
                 "outcome_denominator": tr.outcome_denominator,
                 "bottleneck_p99_ms": round(tr.bottleneck_p99_ms, 2),
@@ -282,9 +329,14 @@ def select_fair_winner_and_ablation(
         "pareto_preference_applied": pareto_preference,
         "o7_l3_counterfactual": {
             "num_variants_compared": len(tuned_reports),
+            "feasible_variants": sorted(r.variant_id for r in feasible),
             "b_primary_top1_hit": top1_hit,
             "cost_regret_pct": cost_regret_pct,
             "bottleneck_p99_regret_ms": p99_regret_ms,
+            "unconstrained_best_cost_variant": best_cost_unconstrained.variant_id,
+            "unconstrained_cost_regret_pct": unconstrained_cost_regret_pct,
+            "unconstrained_best_slo_ratio_variant": best_ratio_unconstrained.variant_id,
+            "worst_slo_ratio_regret": worst_slo_ratio_regret,
         },
         "ablation_2x2_table": ablation_rows,
     }

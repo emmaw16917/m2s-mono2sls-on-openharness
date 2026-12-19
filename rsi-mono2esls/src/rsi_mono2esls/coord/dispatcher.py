@@ -90,6 +90,7 @@ class Dispatcher:
         log: Callable[[str], None] = print,
         stop_after: str | None = None,
         no_official_tests: bool = False,
+        idle_timeout_min: float = 35.0,
     ):
         self.ws = Path(ws).resolve()
         self.coord = self.ws / "coord"
@@ -124,6 +125,7 @@ class Dispatcher:
         self.running: dict[str, WorkerHandle] = {}
         self.waiting = False
         self.no_official_tests = bool(no_official_tests)
+        self.idle_timeout_s = max(0.0, float(idle_timeout_min) * 60.0)
         self.foreign_runs = other_run_dirs(self.ws, self.monolith)
 
     def _official_tests_deny_rules(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -321,15 +323,22 @@ class Dispatcher:
         for key, handle in list(self.running.items()):
             rc = handle.poll()
             timed_out = rc is None and handle.timed_out()
-            if rc is None and not timed_out:
+            idle_hang = (
+                rc is None
+                and not timed_out
+                and handle.kind == "task"
+                and self.idle_timeout_s > 0
+                and handle.idle_timed_out(self.idle_timeout_s)
+            )
+            if rc is None and not timed_out and not idle_hang:
                 continue
-            if timed_out:
+            if timed_out or idle_hang:
                 handle.kill()
             del self.running[key]
             if handle.kind == "handler":
                 self._on_handler_exit(handle, timed_out)
             else:
-                self._on_exit(handle, timed_out, rc)
+                self._on_exit(handle, timed_out, rc, idle_hang=idle_hang)
 
     # ------------------------------------------------------------------ starting tasks
 
@@ -427,18 +436,21 @@ class Dispatcher:
 
     # ------------------------------------------------------------------ evaluating attempts
 
-    def _on_exit(self, handle: WorkerHandle, timed_out: bool, rc: int | None) -> None:
+    def _on_exit(self, handle: WorkerHandle, timed_out: bool, rc: int | None, *, idle_hang: bool = False) -> None:
         task_id, attempt = handle.task_id, handle.attempt
         sub = _read_json(submission_path(self.coord, task_id, attempt))
-        api_error = stream_end_error(handle.run_dir) if sub is None and not timed_out else None
+        aborted = timed_out or idle_hang
+        api_error = stream_end_error(handle.run_dir) if sub is None and not aborted else None
         infra = is_infra_error(api_error)
-        crashed = sub is None and not timed_out and (infra or rc != 0)
+        crashed = sub is None and not aborted and (infra or rc != 0)
         extra: dict[str, Any] = {}
+        if idle_hang:
+            extra["idle_hang"] = True
         wait = 0
         if infra:
             n = self.events.crashes(task_id, infra=True) + 1
             wait = INFRA_BACKOFF_S[min(n, len(INFRA_BACKOFF_S)) - 1]
-            extra = {"infra": True, "api_error": (api_error or "")[:300], "retry_after": time.time() + wait}
+            extra = {**extra, "infra": True, "api_error": (api_error or "")[:300], "retry_after": time.time() + wait}
         self.events.append(
             "worker_exit",
             task=task_id,
@@ -475,6 +487,7 @@ class Dispatcher:
             spawn["snapshot"],
             timed_out,
             spawn_seq=int(spawn.get("seq", 0)),
+            idle_hang=idle_hang,
         )
 
     def _concurrent_peer_scopes(self, task_id: str, spawn_seq: int) -> tuple[str, ...]:
@@ -519,6 +532,7 @@ class Dispatcher:
         snapshot: str,
         timed_out: bool,
         spawn_seq: int = 0,
+        idle_hang: bool = False,
     ) -> None:
         results: list[CheckResult] = []
         changes = self.shadow.changes(snapshot)
@@ -568,7 +582,21 @@ class Dispatcher:
             )
         )
 
-        if timed_out:
+        if idle_hang:
+            idle_min = round(self.idle_timeout_s / 60.0, 1)
+            results.append(
+                CheckResult(
+                    "finished_in_time",
+                    False,
+                    f"killed after {idle_min} min silent idle hang",
+                    relay=(
+                        f"上次执行检测到子进程静默卡死超过 {idle_min} 分钟无任何输出（常见原因：Node.js 验证脚本未显式调用 "
+                        "`process.exit(code)` 导致 HTTP keep-alive 挂起，或本地测试 HTTP Server 未 `server.close()`），"
+                        "调度器已提前清理进程树。请修复退出逻辑后继续。"
+                    ),
+                )
+            )
+        elif timed_out:
             results.append(
                 CheckResult(
                     "finished_in_time",

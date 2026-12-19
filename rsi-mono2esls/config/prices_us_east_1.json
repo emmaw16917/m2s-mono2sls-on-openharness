@@ -66,6 +66,7 @@
   },
   "messaging_orchestration": {
     "sqs_per_request": 0.0000004,
+    "sqs_esm_idle_hourly": 0.018,
     "sns_per_publish": 0.0000005,
     "eventbridge_per_event": 0.000001,
     "step_functions_standard_per_transition": 0.000025,
