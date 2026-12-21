@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-INTER-13-exposes_hidden_constraint",
+  "seed_id": "SEED-INTER-13",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "bookstore",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-ablation-units-v1",
+    "CN-bookstore-e5-relative-slo-self-anchoring"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (bookstore, ecommerce): [ecommerce] pin one business-result denominator (completed_and_settled_order = 0.0441 per arrival mix) across the M-asg row and every variant row, require the ablation builder to reject rows whose declared denominator differs, and always normalise the baseline row on the archived ACHIEVED rate. Suggested hard gate: assert sum(Q3.5 flow_hourly_usd) equals the billed total AND that all unit-cost rows share a denominator symbol. | [bookstore] 评估方法论发现（非应用结论）：O7-L2 的『winner vs 基线』必须额外跑一道绝对地板，否则基线故障会被自己的退化值合法化。本例若统一到 5.0s 绝对异步预算，M-asg L4 应判 FAIL（异步完成率仅 0.85），v0 判 PASS（0.988889）→ L2 质量结论从『v0 累积达标率低于基线』修正为『v0 在目标点异步结算质量优于基线 13.29x，基线在 L3/L4/L6_15x 三点均有真实质量损失（错误率/结算丢失），v0 仅 L1/L2 为延迟越桥且 error_rate 恒 0.0』。建议 A4 锁定 ref 时校验退化倍数并对异步维度加绝对 completion_rate 地板。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Rejected: pipeline evaluation bugs (E-BUG-3 / V4-OPT-3 already fixed in src/), not an interaction-pattern seed prior.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

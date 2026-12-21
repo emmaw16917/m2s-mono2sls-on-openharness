@@ -1,0 +1,19 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-TUNE-16",
+  "seed_id": "SEED-TUNE-16",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-inflection-v1",
+    "CN-acmeair-dlocal-v1-r3",
+    "O6-E5-ACMEAIR-FINAL-OPERATING-ENVELOPE"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：(1) 在 DynamoDB On-Demand（PAY_PER_REQUEST）模式下，删除冗余 KEYS_ONLY GSI 作为降本手段前，须先核算 item + 索引项总字节是否跨越 1 KB WRU 取整边界——不跨界时索引写入不增 WRU（『多 1 个二级索引 = 多 1 WCU』仅适用 Provisioned 模式）；(2) 数据层切 On-Demand 虽可归零 DB 固定费，但若计算层叠加常驻 PC/容器或保留常开主库，全栈仍无法兑现低占空比突发形态的月拐点 N*。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

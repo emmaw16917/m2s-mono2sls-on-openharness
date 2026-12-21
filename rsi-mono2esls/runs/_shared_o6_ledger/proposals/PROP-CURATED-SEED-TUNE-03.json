@@ -1,0 +1,20 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-TUNE-03",
+  "seed_id": "SEED-TUNE-03",
+  "direction": "refines_threshold",
+  "supporting_apps": [
+    "acmeair",
+    "bookstore",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "O6-DLOCAL-V0-R1-WEBCOLD",
+    "O6-DLOCAL-V0-R3",
+    "O6-DLOCAL-V1-R2-MEM-INIT"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 3 apps）：冷启动归因须先区分 Init Duration 与首请求 Duration——若 Init 很短而冷请求 Duration 极大，根因通常是框架/SDK/DB 客户端的惰性 require/import 落在了 handler 内而非包体体积，将其提升至 module scope 是零固定费优先杠杆，可同时压降冷请求耗时、冷启触发数与 billed GB-s；若 Init 本身因庞大依赖文件树而偏高，属平台文件 I/O 受限，升内存基本无效，须通过剪包剔除死重文件或拆分路径治理。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

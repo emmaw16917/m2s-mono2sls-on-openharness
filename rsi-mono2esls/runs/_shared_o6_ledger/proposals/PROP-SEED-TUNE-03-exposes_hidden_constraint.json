@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-TUNE-03-exposes_hidden_constraint",
+  "seed_id": "SEED-TUNE-03",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-dlocal-v1-r4-hidden-constraint",
+    "O6-DLOCAL-V2-R3-RC-CEILING-SYNC-THROTTLE"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, ecommerce): [ecommerce] v1 第 4 轮：保留门槛要求 all_slo_passed 或 -10% 瓶颈 p99 或 -5% 单位成本，但在 60 s 瓶颈负载点上，低速率类别（order-revision 5.5 rps、payment-verification 13.4 rps）的 p99 由 4 个分片中最大分片的次坏行决定，等价于「是否恰好发生一次冷启动」。同一部署、同一 tier 的四个窗口 pass-set 为 5/8-7/8，因此任何配置族都无法在这些类别上给出可复现的 8/8（v0-tuned 同样记录 order-revision 945.1 ms）。建议：瓶颈点测量时长 >=180 s，或为每个类别设定最小样本数下限；否则 tuned-vs-tuned 比较中小于 1 个类别的差异应视为未分辨。 | [acmeair] SEED-TUNE-06's Reserved Concurrency ceiling is a safe cold-start lever ONLY on asynchronous consumers (SQS/EventBridge ESM queue the excess). An ALB-target invoke is RequestResponse: when ReservedConcurrentExecutions is exhausted Lambda retries once and then returns Throttling, which the ALB renders as ITS OWN 5xx -- Target_5XX stays 0 and Lambda Errors stays 0, so a route-level or function-error audit alone hides the mechanism; the tell is count vs tagged_count (responses with no X-Rsi-Cold-Start) matching the category error_rate, cross-checked against the per-function Throttles metric. At 11.85 rps with p50 Billed Duration 1.73 ms (~0.06-0.09 Erlang) a ceiling of 1 gives an M/M/1 blocking probability of ~6-11%, which measured as a ~10% hard error floor and breaches max_error_rate=0.001 long before it touches any p99 budget. Hidden constraint for the seed library: on a synchronous entry (ALB / APIGW HTTP), p99 and error_rate cannot both be bought by capping concurrency DOWN -- the admissible rung is pre-warmed capacity that may still scale (SEED-TUNE-05 PC >= peak concurrency, no ceiling; PC=2 on this 512 MB unit = 2 x 0.5 GB x 3600 s x $3.3334e-06 = $0.0120/h, F_n 0.2825 -> 0.2945 < F_m 0.3641). Also refines SEED-TUNE-01/03 for this unit: its warm p50 is 1.73-2.03 ms and its Init 421.39 ms, so neither a memory rung nor a package trim can remove an environment that should not have been created. The round was rolled back inside itself (cdk diff [-] ReservedConcurrentExecutions on one function, env readback passed again over 6 functions, live state == retained v2-best); no other variant's stack, data or artefact was touched.",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-TUNE-03.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

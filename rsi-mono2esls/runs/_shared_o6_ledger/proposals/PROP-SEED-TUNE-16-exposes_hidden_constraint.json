@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-TUNE-16-exposes_hidden_constraint",
+  "seed_id": "SEED-TUNE-16",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-inflection-v1",
+    "CN-acmeair-dlocal-v1-r3"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, ecommerce): [ecommerce] keep the Q3.1 answer as never_cheaper on the frozen basis (no extrapolation) and add two mandatory side-axes: (a) bill the tuning-introduced tier (aliases, provisioned replicas, resident services, NLB, VPC endpoints) as a first-class F_n line BEFORE the inflection is declared, since a tail-SLO fix bought with provisioned concurrency can delete the crossover that justified the migration - 0.084002 USD/h was enough on this benchmark; (b) publish R* on three named bases (deployed pinned single node, capacity-matched ASG ceiling, pre-remediation untuned) because the sign of the answer depends entirely on the basis chosen. Single-application evidence only, so no seed promotion proposal is generated (ledger/proposals stays empty); promote to SEED-TUNE-16 / SEED-COMP-02 calibration only after a second application reproduces the F_n creep. | [acmeair] v1 第 3 轮无增益，建议回滚到 r2 快照。隐藏约束：在 PAY_PER_REQUEST 表上把删除冗余二级索引当作成本手段前，必须先算组合字节预算 item + 所有索引项 是否跨越 1KB WRP 边界；不跨界则索引写入本就免费，删除只是存储/复制层面的卫生动作。'每多一个二级索引就多 1 WCU' 只适用于 PROVISIONED 计费。另外 60 秒 / ~1.4k 样本的客户端 p99 噪声足以把比值推动 ~0.35，遇到尾部变差先用无DB控制通道加 ALB 侧计时器判定真伪，再决定是否花第二个窗口。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-TUNE-16.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

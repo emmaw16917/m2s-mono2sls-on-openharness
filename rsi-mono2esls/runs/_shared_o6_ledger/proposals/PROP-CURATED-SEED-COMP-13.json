@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-COMP-13",
+  "seed_id": "SEED-COMP-13",
+  "direction": "refines_threshold",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-v0-vs-v1-tuned-v1",
+    "O6-E5-ACMEAIR-FINAL-OPERATING-ENVELOPE"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：将无状态热路径改为常驻容器（Fargate/EC2）替换仅在目标类别同时具备高流量权重且结构性持续温热时才具经济性；若单腿尾延迟可通过零固定费重构或局部轻量配置缓解，强行引入常驻容器+NLB/VPC Endpoint 往往显著抬高单位成本而对全局瓶颈收益有限；同时低载突发拐点预判须附置信带并明确以数据层可缩零为前提。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

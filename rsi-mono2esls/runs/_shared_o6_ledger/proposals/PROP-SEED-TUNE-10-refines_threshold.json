@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-TUNE-10-refines_threshold",
+  "seed_id": "SEED-TUNE-10",
+  "direction": "refines_threshold",
+  "supporting_apps": [
+    "acmeair",
+    "bookstore"
+  ],
+  "supporting_notes": [
+    "O6-DLOCAL-V2-R3-SEARCH-LEG",
+    "O6-DLOCAL-V0-R2"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, bookstore): [bookstore] For a cold-decided category the O6 question is not 'how much PC must I buy' but 'how many integer ramp environments may the printed p99 rank absorb': the harness takes index ceil(0.99*N)-1, so N=2060 gives a 21-sample budget and the free lever is deleting serialized round trips from the cold path (a mutating probe such as ensureModel() must be validated-around, never overlapped blindly). PC is only worth sizing when C's floor is set by an immovable Init, and here Init is not vCPU-purchasable (v1 r2: +25% vCPU -> p50_init -0.24%) while 20 replicas = 0.180 USD/h = 1.7x F_m, i.e. past the inflection - so SEED-TUNE-05's '<=5 rps sync leg' threshold should be restated as 'lambda x cold slot-hold <= replicas', with slot-hold measured per serialized wave (~130 ms) rather than assumed from warm Duration. Corollary for variant comparison: an endpoint split concentrates ramp cold starts on its smallest route, so tuned-vs-tuned p99 on that route is a B3 entry-topology property (v0's shared catalog function answers the same route at cold_start_rate 9.4e-05 because sibling routes pre-create its environments), not a tuner failure; report it as an entry-level finding instead of buying fixed cost to hide it. | [acmeair] SEED-TUNE-01's vCPU-per-1769MB rule is confirmed and its threshold refined by measurement: for a CPU-bound Lambda read the gain saturates at the one-full-vCPU rung (median Billed Duration of the identical 571,417-byte / 3,344-document body: 140.26 ms at 512 MB, 76.38 at 1024, 50.48 at 1536, 62.58 at 1792, 61.95 at 2048, with Max Memory Used 127-149 MB at every rung), so paying above 1792 MB for this shape buys nothing and 1024 MB buys only ~1.8x. Two hidden constraints were exposed for fast-eval: (1) a D_LOCAL window taken minutes after a deployment measures environment provisioning rather than the architecture - in-window ALB TargetResponseTime p99 improved 102.9/193.5 -> 75.8/99.9 ms and aggregate Lambda Billed Duration p99 improved 148.51 -> 62.1 ms while the generator-reported pass-set got worse, and the pre-window buckets already showed 653.9/861.6 ms p99 on only 14/40 warm-up requests; a fleet-warming pre-burst plus a cold_starts ~0 REPORT probe gate should precede the one allowed window. (2) for sparse categories the reported p99 IS a cold sample (ops_capacity_counters n=229, 3 cold at 622.4 ms -> p99 364.9 vs p99_warm 89.6 on a 224.7 budget), so cross-round pass-set comparison is only meaningful when cold-start counts are declared per round.",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-TUNE-04.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

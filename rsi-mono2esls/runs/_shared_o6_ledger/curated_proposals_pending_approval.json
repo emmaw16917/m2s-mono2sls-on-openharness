@@ -1,0 +1,181 @@
+[
+  {
+    "proposal_id": "PROP-CURATED-SEED-COMP-02",
+    "seed_id": "SEED-COMP-02",
+    "direction": "exposes_hidden_constraint",
+    "supporting_apps": [
+      "acmeair",
+      "bookstore",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "CN-ecommerce-e5-inflection-v1",
+      "CN-bookstore-e5-burst-never-cheaper",
+      "O6-E5-ACMEAIR-FINAL-OPERATING-ENVELOPE"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 3 apps）：突发与间歇场景的成本优势仅在全栈固定费地板 F_n（含 Provisioned Concurrency、SQS EventSourceMapping 常驻轮询、常开托管 DB 实例）低于占空比门槛 h* = 730 × F_n / F_M 时才成立；若 F_n 按 730 h/月持续计费而单体仅按活跃时段计费，F_n > 12% F_M 即可令每日短时突发形态（如 3 h/天）无月拐点 N*，须先消除常驻地板再宣称突发省费。",
+    "raw_superseded": [
+      "PROP-SEED-COMP-02-exposes_hidden_constraint"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-COMP-13",
+    "seed_id": "SEED-COMP-13",
+    "direction": "refines_threshold",
+    "supporting_apps": [
+      "acmeair",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "CN-ecommerce-e5-v0-vs-v1-tuned-v1",
+      "O6-E5-ACMEAIR-FINAL-OPERATING-ENVELOPE"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：将无状态热路径改为常驻容器（Fargate/EC2）替换仅在目标类别同时具备高流量权重且结构性持续温热时才具经济性；若单腿尾延迟可通过零固定费重构或局部轻量配置缓解，强行引入常驻容器+NLB/VPC Endpoint 往往显著抬高单位成本而对全局瓶颈收益有限；同时低载突发拐点预判须附置信带并明确以数据层可缩零为前提。",
+    "raw_superseded": [
+      "PROP-SEED-COMP-13-refines_threshold"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-COMP-20",
+    "seed_id": "SEED-COMP-20",
+    "direction": "exposes_hidden_constraint",
+    "supporting_apps": [
+      "acmeair",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "O6-E5-ACMEAIR-L6-15X-MARGINAL-COMPLIANCE",
+      "O6-DLOCAL-V2-R3-RC-CEILING-SYNC-THROTTLE"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：当 Lambda 下游共享单写入节点数据库成为真实容量天花板时，高过载（>1.5× R_max）下慢查询会长时间占住执行环境直至击穿账号并发上限，且每次客户端超时前仍按执行时长计费导致单位成本呈量级暴涨；保护受限下游须采用异步队列削峰或架构级读卸载，严禁对同步 ALB/API Gateway Lambda 直接套用 Reserved Concurrency 限流。",
+    "raw_superseded": [
+      "PROP-SEED-COMP-20-exposes_hidden_constraint"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-TUNE-01",
+    "seed_id": "SEED-TUNE-01",
+    "direction": "refines_threshold",
+    "supporting_apps": [
+      "acmeair",
+      "bookstore",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "CN-ecommerce-dlocal-v0-r5-cpu-bound-socket-tax",
+      "CN-ecommerce-dlocal-v1-r3",
+      "D_LOCAL-v0-r2-bcrypt-vcpu-ctier",
+      "O6-DLOCAL-V1-R2-MEM-INIT",
+      "O6-DLOCAL-V0-R2",
+      "O6-DLOCAL-V2-R1"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 3 apps）：内存/vCPU 寻优存在明确双边界与失效区——(1) 下界：避免仅按 Max Memory Used 向下压至 <512 MB，CPU/TLS 签名受限函数会反向恶化延迟与总成本；(2) 上界：单线程 CPU 爆发（如密码哈希/大对象序列化）精准止步于 ~1,792 MB（1 整核 vCPU），超过后 GB-s 线性白涨、零收益；(3) 失效区：下游 I/O 往返、大载荷传输（~500 KB+，约 1,024 MB 即触顶）及庞大文件树运行时 Init（文件 I/O 受限）均不随升内存改善。统一以与客户端噪声无关的『每调用 GB-ms + Billed Duration p99』作为停手判据。",
+    "raw_superseded": [
+      "PROP-SEED-TUNE-01-contradicts_seed",
+      "PROP-SEED-TUNE-01-exposes_hidden_constraint",
+      "PROP-SEED-TUNE-01-refines_threshold",
+      "PROP-SEED-TUNE-02-refines_threshold"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-TUNE-03",
+    "seed_id": "SEED-TUNE-03",
+    "direction": "refines_threshold",
+    "supporting_apps": [
+      "acmeair",
+      "bookstore",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "O6-DLOCAL-V0-R1-WEBCOLD",
+      "O6-DLOCAL-V0-R3",
+      "O6-DLOCAL-V1-R2-MEM-INIT"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 3 apps）：冷启动归因须先区分 Init Duration 与首请求 Duration——若 Init 很短而冷请求 Duration 极大，根因通常是框架/SDK/DB 客户端的惰性 require/import 落在了 handler 内而非包体体积，将其提升至 module scope 是零固定费优先杠杆，可同时压降冷请求耗时、冷启触发数与 billed GB-s；若 Init 本身因庞大依赖文件树而偏高，属平台文件 I/O 受限，升内存基本无效，须通过剪包剔除死重文件或拆分路径治理。",
+    "raw_superseded": [
+      "PROP-SEED-TUNE-03-contradicts_seed",
+      "PROP-SEED-TUNE-03-exposes_hidden_constraint",
+      "PROP-SEED-TUNE-03-refines_threshold"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-TUNE-04",
+    "seed_id": "SEED-TUNE-04",
+    "direction": "exposes_hidden_constraint",
+    "supporting_apps": [
+      "acmeair",
+      "bookstore",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "CN-ecommerce-dlocal-v0-r4",
+      "CN-ecommerce-dlocal-v0-r4-correction",
+      "CN-ecommerce-dlocal-v0-r5-cpu-bound-socket-tax",
+      "O6-DLOCAL-V2-R2-PARALLEL-POSTINGS",
+      "O6-DLOCAL-V2-R3-SEARCH-LEG"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 3 apps）：将冷/热路径上相互独立的多波串行查询改为单波并发，可免费缩短冷槽占用并直接削减冷启动数量；但须守三条硬护栏——(1) 严禁将带写入/建模型副作用的探针（如缺失即建）与只读查询并行，防静默空结果竞态；(2) 低 vCPU 份额（≤512 MB）下严禁用后台线程做 TLS/连接预热，会抢占主线程 CPU 造成净亏损；(3) 任何热路径精简发运后必须回读线上 Environment.Variables 与下游消息发送计数，防止静默跳过异步边造出虚假 p99 收益。",
+    "raw_superseded": [
+      "PROP-SEED-TUNE-04-exposes_hidden_constraint",
+      "PROP-SEED-TUNE-10-refines_threshold"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-TUNE-05",
+    "seed_id": "SEED-TUNE-05",
+    "direction": "refines_threshold",
+    "supporting_apps": [
+      "acmeair",
+      "bookstore",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "CN-ecommerce-dlocal-v1-r2-pc-threshold",
+      "CN-ecommerce-dlocal-v1-r4-pc-threshold",
+      "CN-ecommerce-e5-inflection-v1",
+      "O6-DLOCAL-V1-R3",
+      "O6-DLOCAL-V2-R1-PC-SPLIT",
+      "CN-bookstore-dlocal-v2-r4"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 3 apps，Zero-PC First 纪律）：(1) 严格排在零固定费冷路径重构（module scope 预加载、并发冷 I/O、剪包）与单核内 CPU 调优之后；当 Warm p99 已达标、仅剩稀疏冷启违约时默认不买 PC；(2) 若确需局部启用 PC，仅限于到达率 ≤ ~5 rps 的低频同步腿，且副本数须按瞬时峰值冷槽公式（replicas >= arrival_rate × cold_service_time）而非均值并发（λ × p50）估算，高于 ~5 rps 的扩容腿买少量副本既挡不住冷浪又白烧空转费；(3) 新增 PC 固定费须严守占空比红线（突发场景 ≤12% F_m）与物理硬顶（< F_m），防止抹平低载/突发成本拐点。",
+    "raw_superseded": [
+      "PROP-SEED-TUNE-05-contradicts_seed",
+      "PROP-SEED-TUNE-05-exposes_hidden_constraint",
+      "PROP-SEED-TUNE-05-refines_threshold"
+    ]
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-TUNE-06",
+    "seed_id": "SEED-TUNE-06",
+    "direction": "exposes_hidden_constraint",
+    "supporting_apps": [
+      "acmeair",
+      "bookstore"
+    ],
+    "supporting_notes": [
+      "O6-DLOCAL-V2-R3-RC-CEILING-SYNC-THROTTLE",
+      "O6-DLOCAL-V1-R3"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：Reserved Concurrency 并发上限仅适用于异步事件源消费者（SQS/EventBridge 队列可缓冲超限调用）；严禁用于同步 ALB/API Gateway Lambda 目标作为控冷启动手段——并发打满时 Lambda 返回 Throttling，ALB 将其渲染为 HTTPCode_ELB_5XX 而 Lambda Errors 与 Target_5XX 均为 0，极易造成隐蔽同步故障。",
+    "raw_superseded": []
+  },
+  {
+    "proposal_id": "PROP-CURATED-SEED-TUNE-16",
+    "seed_id": "SEED-TUNE-16",
+    "direction": "exposes_hidden_constraint",
+    "supporting_apps": [
+      "acmeair",
+      "ecommerce"
+    ],
+    "supporting_notes": [
+      "CN-ecommerce-e5-inflection-v1",
+      "CN-acmeair-dlocal-v1-r3",
+      "O6-E5-ACMEAIR-FINAL-OPERATING-ENVELOPE"
+    ],
+    "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：(1) 在 DynamoDB On-Demand（PAY_PER_REQUEST）模式下，删除冗余 KEYS_ONLY GSI 作为降本手段前，须先核算 item + 索引项总字节是否跨越 1 KB WRU 取整边界——不跨界时索引写入不增 WRU（『多 1 个二级索引 = 多 1 WCU』仅适用 Provisioned 模式）；(2) 数据层切 On-Demand 虽可归零 DB 固定费，但若计算层叠加常驻 PC/容器或保留常开主库，全栈仍无法兑现低占空比突发形态的月拐点 N*。",
+    "raw_superseded": [
+      "PROP-SEED-TUNE-16-exposes_hidden_constraint",
+      "PROP-SEED-TUNE-16-refines_threshold"
+    ]
+  }
+]

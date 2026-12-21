@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-TUNE-08-exposes_hidden_constraint",
+  "seed_id": "SEED-TUNE-08",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-dlocal-v0-r4",
+    "O6-E5-ACMEAIR-L6-15X-MARGINAL-COMPLIANCE"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, ecommerce): [ecommerce] v0 round 4 withdrawn by the tuner (candidate reverted in-tree, rollback deploy issued from the same session). New tuning-discipline rule: any change that makes a hot-path AWS call disappear must be accepted on evidence that the call still HAPPENS (channel.send_command line count / queue NumberOfMessagesSent / per-leg Environment.Variables diff against cdk.out), because Duration and error_rate alone turn a functional break into an apparent p99 win. The offline harness cannot see this class at all: tests/conftest.py set_default_env() unconditionally defines every QUEUE_URL_*, so 96/96 plus the 6 new round-4 equivalence tests passed against a build that was broken in production. Future D_LOCAL rounds should require a same-session control point, otherwise the 5% cost / 10% p99 gates are undecidable at 60 s. | [acmeair] 相对 SLO 判定必须在同速率多窗口上给出：任何 worst ratio 落在 [0.90, 1.10] 的选主点应标为「边际合规」，禁止进入「稳定通过」叙事（本 run 三个窗口 0.9511/1.1096/0.9503 即典型案例）。同时该证据把 booking_history_view 的首位根因从「冷启动」改判为「共享单写者读路径工作量」：SEED-TUNE-01/-02 的计算档位手段已榨干（一轮 JSON 序列化改写换 -14.6% p99），剩余收益需要架构级读卸载，而非继续加 D-local 轮次。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Rejected: neither supporting app enabled RDS Proxy; no direct empirical RDS Proxy measurement.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

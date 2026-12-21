@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-TUNE-06",
+  "seed_id": "SEED-TUNE-06",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "bookstore"
+  ],
+  "supporting_notes": [
+    "O6-DLOCAL-V2-R3-RC-CEILING-SYNC-THROTTLE",
+    "O6-DLOCAL-V1-R3"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：Reserved Concurrency 并发上限仅适用于异步事件源消费者（SQS/EventBridge 队列可缓冲超限调用）；严禁用于同步 ALB/API Gateway Lambda 目标作为控冷启动手段——并发打满时 Lambda 返回 Throttling，ALB 将其渲染为 HTTPCode_ELB_5XX 而 Lambda Errors 与 Target_5XX 均为 0，极易造成隐蔽同步故障。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

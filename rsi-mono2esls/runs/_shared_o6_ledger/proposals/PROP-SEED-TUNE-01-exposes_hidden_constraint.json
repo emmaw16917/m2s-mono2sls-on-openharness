@@ -1,0 +1,20 @@
+{
+  "proposal_id": "PROP-SEED-TUNE-01-exposes_hidden_constraint",
+  "seed_id": "SEED-TUNE-01",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-dlocal-v0-r5-cpu-bound-socket-tax",
+    "CN-ecommerce-dlocal-v1-r4-hidden-constraint",
+    "O6-DLOCAL-V2-R3-RC-CEILING-SYNC-THROTTLE",
+    "O6-E5-ACMEAIR-L6-15X-MARGINAL-COMPLIANCE"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, ecommerce): [ecommerce] Two rules for D_LOCAL on this app. (1) Prefer SEED-TUNE-01 in its UPWARD half over any in-container concurrency trick for cold-hop latency: this fleet's Duration is monotonic in the vCPU share (round 2 proved it downward at 512 -> 192 MB, p50 x1.5-3.1), and 1024 MB buys the tail for +$0.012/h of idle provisioned concurrency (+0.66% of the bill), whereas a thread competes for the same slice it is trying to escape. Keep the replica count fixed when doing this: replicas multiply the per-container cold-hop count, they do not warm sockets. (2) Do not price a round on the cost axis in --fast-eval mode. Two points of the identical frozen 19,004-request mix reported 5,926/2,900 and 16,273.5/8,634 DynamoDB capacity units, because 1-minute CloudWatch buckets plus a +-30 s guard band cover a different fraction of the load run to run - a 2.7x spread, i.e. larger than the 5% gate. Only the provisioned-concurrency term is exact, because it is read back from live AWS; quote that and refuse the rest. | [ecommerce] v1 第 4 轮：保留门槛要求 all_slo_passed 或 -10% 瓶颈 p99 或 -5% 单位成本，但在 60 s 瓶颈负载点上，低速率类别（order-revision 5.5 rps、payment-verification 13.4 rps）的 p99 由 4 个分片中最大分片的次坏行决定，等价于「是否恰好发生一次冷启动」。同一部署、同一 tier 的四个窗口 pass-set 为 5/8-7/8，因此任何配置族都无法在这些类别上给出可复现的 8/8（v0-tuned 同样记录 order-revision 945.1 ms）。建议：瓶颈点测量时长 >=180 s，或为每个类别设定最小样本数下限；否则 tuned-vs-tuned 比较中小于 1 个类别的差异应视为未分辨。 | [acmeair] SEED-TUNE-06's Reserved Concurrency ceiling is a safe cold-start lever ONLY on asynchronous consumers (SQS/EventBridge ESM queue the excess). An ALB-target invoke is RequestResponse: when ReservedConcurrentExecutions is exhausted Lambda retries once and then returns Throttling, which the ALB renders as ITS OWN 5xx -- Target_5XX stays 0 and Lambda Errors stays 0, so a route-level or function-error audit alone hides the mechanism; the tell is count vs tagged_count (responses with no X-Rsi-Cold-Start) matching the category error_rate, cross-checked against the per-function Throttles metric. At 11.85 rps with p50 Billed Duration 1.73 ms (~0.06-0.09 Erlang) a ceiling of 1 gives an M/M/1 blocking probability of ~6-11%, which measured as a ~10% hard error floor and breaches max_error_rate=0.001 long before it touches any p99 budget. Hidden constraint for the seed library: on a synchronous entry (ALB / APIGW HTTP), p99 and error_rate cannot both be bought by capping concurrency DOWN -- the admissible rung is pre-warmed capacity that may still scale (SEED-TUNE-05 PC >= peak concurrency, no ceiling; PC=2 on this 512 MB unit = 2 x 0.5 GB x 3600 s x $3.3334e-06 = $0.0120/h, F_n 0.2825 -> 0.2945 < F_m 0.3641). Also refines SEED-TUNE-01/03 for this unit: its warm p50 is 1.73-2.03 ms and its Init 421.39 ms, so neither a memory rung nor a package trim can remove an environment that should not have been created. The round was rolled back inside itself (cdk diff [-] ReservedConcurrentExecutions on one function, env readback passed again over 6 functions, live state == retained v2-best); no other variant's stack, data or artefact was touched. | [acmeair] 相对 SLO 判定必须在同速率多窗口上给出：任何 worst ratio 落在 [0.90, 1.10] 的选主点应标为「边际合规」，禁止进入「稳定通过」叙事（本 run 三个窗口 0.9511/1.1096/0.9503 即典型案例）。同时该证据把 booking_history_view 的首位根因从「冷启动」改判为「共享单写者读路径工作量」：SEED-TUNE-01/-02 的计算档位手段已榨干（一轮 JSON 序列化改写换 -14.6% p99），剩余收益需要架构级读卸载，而非继续加 D-local 轮次。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-TUNE-01.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-COMP-20-exposes_hidden_constraint",
+  "seed_id": "SEED-COMP-20",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-ablation-units-v1",
+    "O6-E5-ACMEAIR-L6-15X-MARGINAL-COMPLIANCE"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, ecommerce): [ecommerce] pin one business-result denominator (completed_and_settled_order = 0.0441 per arrival mix) across the M-asg row and every variant row, require the ablation builder to reject rows whose declared denominator differs, and always normalise the baseline row on the archived ACHIEVED rate. Suggested hard gate: assert sum(Q3.5 flow_hourly_usd) equals the billed total AND that all unit-cost rows share a denominator symbol. | [acmeair] 相对 SLO 判定必须在同速率多窗口上给出：任何 worst ratio 落在 [0.90, 1.10] 的选主点应标为「边际合规」，禁止进入「稳定通过」叙事（本 run 三个窗口 0.9511/1.1096/0.9503 即典型案例）。同时该证据把 booking_history_view 的首位根因从「冷启动」改判为「共享单写者读路径工作量」：SEED-TUNE-01/-02 的计算档位手段已榨干（一轮 JSON 序列化改写换 -14.6% p99），剩余收益需要架构级读卸载，而非继续加 D-local 轮次。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-COMP-20.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

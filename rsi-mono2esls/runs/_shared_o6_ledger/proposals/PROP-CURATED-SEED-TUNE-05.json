@@ -1,0 +1,23 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-TUNE-05",
+  "seed_id": "SEED-TUNE-05",
+  "direction": "refines_threshold",
+  "supporting_apps": [
+    "acmeair",
+    "bookstore",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-dlocal-v1-r2-pc-threshold",
+    "CN-ecommerce-dlocal-v1-r4-pc-threshold",
+    "CN-ecommerce-e5-inflection-v1",
+    "O6-DLOCAL-V1-R3",
+    "O6-DLOCAL-V2-R1-PC-SPLIT",
+    "CN-bookstore-dlocal-v2-r4"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 3 apps，Zero-PC First 纪律）：(1) 严格排在零固定费冷路径重构（module scope 预加载、并发冷 I/O、剪包）与单核内 CPU 调优之后；当 Warm p99 已达标、仅剩稀疏冷启违约时默认不买 PC；(2) 若确需局部启用 PC，仅限于到达率 ≤ ~5 rps 的低频同步腿，且副本数须按瞬时峰值冷槽公式（replicas >= arrival_rate × cold_service_time）而非均值并发（λ × p50）估算，高于 ~5 rps 的扩容腿买少量副本既挡不住冷浪又白烧空转费；(3) 新增 PC 固定费须严守占空比红线（突发场景 ≤12% F_m）与物理硬顶（< F_m），防止抹平低载/突发成本拐点。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

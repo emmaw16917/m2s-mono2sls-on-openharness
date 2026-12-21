@@ -1,0 +1,23 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-TUNE-01",
+  "seed_id": "SEED-TUNE-01",
+  "direction": "refines_threshold",
+  "supporting_apps": [
+    "acmeair",
+    "bookstore",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-dlocal-v0-r5-cpu-bound-socket-tax",
+    "CN-ecommerce-dlocal-v1-r3",
+    "D_LOCAL-v0-r2-bcrypt-vcpu-ctier",
+    "O6-DLOCAL-V1-R2-MEM-INIT",
+    "O6-DLOCAL-V0-R2",
+    "O6-DLOCAL-V2-R1"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 3 apps）：内存/vCPU 寻优存在明确双边界与失效区——(1) 下界：避免仅按 Max Memory Used 向下压至 <512 MB，CPU/TLS 签名受限函数会反向恶化延迟与总成本；(2) 上界：单线程 CPU 爆发（如密码哈希/大对象序列化）精准止步于 ~1,792 MB（1 整核 vCPU），超过后 GB-s 线性白涨、零收益；(3) 失效区：下游 I/O 往返、大载荷传输（~500 KB+，约 1,024 MB 即触顶）及庞大文件树运行时 Init（文件 I/O 受限）均不随升内存改善。统一以与客户端噪声无关的『每调用 GB-ms + Billed Duration p99』作为停手判据。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

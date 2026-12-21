@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-COMP-02-exposes_hidden_constraint",
+  "seed_id": "SEED-COMP-02",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "bookstore",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-inflection-v1",
+    "CN-bookstore-e5-burst-never-cheaper"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (bookstore, ecommerce): [ecommerce] keep the Q3.1 answer as never_cheaper on the frozen basis (no extrapolation) and add two mandatory side-axes: (a) bill the tuning-introduced tier (aliases, provisioned replicas, resident services, NLB, VPC endpoints) as a first-class F_n line BEFORE the inflection is declared, since a tail-SLO fix bought with provisioned concurrency can delete the crossover that justified the migration - 0.084002 USD/h was enough on this benchmark; (b) publish R* on three named bases (deployed pinned single node, capacity-matched ASG ceiling, pre-remediation untuned) because the sign of the answer depends entirely on the basis chosen. Single-application evidence only, so no seed promotion proposal is generated (ledger/proposals stays empty); promote to SEED-TUNE-16 / SEED-COMP-02 calibration only after a second application reproduces the F_n creep. | [bookstore] 新可操作决策规则（E5 首次给出，建议后续晋升为 Seed）：带常驻事件源轮询的 serverless 形态，其成本优势存在一个与流量无关的占空比门槛 h* = 730*F_n/F_M。本例 h*=166 h/月≈5.46 h/日；bursty 画像取 3 h/日 = 90 h/月 -> 已低于门槛 -> 无论请求量多小都不可能更省（F_n 月度 17.28 USD 已超过 F_M 月度 9.37 USD）。修复顺序应该是先消除常驻轮询（事件驱动批处理 / 调大 PollingInterval+BatchSize / 夜间禁用 EventSourceMapping），而不是先做请求路径优化：前者把 24/7 N* 抬 +29.4%、把 8h N* 抬 3.15x、并使 burst_daily 从『无解」变为 N*=4,532,656；后者只改 v_n 不改 F_n 的常驻部分。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-COMP-02.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}

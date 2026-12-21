@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-CURATED-SEED-COMP-20",
+  "seed_id": "SEED-COMP-20",
+  "direction": "exposes_hidden_constraint",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "O6-E5-ACMEAIR-L6-15X-MARGINAL-COMPLIANCE",
+    "O6-DLOCAL-V2-R3-RC-CEILING-SYNC-THROTTLE"
+  ],
+  "draft_calibration_note": "跨应用实测校准（O6, 2 apps）：当 Lambda 下游共享单写入节点数据库成为真实容量天花板时，高过载（>1.5× R_max）下慢查询会长时间占住执行环境直至击穿账号并发上限，且每次客户端超时前仍按执行时长计费导致单位成本呈量级暴涨；保护受限下游须采用异步队列削峰或架构级读卸载，严禁对同步 ALB/API Gateway Lambda 直接套用 Reserved Concurrency 限流。",
+  "replay_verified": true,
+  "status": "approved",
+  "reviewer_comment": "Human-approved desensitized cross-app O6 calibration (3 apps: ecommerce, bookstore, acmeair).",
+  "created_at": "2026-12-22T00:03:07+0800"
+}

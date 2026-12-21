@@ -1,0 +1,18 @@
+{
+  "proposal_id": "PROP-SEED-COMP-13-refines_threshold",
+  "seed_id": "SEED-COMP-13",
+  "direction": "refines_threshold",
+  "supporting_apps": [
+    "acmeair",
+    "ecommerce"
+  ],
+  "supporting_notes": [
+    "CN-ecommerce-e5-v0-vs-v1-tuned-v1",
+    "O6-E5-ACMEAIR-FINAL-OPERATING-ENVELOPE"
+  ],
+  "draft_calibration_note": "跨应用实测校准 (acmeair, ecommerce): [ecommerce] a resident-runtime replacement is only worth its price when the target category is both high weight and structurally hot; when the identical defect can be bought with a per-alias warm tier on one leg, prefer the tier and keep the cost crossover alive (v1 spends +18.83% per settled order to buy 2 extra passing categories at L4 while its bottleneck percentile gets 9.1 ms worse). Two calibration actions: (1) make the inflection stage carry the remediation tier as an explicit F_n line, per CN-ecommerce-e5-inflection-v1; (2) re-anchor the critical-path margin on the monolith's cold/warm mixed percentile, or scale the margin by category weight, so that ~1 rps legs are not forced into always-on capacity. Also fix the ablation column semantics: the recorded bottleneck_p99_ms of an *-init checkpoint is a cross-point headline (v1-init 1264.392 ms was measured at L1) while that of a *-tuned checkpoint is the point-specific lever target (v1-tuned 145.474 ms at L4), so point-level comparables must be recomputed from the per-point tables. | [acmeair] 「low_and_bursty」预判必须补一条硬前提：只有当数据层固定件也可随占空比归零时，突发形态才会出现月拐点 N*。本 run 实测 fitted F_n 的 92.9% 是常开托管 DB 实例费（0.260001/0.279794 USD/h），导致 24/7 形态有 N* = 146,110,847 req/月、而每天 8 小时与每日突发形态无 N*（F_n/F_m = 2.305 与 6.233）。最终实测拐点 R* = 55.5977 rps、U* = 5.26%、rho* = 0.4633（R_max 120.006 rps），h* = 560.97 h/月 = 18.44 h/天。一阶 breakeven 应给出置信带而非点值：21.9 rps 预判对应实测 55.60 rps，低估 2.54 倍，方向正确但不足以支撑采购决策。",
+  "replay_verified": true,
+  "status": "rejected",
+  "reviewer_comment": "Consolidated and desensitized into PROP-CURATED-SEED-COMP-13.",
+  "created_at": "2026-12-21T23:34:42+0800"
+}
