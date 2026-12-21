@@ -1,0 +1,206 @@
+# Hybrid Monolith-to-Serverless Migration Pipeline (Stages A-E, docs-workspace/hybrid-migration-pipeline-design.md)
+#
+# In live mode, `rsi-benchmarker` drives real in-region (`us-east-1`) AWS load tests & verification via `rsi-server`,
+# while `Dispatcher` runs deterministic schema/hard-gate checks and closed-loop state transitions.
+# In offline flow tests where `HybridMigrationFlow.hooks` provides an action hook, `Dispatcher` runs the hook directly.
+
+name: hybrid_ae
+max_attempts: 3
+max_rework_rounds: 3
+
+tasks:
+  # ------------------------- Stage A: Understanding & Monolith Baseline -------------------------
+  - id: A1
+    runner: agent
+    role: rsi-analyzer
+    stage: A1
+    scope: [storage/monolith_profile.json, storage/stage_reports/A1.json]
+    check: [check_a1_profile]
+    max_turns: 200
+    timeout_min: 120
+
+  - id: A2
+    runner: agent
+    role: rsi-workload
+    stage: A2
+    deps: [A1]
+    scope: [storage/workload_profile.json, tests/functional/**, loadtest/**, seed_data/**, storage/stage_reports/A2.json]
+    check: [check_a2_workload]
+    max_turns: 250
+    timeout_min: 150
+
+  - id: A3
+    runner: agent
+    role: rsi-cdk-engineer
+    stage: A3
+    deps: [A2]
+    scope: [storage/baseline_spec.json, storage/cdk_compliance.json, baseline_infra/**, storage/stage_reports/A3.json]
+    check: [check_a3_baseline]
+    on_stale: rerun
+    max_turns: 250
+    timeout_min: 150
+
+  - id: A4
+    runner: agent
+    role: rsi-benchmarker
+    action: run_a4_calibration
+    stage: A4
+    deps: [A3]
+    scope: [storage/calibration_report.json, eval/masg_baseline/**, baseline_infra/**, storage/stage_reports/A4.json]
+    check: [check_a4_calibration]
+    on_stale: rerun
+    max_turns: 250
+    timeout_min: 150
+
+  # ------------------------- Stage B: Architecture & Seed Recommendations -------------------------
+  - id: B1
+    runner: agent
+    role: rsi-architect
+    stage: B1
+    deps: [A4]
+    scope: [storage/b1_units.json, storage/stage_reports/B1.json]
+    check: [check_b1_units]
+    max_turns: 200
+    timeout_min: 120
+
+  - id: B2
+    runner: agent
+    role: rsi-architect
+    stage: B2
+    deps: [B1]
+    scope: [storage/b2_recommendations.json, storage/stage_reports/B2.json]
+    check: [check_b2_recommendations]
+    max_turns: 250
+    timeout_min: 150
+
+  - id: B3
+    runner: agent
+    role: rsi-architect
+    stage: B3
+    deps: [B2]
+    scope: [storage/b3_entry.json, storage/stage_reports/B3.json]
+    check: [check_b3_entry]
+    max_turns: 180
+    timeout_min: 90
+
+  - id: B4
+    runner: agent
+    role: rsi-architect
+    stage: B4
+    deps: [B3]
+    scope: [storage/migration_plan.json, storage/DECISIONS.md, storage/stage_reports/B4.json]
+    check: [check_b4_migration_plan]
+    on_stale: rerun
+    max_turns: 250
+    timeout_min: 150
+
+  # ------------------------- Stage C & D (Primary Variant v0) -------------------------
+  - id: C1_v0
+    runner: agent
+    role: rsi-developer
+    stage: C1
+    variant: v0
+    deps: [B4]
+    scope: [output/repo/**, storage/stage_reports/C1_v0.json]
+    check: [check_c1_monorepo]
+    on_stale: rerun
+    max_turns: 300
+    timeout_min: 180
+
+  - id: C2_v0
+    runner: agent
+    role: rsi-cdk-engineer
+    stage: C2
+    variant: v0
+    deps: [C1_v0]
+    scope: [output/repo/**, storage/cdk_compliance.json, storage/variants/**, storage/stage_reports/C2_v0.json]
+    check: [check_c2_cdk]
+    on_stale: rerun
+    max_turns: 250
+    timeout_min: 150
+
+  - id: C3_v0
+    runner: agent
+    role: rsi-benchmarker
+    action: run_c3_gate
+    stage: C3
+    variant: v0
+    deps: [C2_v0]
+    scope: [storage/c3_functional_gate.json, storage/variants/**, tests/functional/**, storage/stage_reports/C3_v0.json]
+    check: [check_c3_functional]
+    on_stale: rerun
+    max_turns: 200
+    timeout_min: 120
+
+  - id: E_INIT_v0
+    runner: agent
+    role: rsi-benchmarker
+    action: run_e_init
+    stage: E_INIT
+    variant: v0
+    deps: [C3_v0]
+    scope: [eval/variants/v0-init.json, storage/stage_reports/E_INIT_v0.json]
+    check: [check_v0_init]
+    on_stale: rerun
+    max_turns: 200
+    timeout_min: 120
+
+  - id: D_LOCAL_v0
+    runner: agent
+    role: rsi-tuner
+    stage: D_LOCAL
+    variant: v0
+    deps: [E_INIT_v0]
+    scope: [output/repo/**, storage/cdk_compliance.json, storage/c3_functional_gate.json, storage/variants/**, eval/variants/v0-*.json, ledger/**, storage/stage_reports/D_LOCAL_v0.json]
+    check: []
+    on_stale: rerun
+    max_turns: 250
+    timeout_min: 150
+
+  # ------------------------- Stage D-arch Symmetric Expansion & Fair Winner Selection -------------------------
+  - id: D_ARCH_DECIDE
+    runner: dispatcher
+    action: d_arch_decide
+    stage: D_ARCH_DECIDE
+    deps: [D_LOCAL_v0]
+    scope: [eval/d_arch_decision.json, storage/variants/**]
+    check: []
+
+  - id: SELECT_WINNER
+    runner: dispatcher
+    action: select_winner
+    stage: SELECT_WINNER
+    deps: [D_ARCH_DECIDE]
+    scope: [eval/winner_selection.json, ledger/**]
+    check: []
+
+  # ------------------------- Stage E: Full Evaluation, O7 Report, O6 Writeback & Cleanup -------------------------
+  - id: E_FULL
+    runner: agent
+    role: rsi-benchmarker
+    action: run_e_full
+    stage: E_FULL
+    deps: [SELECT_WINNER]
+    scope: [output/repo/**, eval/e_full_metrics_and_cost.json, eval/points/**, storage/stage_reports/E_FULL.json]
+    check: [check_e_full]
+    on_stale: rerun
+    max_turns: 250
+    timeout_min: 180
+
+  - id: E5
+    runner: agent
+    role: rsi-evaluator
+    stage: E5
+    deps: [E_FULL]
+    scope: [eval/evaluation_report.md, eval/evaluation_report.json, ledger/**, storage/stage_reports/E5.json]
+    check: []
+    max_turns: 200
+    timeout_min: 120
+
+  - id: E5_CLEANUP
+    runner: dispatcher
+    action: cleanup_and_audit
+    stage: E5_CLEANUP
+    deps: [E5]
+    scope: [eval/cleanup_audit.json]
+    check: []

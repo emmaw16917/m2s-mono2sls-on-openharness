@@ -1,0 +1,396 @@
+"""Deterministic done checks for Stages A-E and the ToolGuard protecting rsi-mono2esls."""
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from pydantic import ValidationError
+
+from rsi_mono2esls.config_loader import AGENTS_DIR, PACKAGE_ROOT, WORKSPACE_ROOT
+from rsi_mono2esls.engine.b4_validator import validate_b4_global_consistency
+from rsi_mono2esls.engine.hard_gate import evaluate_entry_topology, evaluate_unit_candidate, verify_seed_citations
+from rsi_mono2esls.engine.seeds import SeedRegistry
+from rsi_mono2esls.schemas import (
+    BaselineSpec,
+    CalibrationReport,
+    DecompositionPlan,
+    DiagnosticEvalReport,
+    EntryTopologyPlan,
+    MigrationPlan,
+    MonolithProfile,
+    UnitRecommendations,
+    WorkloadProfile,
+)
+
+RELAY_LIMIT = 6000
+
+
+@dataclass
+class CheckResult:
+    name: str
+    ok: bool
+    summary: str
+    detail: dict[str, Any] = field(default_factory=dict)
+    relay: str = ""
+
+    def to_event(self) -> dict[str, Any]:
+        return {"name": self.name, "ok": self.ok, "summary": self.summary}
+
+
+def _clip(text: str, limit: int = RELAY_LIMIT) -> str:
+    return text if len(text) <= limit else text[:limit] + f"\n…（截断，原文 {len(text)} 字符）"
+
+
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _validate_model(path: Path, model_cls: Any, check_name: str) -> tuple[Any | None, CheckResult]:
+    raw = _read_json(path)
+    if raw is None:
+        return None, CheckResult(
+            check_name,
+            False,
+            f"{path.name} missing or invalid JSON",
+            relay=f"缺少文件或不是合法 JSON：{path}",
+        )
+    try:
+        obj = model_cls.model_validate(raw)
+        return obj, CheckResult(check_name, True, f"{path.name} schema valid")
+    except ValidationError as exc:
+        return None, CheckResult(
+            check_name,
+            False,
+            f"{path.name} schema error",
+            relay=f"{path.name} 字段校验未通过：\n{_clip(str(exc))}",
+        )
+
+
+# --------------------------------------------------------------------------- Stage A checks
+
+def check_a1_profile(ws: Path) -> CheckResult:
+    obj, res = _validate_model(ws / "storage" / "monolith_profile.json", MonolithProfile, "check_a1_profile")
+    if not res.ok:
+        return res
+    if not obj.endpoints:
+        return CheckResult("check_a1_profile", False, "endpoints empty", relay="monolith_profile.json 的 endpoints 不能为空。")
+    return CheckResult("check_a1_profile", True, f"monolith_profile ok ({len(obj.endpoints)} endpoints)")
+
+
+def check_a2_workload(ws: Path) -> CheckResult:
+    obj, res = _validate_model(ws / "storage" / "workload_profile.json", WorkloadProfile, "check_a2_workload")
+    if not res.ok:
+        return res
+    if not obj.frozen:
+        return CheckResult("check_a2_workload", False, "workload mix not frozen", relay="A2 完成后必须将 workload_profile.frozen 设为 true。")
+    return CheckResult("check_a2_workload", True, f"workload_profile ok ({len(obj.categories)} categories)")
+
+
+def check_a3_baseline(ws: Path) -> CheckResult:
+    obj, res = _validate_model(ws / "storage" / "baseline_spec.json", BaselineSpec, "check_a3_baseline")
+    if not res.ok:
+        return res
+    if obj.instance_type.split(".")[0] in ("t2", "t3", "t3a", "t4g"):
+        return CheckResult(
+            "check_a3_baseline",
+            False,
+            f"forbidden burstable family {obj.instance_type}",
+            relay=f"Q1.1 明确禁止使用 t 系列突发实例（当前为 {obj.instance_type}），请换 m7g/c7g/m6i/c6i。",
+        )
+    if abs(obj.asg_target_utilization_pct - 70.0) > 1e-3:
+        return CheckResult(
+            "check_a3_baseline",
+            False,
+            f"asg_target_utilization_pct={obj.asg_target_utilization_pct} != 70%",
+            relay="Q1.5 要求 M-asg Target Tracking 目标利用率固定为 70.0%。",
+        )
+    return CheckResult("check_a3_baseline", True, f"baseline_spec ok ({obj.instance_type}, {obj.db_instance_class})")
+
+
+def check_a4_calibration(ws: Path) -> CheckResult:
+    obj, res = _validate_model(ws / "storage" / "calibration_report.json", CalibrationReport, "check_a4_calibration")
+    if not res.ok:
+        return res
+    if not obj.memory_headroom_ok:
+        return CheckResult(
+            "check_a4_calibration",
+            False,
+            f"memory headroom {obj.min_observed_memory_headroom:.1%} < 20%",
+            detail={"memory_headroom_violated": True, "min_headroom": obj.min_observed_memory_headroom},
+            relay=f"压测期间最小内存余量仅 {obj.min_observed_memory_headroom:.1%} (< 20%，违反 Q1.3)，需退回 A3 升档规格重标。",
+        )
+    required_pts = {"L0", "L1", "L2", "L3", "L4", "L5"}
+    missing = sorted(required_pts - set(obj.load_points_rps))
+    if missing:
+        return CheckResult("check_a4_calibration", False, f"missing load points {missing}", relay=f"缺少负载点：{missing}")
+    return CheckResult("check_a4_calibration", True, f"R_max={obj.r_max_rps} rps, bottleneck={obj.bottleneck_resource}")
+
+
+# --------------------------------------------------------------------------- Stage B checks
+
+def check_b1_units(ws: Path) -> CheckResult:
+    obj, res = _validate_model(ws / "storage" / "b1_units.json", DecompositionPlan, "check_b1_units")
+    if not res.ok:
+        return res
+    if not obj.units:
+        return CheckResult("check_b1_units", False, "no candidate units", relay="b1_units.json 中候选单位列表为空。")
+    reg = SeedRegistry.load()
+    valid = reg.valid_ids()
+    for u in obj.units:
+        if not u.seed_ids or any(s not in valid for s in u.seed_ids):
+            return CheckResult(
+                "check_b1_units",
+                False,
+                f"unit {u.unit_id} missing or invalid seed_ids",
+                relay=f"B1 候选单位 {u.unit_id} 必须引用真实存在的 SEED-DECOMP-* ID（当前：{u.seed_ids}）。",
+            )
+    return CheckResult("check_b1_units", True, f"{len(obj.units)} candidate units")
+
+
+def check_b2_recommendations(ws: Path) -> CheckResult:
+    mono, r1 = _validate_model(ws / "storage" / "monolith_profile.json", MonolithProfile, "check_b2_recommendations")
+    b1, r2 = _validate_model(ws / "storage" / "b1_units.json", DecompositionPlan, "check_b2_recommendations")
+    b2, r3 = _validate_model(ws / "storage" / "b2_recommendations.json", UnitRecommendations, "check_b2_recommendations")
+    for r in (r1, r2, r3):
+        if not r.ok:
+            return r
+
+    reg = SeedRegistry.load()
+    cite = verify_seed_citations(reg, recommendations=b2)
+    if not cite.passed:
+        return CheckResult("check_b2_recommendations", False, "seed citation check failed", relay="\n".join(cite.violations))
+
+    units_map = {u.unit_id: u for u in b1.units}
+    violations: list[str] = []
+    for item in b2.items:
+        unit = units_map.get(item.unit_id)
+        if not unit:
+            violations.append(f"未知单位 {item.unit_id}")
+            continue
+        for cand in item.top_k:
+            verdict = evaluate_unit_candidate(mono, unit, cand)
+            if not verdict.passed:
+                violations.extend([f"[{item.unit_id}/{cand.option_id}] {v}" for v in verdict.violations])
+
+    if violations:
+        return CheckResult(
+            "check_b2_recommendations",
+            False,
+            f"{len(violations)} hard-gate violations in B2 Top-k",
+            relay="B2 Top-k 候选中仍包含违反硬约束门的方案（应淘汰进 eliminated_by_hard_gate）：\n" + "\n".join(violations),
+        )
+    return CheckResult("check_b2_recommendations", True, f"B2 Top-k verified ({len(b2.items)} units, 100% seed traced)")
+
+
+def check_b3_entry(ws: Path) -> CheckResult:
+    obj, res = _validate_model(ws / "storage" / "b3_entry.json", EntryTopologyPlan, "check_b3_entry")
+    if not res.ok:
+        return res
+    reg = SeedRegistry.load()
+    unknown = [s for s in obj.seed_ids if s not in reg.valid_ids()]
+    if not obj.seed_ids or unknown:
+        return CheckResult(
+            "check_b3_entry",
+            False,
+            "missing/invalid seed_ids in b3_entry.json",
+            relay=f"b3_entry.json 必须引用有效 SEED-ENTRY-* ID（未知：{unknown}）。",
+        )
+    return CheckResult("check_b3_entry", True, f"entry={obj.entry_kind}, auth={obj.auth_carrier}")
+
+
+def check_b4_migration_plan(ws: Path) -> CheckResult:
+    mono, r1 = _validate_model(ws / "storage" / "monolith_profile.json", MonolithProfile, "check_b4_migration_plan")
+    wl, r2 = _validate_model(ws / "storage" / "workload_profile.json", WorkloadProfile, "check_b4_migration_plan")
+    base, r3 = _validate_model(ws / "storage" / "baseline_spec.json", BaselineSpec, "check_b4_migration_plan")
+    cal, r4 = _validate_model(ws / "storage" / "calibration_report.json", CalibrationReport, "check_b4_migration_plan")
+    b1, r5 = _validate_model(ws / "storage" / "b1_units.json", DecompositionPlan, "check_b4_migration_plan")
+    plan, r6 = _validate_model(ws / "storage" / "migration_plan.json", MigrationPlan, "check_b4_migration_plan")
+    for r in (r1, r2, r3, r4, r5, r6):
+        if not r.ok:
+            return r
+
+    reg = SeedRegistry.load()
+    res = validate_b4_global_consistency(mono, wl, base, cal, b1, plan, reg)
+    if not res.passed:
+        return CheckResult(
+            "check_b4_migration_plan",
+            False,
+            f"{len(res.hard_conflicts)} global hard conflicts",
+            detail=res.to_dict(),
+            relay="B4 全局一致性硬冲突未消除：\n" + "\n".join(res.hard_conflicts),
+        )
+    return CheckResult("check_b4_migration_plan", True, f"migration_plan valid ({len(plan.selected_units)} units)", detail=res.to_dict())
+
+
+# --------------------------------------------------------------------------- Stage C, D, E checks
+
+def check_c1_monorepo(ws: Path) -> CheckResult:
+    repo = ws / "output" / "repo"
+    required = [repo / "services", repo / "shared", repo / "infra"]
+    missing = [p.name for p in required if not p.is_dir()]
+    if missing:
+        return CheckResult(
+            "check_c1_monorepo",
+            False,
+            f"monorepo missing directories {missing}",
+            relay=f"WS/output/repo/ 缺少标准 Monorepo 目录：{missing}（要求含 services/, shared/, infra/）。",
+        )
+    return CheckResult("check_c1_monorepo", True, "monorepo layout present")
+
+
+def check_c2_cdk(ws: Path) -> CheckResult:
+    compliance = _read_json(ws / "storage" / "cdk_compliance.json")
+    if not isinstance(compliance, dict) or not compliance.get("passed"):
+        issues = (compliance or {}).get("violations") or ["未找到通过的 storage/cdk_compliance.json"]
+        return CheckResult(
+            "check_c2_cdk",
+            False,
+            "CDK static compliance failed",
+            relay="C2 CDK 静态合规校验未通过（H1/Q1.6/Q1.7）：\n" + "\n".join(str(x) for x in issues),
+        )
+    return CheckResult("check_c2_cdk", True, "CDK static compliance & deployment verified")
+
+
+def check_c3_functional(ws: Path) -> CheckResult:
+    gate = _read_json(ws / "storage" / "c3_functional_gate.json")
+    if not isinstance(gate, dict) or not gate.get("passed"):
+        failures = (gate or {}).get("failures") or ["功能等价测试未通过或未产出 c3_functional_gate.json"]
+        arch_blocker = bool((gate or {}).get("architectural_blocker", False))
+        return CheckResult(
+            "check_c3_functional",
+            False,
+            f"C3 functional gate failed (arch_blocker={arch_blocker})",
+            detail={"architectural_blocker": arch_blocker, "failures": failures},
+            relay="C3 功能等价门槛未通过（H3/H7/C4）：\n" + "\n".join(str(x) for x in failures),
+        )
+    return CheckResult("check_c3_functional", True, "C3 functional equivalence 100% PASS")
+
+
+def make_variant_diag_check(variant: str, stage_tag: str) -> Callable[[Path], CheckResult]:
+    def _check(ws: Path) -> CheckResult:
+        path = ws / "eval" / "variants" / f"{variant}-{stage_tag}.json"
+        obj, res = _validate_model(path, DiagnosticEvalReport, f"check_{variant}_{stage_tag}")
+        if not res.ok:
+            return res
+        if not obj.c3_passed:
+            return CheckResult(
+                f"check_{variant}_{stage_tag}",
+                False,
+                f"{variant}-{stage_tag} broke C3 functional gate",
+                relay=f"{variant}-{stage_tag} 破坏了 C3 功能等价门槛。",
+            )
+        return CheckResult(
+            f"check_{variant}_{stage_tag}",
+            True,
+            f"{variant}-{stage_tag}: slo={obj.all_slo_passed}, cost=${obj.target_unit_outcome_cost_usd}",
+        )
+
+    return _check
+
+
+def check_e_full(ws: Path) -> CheckResult:
+    data = _read_json(ws / "eval" / "e_full_metrics_and_cost.json")
+    if not isinstance(data, dict) or "inflection" not in data or "points" not in data:
+        return CheckResult(
+            "check_e_full",
+            False,
+            "eval/e_full_metrics_and_cost.json missing or incomplete",
+            relay="缺少全量负载点三层指标与拐点计算结果 eval/e_full_metrics_and_cost.json。",
+        )
+    return CheckResult("check_e_full", True, f"E_FULL complete (inflection={data['inflection'].get('status')})")
+
+
+def check_e5_final(ws: Path) -> CheckResult:
+    md = ws / "eval" / "evaluation_report.md"
+    cleanup = _read_json(ws / "eval" / "cleanup_audit.json")
+    if not md.is_file():
+        return CheckResult("check_e5_final", False, "eval/evaluation_report.md missing", relay="未生成最终评估报告 eval/evaluation_report.md。")
+    if not isinstance(cleanup, dict) or not cleanup.get("clean"):
+        leaked = (cleanup or {}).get("residual_resources") or ["未执行或未通过 E5 资源清理巡检"]
+        return CheckResult(
+            "check_e5_final",
+            False,
+            f"E5 resource cleanup failed: {leaked}",
+            relay=f"E5 资源清理门禁未通过，检测到残留计费资源：{leaked}",
+        )
+    return CheckResult("check_e5_final", True, "evaluation_report.md archived & 0 residual AWS resources")
+
+
+CHECKS: dict[str, Callable[[Path], CheckResult]] = {
+    "check_a1_profile": check_a1_profile,
+    "check_a2_workload": check_a2_workload,
+    "check_a3_baseline": check_a3_baseline,
+    "check_a4_calibration": check_a4_calibration,
+    "check_b1_units": check_b1_units,
+    "check_b2_recommendations": check_b2_recommendations,
+    "check_b3_entry": check_b3_entry,
+    "check_b4_migration_plan": check_b4_migration_plan,
+    "check_c1_monorepo": check_c1_monorepo,
+    "check_c2_cdk": check_c2_cdk,
+    "check_c3_functional": check_c3_functional,
+    "check_v0_init": make_variant_diag_check("v0", "init"),
+    "check_v0_tuned": make_variant_diag_check("v0", "tuned"),
+    "check_v1_init": make_variant_diag_check("v1", "init"),
+    "check_v1_tuned": make_variant_diag_check("v1", "tuned"),
+    "check_v2_init": make_variant_diag_check("v2", "init"),
+    "check_v2_tuned": make_variant_diag_check("v2", "tuned"),
+    "check_e_full": check_e_full,
+    "check_e5_final": check_e5_final,
+}
+
+
+# --------------------------------------------------------------------------- ToolGuard
+
+def _sha(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+class ToolGuard:
+    """Detect and undo worker edits to rsi-mono2esls pipeline source/agents."""
+
+    def __init__(self, package_root: Path = PACKAGE_ROOT, agents_dir: Path = AGENTS_DIR):
+        self.package_root = package_root
+        self.repo = WORKSPACE_ROOT
+        self.agents_dir = agents_dir
+        self.baseline: dict[str, Any] = {}
+
+    def _files_snapshot(self) -> dict[str, str | None]:
+        out: dict[str, str | None] = {}
+        for sub in ("src", "config", "templates", "agents"):
+            root = self.package_root / sub
+            if not root.is_dir():
+                continue
+            for p in sorted(root.rglob("*")):
+                if p.is_file() and "__pycache__" not in p.parts:
+                    out[p.relative_to(self.package_root).as_posix()] = _sha(p)
+        return out
+
+    def capture(self) -> dict[str, Any]:
+        self.baseline = {"files": self._files_snapshot()}
+        return self.baseline
+
+    def load(self, baseline: dict[str, Any]) -> None:
+        self.baseline = baseline
+
+    def violations(self) -> dict[str, list[str]]:
+        before = self.baseline.get("files", {})
+        now = self._files_snapshot()
+        added = sorted(rel for rel in now if rel not in before)
+        modified = sorted(rel for rel in before if now.get(rel) != before[rel])
+        return {"repo_new": added, "repo_changed": modified, "agents": []}
+
+    def revert(self, paths: list[str]) -> None:
+        for rel in paths:
+            p = self.package_root / rel
+            if p.is_file():
+                p.unlink()
