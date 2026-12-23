@@ -54,11 +54,12 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
         board.close(args.task, comment=f"human: {args.comment}")
         events.append("human_accept", task=args.task, comment=args.comment)
     else:
+        mode = "recheck" if getattr(args, "recheck", False) else "rerun"
         board.set_status(args.task, "open", comment=f"human: {args.comment}")
-        events.append("round_start", task=args.task, cause="human", mode="rerun")
+        events.append("round_start", task=args.task, cause="human", mode=mode)
         if args.feedback:
             events.append("feedback", task=args.task, source="human", text=args.feedback)
-        events.append("human_reopen", task=args.task, comment=args.comment)
+        events.append("human_reopen", task=args.task, comment=args.comment, mode=mode)
 
     journal = Casebook(coord, events).journal
     if not journal.exists():
@@ -198,6 +199,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Physically block Mono2Sls-artifacts/tests so A2 independently synthesizes E2E contract tests from monolith source (Track B)",
     )
+    p_run.add_argument(
+        "--max-arch-variants",
+        type=int,
+        default=None,
+        help="V5-OPT-7: Maximum number of D-arch architecture variants to test (0=skip D-arch, 1=top-1 variant, default from defaults.yaml)",
+    )
 
     p_status = sub.add_parser("status", help="Show task board status")
     p_status.add_argument("--ws", required=True)
@@ -210,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     grp.add_argument("--reopen", action="store_true")
     p_resolve.add_argument("--comment", required=True)
     p_resolve.add_argument("--feedback", default="")
+    p_resolve.add_argument("--recheck", action="store_true", help="Re-run deterministic checks without re-spawning worker")
 
     p_rework = sub.add_parser("rework", help="Send a closed task back for rework")
     p_rework.add_argument("--ws", required=True)
@@ -272,6 +280,7 @@ def main(argv: list[str] | None = None) -> int:
         target_scenario=args.scenario,
         fast_eval=args.fast_eval,
         parallel_c1_units=args.parallel_c1,
+        max_arch_variants=args.max_arch_variants,
     )
     dispatcher = Dispatcher(
         ws=args.ws,

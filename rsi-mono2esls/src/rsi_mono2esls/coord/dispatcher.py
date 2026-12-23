@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 from rsi_mono2esls.coord import harness
 from rsi_mono2esls.coord.board import TaskBoard
-from rsi_mono2esls.coord.checks import CHECKS, CheckResult, ToolGuard, _clip, _read_json
+from rsi_mono2esls.coord.checks import CHECKS, CheckResult, ToolGuard, _clip, _read_json, resolve_check
 from rsi_mono2esls.coord.events import EventLog
 from rsi_mono2esls.coord.flow import FlowPolicy, HybridMigrationFlow
 from rsi_mono2esls.coord.handler import Case, Casebook
@@ -32,6 +32,10 @@ EXIT_DONE, EXIT_HUMAN, EXIT_STALLED, EXIT_ERROR, EXIT_STOPPED = 0, 3, 4, 1, 5
 HUMAN_KINDS = {"human_accept": "接受", "human_reopen": "重做", "human_rework": "退回"}
 
 _TRANSIENT_API = re.compile(r"\b(429|5\d\d|overloaded|rate.?limit(ed)?|time[sd]? ?out)\b", re.I)
+_BILLING_ERROR = re.compile(
+    r"(Arrearage|overdue[-_ ]?payment|insufficient[_ ]?quota|account is in good standing|credit balance|billing)",
+    re.I,
+)
 
 
 def stream_end_error(run_dir: Path) -> str | None:
@@ -51,6 +55,11 @@ def stream_end_error(run_dir: Path) -> str | None:
             return None
         return str(event.get("message") or "") if isinstance(event, dict) and event.get("type") == "error" else None
     return None
+
+
+def is_billing_error(message: str | None) -> bool:
+    """V5-OPT-2: Detect hard account billing/quota errors (e.g. DashScope Arrearage) for immediate clean pause."""
+    return bool(message and _BILLING_ERROR.search(message))
 
 
 def is_infra_error(message: str | None) -> bool:
@@ -124,6 +133,7 @@ class Dispatcher:
         self.cases = Casebook(self.coord, self.events)
         self.running: dict[str, WorkerHandle] = {}
         self.waiting = False
+        self.billing_paused_reason: str | None = None
         self.no_official_tests = bool(no_official_tests)
         self.idle_timeout_s = max(0.0, float(idle_timeout_min) * 60.0)
         self.foreign_runs = other_run_dirs(self.ws, self.monolith)
@@ -161,6 +171,7 @@ class Dispatcher:
                 max_workers=self.max_workers,
                 stop_after=self.stop_after,
                 no_official_tests=self.no_official_tests,
+                max_arch_variants=getattr(self.flow, "max_arch_variants", None),
             )
             self.events.append("tool_baseline", baseline=self.guard.capture())
             self.shadow.init()
@@ -172,13 +183,16 @@ class Dispatcher:
             self.monolith = Path(start["monolith"])
         if start and start.get("no_official_tests") and not self.no_official_tests:
             self.no_official_tests = True
-        baseline = next((e for e in self.events.all() if e["type"] == "tool_baseline"), None)
-        if baseline:
-            self.guard.load(baseline["baseline"])
-        else:
-            self.guard.capture()
+        if (
+            start
+            and start.get("max_arch_variants") is not None
+            and getattr(self.flow, "max_arch_variants", None) is None
+            and hasattr(self.flow, "max_arch_variants")
+        ):
+            self.flow.max_arch_variants = int(start["max_arch_variants"])
         self.events.append("run_resume", stop_after=self.stop_after)
         self.events.append("harness", stamp=self.stamp(), on="resume")
+        self.events.append("tool_baseline", baseline=self.guard.capture(), on="resume")
         self._reconcile()
 
     def _reconcile(self) -> None:
@@ -253,6 +267,13 @@ class Dispatcher:
         cycles = 0
         while True:
             self._collect()
+            if self.billing_paused_reason is not None:
+                if not self.running:
+                    self.log(f"[V5-OPT-2] 调度器因账号欠费/配额耗尽立即暂停（待跑任务保留 open，未打入 needs_human）：{self.billing_paused_reason}")
+                    self.events.append("run_end", outcome="billing_paused", reason=self.billing_paused_reason)
+                    return EXIT_HUMAN
+                time.sleep(self.poll_s)
+                continue
             started = self._start_ready()
             if not self.running and not started and not self.waiting:
                 outcome = self._outcome()
@@ -287,7 +308,7 @@ class Dispatcher:
 
     def _start_ready(self) -> int:
         self.waiting = False
-        if self._paused() or self._busy_workers() >= self.max_workers:
+        if self._paused() or self.billing_paused_reason is not None or self._busy_workers() >= self.max_workers:
             return 0
         started = 0
         ready = sorted(
@@ -441,13 +462,16 @@ class Dispatcher:
         sub = _read_json(submission_path(self.coord, task_id, attempt))
         aborted = timed_out or idle_hang
         api_error = stream_end_error(handle.run_dir) if sub is None and not aborted else None
-        infra = is_infra_error(api_error)
-        crashed = sub is None and not aborted and (infra or rc != 0)
+        billing = is_billing_error(api_error)
+        infra = (not billing) and is_infra_error(api_error)
+        crashed = sub is None and not aborted and (infra or billing or rc != 0)
         extra: dict[str, Any] = {}
         if idle_hang:
             extra["idle_hang"] = True
         wait = 0
-        if infra:
+        if billing:
+            extra = {**extra, "billing_error": True, "api_error": (api_error or "")[:300]}
+        elif infra:
             n = self.events.crashes(task_id, infra=True) + 1
             wait = INFRA_BACKOFF_S[min(n, len(INFRA_BACKOFF_S)) - 1]
             extra = {**extra, "infra": True, "api_error": (api_error or "")[:300], "retry_after": time.time() + wait}
@@ -463,6 +487,12 @@ class Dispatcher:
             **extra,
         )
         spawn = self.events.last(task_id, "spawn")
+        if billing:
+            self.board.set_status(task_id, "open", comment="paused on billing/quota error")
+            self.billing_paused_reason = (api_error or "billing/quota error")[:300]
+            self.events.append("billing_pause", task=task_id, reason=self.billing_paused_reason)
+            self.log(f"{task_id}: billing/quota error detected; pausing dispatcher cleanly without needs_human")
+            return
         if infra:
             n = self.events.crashes(task_id, infra=True)
             if n >= MAX_INFRA_FAILURES:
@@ -649,7 +679,7 @@ class Dispatcher:
         results: list[CheckResult] = []
         for name in spec.check:
             try:
-                results.append(self.checks[name](self.ws))
+                results.append(resolve_check(name, self.checks)(self.ws))
             except Exception as exc:
                 results.append(
                     CheckResult(

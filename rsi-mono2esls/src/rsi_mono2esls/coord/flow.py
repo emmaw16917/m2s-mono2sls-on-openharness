@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Protocol
 
@@ -10,7 +11,7 @@ from rsi_mono2esls.config_loader import load_defaults
 from rsi_mono2esls.coord.checks import CheckResult, _read_json, make_variant_diag_check
 from rsi_mono2esls.coord.template import TaskSpec
 from rsi_mono2esls.coord.tools import write_json_atomic
-from rsi_mono2esls.cost.inflection import select_fair_winner_and_ablation
+from rsi_mono2esls.cost.inflection import resolve_diagnostic_point_key, select_fair_winner_and_ablation
 from rsi_mono2esls.engine.o6_ledger import O6Ledger
 from rsi_mono2esls.schemas import CalibrationReport, DiagnosticEvalReport, MigrationPlan, O6CaseNote
 
@@ -45,6 +46,7 @@ class HybridMigrationFlow:
         target_scenario: str | None = None,
         fast_eval: bool = False,
         parallel_c1_units: bool = False,
+        max_arch_variants: int | None = None,
         defaults: dict[str, Any] | None = None,
         hooks: dict[str, Callable[..., Any]] | None = None,
     ):
@@ -52,6 +54,7 @@ class HybridMigrationFlow:
         self.target_scenario = target_scenario
         self.fast_eval = fast_eval
         self.parallel_c1_units = parallel_c1_units
+        self.max_arch_variants = max_arch_variants
         self.defaults = defaults or load_defaults()
         # Optional driver hooks for offline unit/integration tests
         self.hooks = hooks or {}
@@ -131,15 +134,21 @@ class HybridMigrationFlow:
             self.hooks["cleanup_and_audit"](dispatcher.ws, spec)
         audit_path = dispatcher.ws / "eval" / "cleanup_audit.json"
         if not self.hooks:
-            from rsi_mono2esls.aws_ops.cleanup_guard import cleanup_run_s3_buckets, verify_zero_residual_resources
+            from rsi_mono2esls.aws_ops.cleanup_guard import (
+                cleanup_orphan_run_lambdas,
+                cleanup_run_s3_buckets,
+                verify_zero_residual_resources,
+            )
             from rsi_mono2esls.aws_ops.in_region_loadgen import destroy_in_region_probe
 
             probe_del = destroy_in_region_probe(dispatcher.ws.name, region="us-east-1")
+            orphan_lam_del = cleanup_orphan_run_lambdas(run_tag=dispatcher.ws.name, region="us-east-1")
             stacks_del, stacks_failed = self._destroy_aws_stacks_matching(run_tag=dispatcher.ws.name, variant_suffix=None)
             ddb_del = self._destroy_tagged_dynamodb_tables(run_tag=dispatcher.ws.name)
             s3_del = cleanup_run_s3_buckets(run_tag=dispatcher.ws.name, region="us-east-1", dry_run=False)
             audit = verify_zero_residual_resources(run_tag=dispatcher.ws.name, region="us-east-1", dry_run=False)
             audit["destroyed_probe"] = probe_del
+            audit["destroyed_orphan_lambdas"] = orphan_lam_del
             audit["destroyed_stacks"] = stacks_del
             audit["failed_stacks"] = stacks_failed
             audit["destroyed_dynamodb_tables"] = ddb_del
@@ -159,11 +168,17 @@ class HybridMigrationFlow:
         run_tag: str,
         variant_suffix: str | None = None,
         region: str = "us-east-1",
+        max_wait_s: int = 2400,
     ) -> tuple[list[str], dict[str, str]]:
-        """Destroy matching CloudFormation stacks and strictly verify DELETE_COMPLETE (E-OPT-2)."""
+        """Destroy matching CloudFormation stacks with V5-OPT-1 pre-cleanup (orphan VPC Lambdas + S3 buckets),
+        fast DELETE_FAILED abort, and 40-min ceiling for DocumentDB / VPC ENI teardown."""
         import boto3
+        from rsi_mono2esls.aws_ops.cleanup_guard import cleanup_orphan_run_lambdas, empty_s3_bucket
 
-        cf = boto3.client("cloudformation", region_name=region)
+        sess = boto3.Session(region_name=region)
+        cf = sess.client("cloudformation")
+        s3_client = sess.client("s3")
+        s3_res = sess.resource("s3")
         paginator = cf.get_paginator("describe_stacks")
         targets: list[str] = []
         for page in paginator.paginate():
@@ -181,29 +196,77 @@ class HybridMigrationFlow:
 
         destroyed: list[str] = []
         failed: dict[str, str] = {}
+        # V5-OPT-1 pre-delete: release VPC ENIs held by out-of-stack helper Lambdas and empty stack S3 buckets
         for sname in targets:
+            vpc_ids: set[str] = set()
+            bucket_names: list[str] = []
+            try:
+                res_pag = cf.get_paginator("list_stack_resources")
+                for rpage in res_pag.paginate(StackName=sname):
+                    for res in rpage.get("StackResourceSummaries") or []:
+                        rtype = res.get("ResourceType")
+                        phys = str(res.get("PhysicalResourceId") or "")
+                        if not phys:
+                            continue
+                        if rtype == "AWS::EC2::VPC":
+                            vpc_ids.add(phys)
+                        elif rtype == "AWS::S3::Bucket":
+                            bucket_names.append(phys)
+            except Exception:
+                pass
+            try:
+                cleanup_orphan_run_lambdas(run_tag, region=region, vpc_ids=vpc_ids, boto_session=sess)
+            except Exception:
+                pass
+            for bname in bucket_names:
+                try:
+                    empty_s3_bucket(s3_client, s3_res, bname, delete_bucket=False)
+                except Exception:
+                    pass
             try:
                 cf.delete_stack(StackName=sname)
             except Exception as exc:
                 failed[sname] = f"delete_stack error: {exc}"
 
-        waiter = cf.get_waiter("stack_delete_complete")
-        for sname in targets:
-            if sname in failed:
-                continue
-            try:
-                waiter.wait(StackName=sname, WaiterConfig={"Delay": 10, "MaxAttempts": 90})
-                # Confirm stack is absent or DELETE_COMPLETE
+        pending = [s for s in targets if s not in failed]
+        deadline = time.time() + max_wait_s
+        while pending and time.time() < deadline:
+            next_pending: list[str] = []
+            for sname in pending:
                 try:
                     desc = cf.describe_stacks(StackName=sname).get("Stacks") or []
-                    if desc and desc[0].get("StackStatus") != "DELETE_COMPLETE":
-                        failed[sname] = f"unexpected post-wait status: {desc[0].get('StackStatus')}"
-                    else:
-                        destroyed.append(sname)
                 except Exception:
                     destroyed.append(sname)  # CloudFormation raises ValidationError once stack is gone
-            except Exception as exc:
-                failed[sname] = f"wait stack_delete_complete error: {exc}"
+                    continue
+                if not desc:
+                    destroyed.append(sname)
+                    continue
+                st = desc[0]
+                status = str(st.get("StackStatus") or "")
+                if status == "DELETE_COMPLETE":
+                    destroyed.append(sname)
+                elif status == "DELETE_FAILED":
+                    reason = str(st.get("StackStatusReason") or "DELETE_FAILED")
+                    try:
+                        evs = cf.describe_stack_events(StackName=sname).get("StackEvents") or []
+                        fail_evs = [
+                            f"{e.get('LogicalResourceId')}({e.get('ResourceType')}): {e.get('ResourceStatusReason')}"
+                            for e in evs[:20]
+                            if e.get("ResourceStatus") == "DELETE_FAILED" and e.get("ResourceStatusReason")
+                        ]
+                        if fail_evs:
+                            reason = f"{reason} | {'; '.join(fail_evs[:3])}"
+                    except Exception:
+                        pass
+                    failed[sname] = f"DELETE_FAILED: {reason}"
+                else:
+                    next_pending.append(sname)
+            pending = next_pending
+            if pending:
+                time.sleep(15)
+
+        for sname in pending:
+            failed[sname] = f"wait stack_delete_complete timed out after {max_wait_s}s (still DELETE_IN_PROGRESS)"
         return destroyed, failed
 
     @staticmethod
@@ -425,7 +488,24 @@ class HybridMigrationFlow:
             plan.d_arch_candidates, manifest_raw
         )
 
-        max_vars = int(self.defaults["stage_d_controls"]["d_arch_max_variants"])
+        max_vars = (
+            int(self.max_arch_variants)
+            if self.max_arch_variants is not None
+            else int(self.defaults["stage_d_controls"]["d_arch_max_variants"])
+        )
+        if max_vars <= 0:
+            write_json_atomic(
+                dispatcher.ws / "eval" / "d_arch_decision.json",
+                {
+                    "triggered": False,
+                    "variants_mounted": [],
+                    "reasons": ["max_arch_variants_zero"],
+                    "max_arch_variants": max_vars,
+                    "skipped_zero_isolation": skipped_zero_iso,
+                },
+            )
+            return CheckResult("d_arch_decide", True, "D-arch skipped by --max-arch-variants 0; proceeding with v0-tuned")
+
         chosen = self._select_d_arch_candidates(
             reconciled_cands, v0_tuned, cost_above_masg=cond_cost, max_vars=max_vars
         )
@@ -865,7 +945,7 @@ class HybridMigrationFlow:
         def _point_stats(rep: DiagnosticEvalReport) -> tuple[int, int, float, float, int, bool, bool]:
             """Return (passed_cnt, crit_passed_cnt, weighted_pass_ratio, worst_slo_ratio,
             warm_passed_cnt, warm_all_passed, cold_only_breaches)."""
-            pt = rep.diagnostic_point or ("L4" if "L4" in rep.points else (sorted(rep.points.keys())[0] if rep.points else None))
+            pt = resolve_diagnostic_point_key(rep.points, rep.diagnostic_point)
             rows = [r for r in (rep.points.get(pt, []) if pt else []) if not r.insufficient_samples]
             if not rows:
                 ok_int = 1 if rep.all_slo_passed else 0

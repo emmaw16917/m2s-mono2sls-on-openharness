@@ -1,6 +1,7 @@
 """Q3.1 / Q3.1b Cost Inflection Solver (R*, u*, rho*, N*) + O7 L3 & 2x2 Four-Quadrant Ablation."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from rsi_mono2esls.config_loader import load_defaults
@@ -127,15 +128,46 @@ def solve_cost_inflection(
     return result
 
 
+_CANONICAL_LOAD_POINT_RE = re.compile(r"\b(BURST(?:_FALLBACK)?|L[0-6](?:_\d+x)?)\b", re.I)
+
+
+def resolve_diagnostic_point_key(
+    points: dict[str, Any],
+    diagnostic_point: str | None = None,
+) -> str | None:
+    """V5-OPT-5: Resolve free-text or canonical diagnostic_point against keys in `points`."""
+    if not points:
+        return None
+    if diagnostic_point:
+        if diagnostic_point in points:
+            return diagnostic_point
+        raw = str(diagnostic_point).strip()
+        if raw in points:
+            return raw
+        key_by_upper = {k.upper(): k for k in points}
+        m = _CANONICAL_LOAD_POINT_RE.search(raw)
+        if m and m.group(1).upper() in key_by_upper:
+            return key_by_upper[m.group(1).upper()]
+        # Prefix match against longest point keys first (e.g. "L6_15x (...)" -> "L6_15x")
+        raw_upper = raw.upper()
+        for k in sorted(points.keys(), key=len, reverse=True):
+            if raw_upper.startswith(k.upper()):
+                return k
+    if "L4" in points:
+        return "L4"
+    for k in sorted(points.keys()):
+        if points.get(k):
+            return k
+    return sorted(points.keys())[0]
+
+
 def _weighted_slo_pass_ratio(
     rep: DiagnosticEvalReport,
     category_weights: dict[str, float] | None = None,
     diagnostic_point: str | None = None,
 ) -> tuple[float, int, int, float]:
     """Compute (weighted_pass_ratio, passed_count, total_evaluated, worst_slo_ratio) at the diagnostic point."""
-    pt_key = diagnostic_point or rep.diagnostic_point or ("L4" if "L4" in rep.points else None)
-    if pt_key is None and rep.points:
-        pt_key = sorted(rep.points.keys())[0]
+    pt_key = resolve_diagnostic_point_key(rep.points, diagnostic_point or rep.diagnostic_point)
     rows = rep.points.get(pt_key, []) if pt_key else []
     eval_rows = [r for r in rows if not r.insufficient_samples]
     if not eval_rows:

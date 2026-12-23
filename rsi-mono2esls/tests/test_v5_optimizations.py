@@ -389,3 +389,224 @@ def test_v5_zero_pc_first_d_local_two_stage_retention(tmp_path: Any) -> None:
     assert st2["no_gain_streak"] == 0
     assert st2["retained_round"] == 2
 
+
+
+def test_v5_opt_2_billing_error_detection():
+    from rsi_mono2esls.coord.dispatcher import is_billing_error, is_infra_error
+
+    arr = "API error: Error code: 400 - {'error': {'code': 'Arrearage', 'message': 'overdue-payment'}}"
+    assert is_billing_error(arr) is True
+    assert is_billing_error("insufficient_quota: credit balance depleted") is True
+    assert is_billing_error("Network error: Connection error..") is False
+    assert is_infra_error("Network error: Connection error..") is True
+
+
+def test_v5_opt_3_worker_cwd_and_deny_rules(tmp_path: Path):
+    from rsi_mono2esls.coord.workers import WorkerJob, worker_settings
+
+    job = WorkerJob(
+        task_id="C1_v0",
+        attempt=1,
+        role="rsi-developer",
+        ws=tmp_path,
+        coord_dir=tmp_path / "coord",
+        prompt="test",
+        system_prompt="sys",
+        scope=("output/repo/**",),
+        max_turns=60,
+        timeout_s=60.0,
+    )
+    cfg = worker_settings(job, other_servers=[])
+    denied = cfg["permission"]["denied_commands"]
+    assert "*Get-ChildItem*-Recurse*runs*" in denied
+    assert "*Get-ChildItem*-Recurse*rsi-mono2esls*" in denied
+
+
+def test_v5_opt_4_c1_prompts_include_authorizer_and_idempotency_guards():
+    from rsi_mono2esls.coord.prompts import STAGE_SUMMARIES
+
+    assert "<apiId>/<stage>/*" in STAGE_SUMMARIES["C1_SHARED"]
+    assert "event_type" in STAGE_SUMMARIES["C1_SHARED"]
+    assert "<apiId>/<stage>/*" in STAGE_SUMMARIES["C1"]
+    assert "event_type" in STAGE_SUMMARIES["C1"]
+    assert "autoDeleteObjects: true" in STAGE_SUMMARIES["C2"]
+
+
+def test_v5_opt_5_free_text_diagnostic_point_resolution():
+    from rsi_mono2esls.cost.inflection import _weighted_slo_pass_ratio, resolve_diagnostic_point_key
+    from rsi_mono2esls.schemas import CategoryMetricResult, DiagnosticEvalReport
+
+    points = {
+        "L4": [
+            CategoryMetricResult(
+                category_id="warehouse_ops",
+                p50_ms=30.0,
+                p95_ms=80.0,
+                p99_ms=134.4,
+                error_rate=0.0,
+                throughput_rps=10.0,
+                slo_passed=True,
+                slo_ratio=0.88,
+            ),
+            CategoryMetricResult(
+                category_id="order_read",
+                p50_ms=20.0,
+                p95_ms=40.0,
+                p99_ms=149.7,
+                error_rate=0.0,
+                throughput_rps=16.0,
+                slo_passed=False,
+                slo_ratio=1.24,
+            ),
+        ]
+    }
+    assert resolve_diagnostic_point_key(points, "L4 (103.986 rps steady, bottleneck point)") == "L4"
+    rep = DiagnosticEvalReport(
+        variant_id="v0",
+        stage_tag="tuned",
+        c3_passed=True,
+        all_slo_passed=False,
+        bottleneck_category="order_read",
+        bottleneck_p99_ms=149.7,
+        target_unit_outcome_cost_usd=0.0009,
+        diagnostic_point="L4 (103.986 rps steady, single load point this round)",
+        points=points,
+    )
+    w_ratio, p_cnt, tot_cnt, worst_r = _weighted_slo_pass_ratio(rep)
+    assert (p_cnt, tot_cnt) == (1, 2)
+    assert abs(w_ratio - 0.5) < 1e-6
+    assert abs(worst_r - 1.24) < 1e-6
+
+
+def test_v5_opt_6_dynamic_variant_check_resolver(tmp_path: Path):
+    from rsi_mono2esls.coord.checks import resolve_check
+    from rsi_mono2esls.schemas import DiagnosticEvalReport
+
+    var_dir = tmp_path / "eval" / "variants"
+    var_dir.mkdir(parents=True)
+    rep = DiagnosticEvalReport(
+        variant_id="DA-INT-SQS2EB-NOFLOOR",
+        stage_tag="init",
+        c3_passed=True,
+        all_slo_passed=False,
+        bottleneck_category="order_create",
+        bottleneck_p99_ms=167.0,
+        target_unit_outcome_cost_usd=0.000699,
+        diagnostic_point="L4",
+    )
+    (var_dir / "DA-INT-SQS2EB-NOFLOOR-init.json").write_text(rep.model_dump_json(), encoding="utf-8")
+    chk = resolve_check("check_DA-INT-SQS2EB-NOFLOOR_init")
+    res = chk(tmp_path)
+    assert res.ok is True
+    assert "DA-INT-SQS2EB-NOFLOOR-init" in res.summary
+
+
+def test_v5_opt_7_max_arch_variants_zero_and_one(tmp_path: Path):
+    import json
+    from unittest.mock import MagicMock
+    from rsi_mono2esls.coord.flow import HybridMigrationFlow
+    from rsi_mono2esls.coord.template import TaskSpec
+    from rsi_mono2esls.schemas import (
+        CalibrationReport,
+        CostStructurePreview,
+        DArchCandidateSpec,
+        DiagnosticEvalReport,
+        EntryTopologyPlan,
+        MigrationPlan,
+        UnitOptionCandidate,
+    )
+
+    (tmp_path / "storage").mkdir(parents=True)
+    (tmp_path / "eval" / "variants").mkdir(parents=True)
+    (tmp_path / "storage" / "calibration_report.json").write_text(
+        CalibrationReport(
+            bottleneck_resource="cpu",
+            slope_u_per_rps=0.5,
+            intercept_u_pct=2.0,
+            r_squared=0.99,
+            r_max_rps=100.0,
+            load_points_rps={"L4": 80.0},
+            steady_slos_by_point={"L4": []},
+            burst_slos_anchored_l4=[],
+            monolith_hourly_fixed_cost_usd=0.10,
+            monolith_per_request_var_cost_usd=1e-6,
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    plan = MigrationPlan(
+        app_id="demo",
+        selected_scenario="bursty",
+        entry=EntryTopologyPlan(
+            entry_kind="apigw_http_front",
+            auth_carrier="gateway_authorizer",
+            seed_ids=["SEED-ENTRY-01"],
+            rationale="SEED-ENTRY-01",
+        ),
+        selected_units={
+            "u1": UnitOptionCandidate(
+                option_id="u1-opt1",
+                compute="lambda_event",
+                seed_ids=["SEED-COMP-01"],
+                rationale="SEED-COMP-01",
+            )
+        },
+        cost_preview=CostStructurePreview(
+            f_m_hourly_usd=0.10,
+            f_n_hourly_usd=0.0,
+            v_m_per_req_usd=1e-6,
+            v_n_per_req_est_usd=4e-6,
+            predicted_advantage_regime="low_and_bursty",
+        ),
+        d_arch_candidates=[
+            DArchCandidateSpec(
+                variant_id="DA-1",
+                axis="compute_interaction_entry",
+                description="cand 1 SEED-COMP-01",
+                source_reason="b2_tied_candidate",
+                priority=1,
+                expected_f_n_delta_hourly_usd=0.0,
+                seed_ids=["SEED-COMP-01"],
+            ),
+            DArchCandidateSpec(
+                variant_id="DA-2",
+                axis="h5_data_layer",
+                description="cand 2 SEED-COMP-02",
+                source_reason="h5_data_candidate",
+                priority=2,
+                expected_f_n_delta_hourly_usd=0.0,
+                seed_ids=["SEED-COMP-02"],
+            ),
+        ],
+    )
+    (tmp_path / "storage" / "migration_plan.json").write_text(plan.model_dump_json(), encoding="utf-8")
+    (tmp_path / "eval" / "variants" / "v0-tuned.json").write_text(
+        DiagnosticEvalReport(
+            variant_id="v0",
+            stage_tag="tuned",
+            c3_passed=True,
+            all_slo_passed=False,
+            bottleneck_category="c",
+            bottleneck_p99_ms=200.0,
+            target_unit_outcome_cost_usd=0.001,
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    disp = MagicMock()
+    disp.ws = tmp_path
+    disp.board.tasks.return_value = {}
+    spec = TaskSpec(id="D_ARCH_DECIDE", runner="dispatcher", action="d_arch_decide")
+
+    # max_arch_variants=0 -> skip D-arch
+    res0 = HybridMigrationFlow(mode="benchmark", max_arch_variants=0)._act_d_arch_decide(spec, disp)
+    assert res0.ok is True
+    dec0 = json.loads((tmp_path / "eval" / "d_arch_decision.json").read_text(encoding="utf-8"))
+    assert dec0["triggered"] is False
+    assert dec0["variants_mounted"] == []
+
+    # max_arch_variants=1 -> mount only top-1 candidate
+    res1 = HybridMigrationFlow(mode="benchmark", max_arch_variants=1)._act_d_arch_decide(spec, disp)
+    assert res1.ok is True
+    dec1 = json.loads((tmp_path / "eval" / "d_arch_decision.json").read_text(encoding="utf-8"))
+    assert dec1["triggered"] is True
+    assert dec1["variants_mounted"] == ["DA-1"]

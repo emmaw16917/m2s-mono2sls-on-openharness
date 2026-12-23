@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -344,6 +345,22 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "check_e_full": check_e_full,
     "check_e5_final": check_e5_final,
 }
+
+_DYNAMIC_VARIANT_DIAG_RE = re.compile(r"^check_(.+)_(init|tuned)$")
+
+
+def resolve_check(
+    name: str,
+    registry: dict[str, Callable[[Path], CheckResult]] | None = None,
+) -> Callable[[Path], CheckResult]:
+    """Resolve static checks and dynamic D-arch variant diagnostic checks (e.g. check_DA-*_init)."""
+    reg = registry if registry is not None else CHECKS
+    if name in reg:
+        return reg[name]
+    m = _DYNAMIC_VARIANT_DIAG_RE.match(name)
+    if m:
+        return make_variant_diag_check(m.group(1), m.group(2))
+    raise KeyError(name)
 
 
 # --------------------------------------------------------------------------- ToolGuard

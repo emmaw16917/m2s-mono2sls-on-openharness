@@ -362,7 +362,10 @@ class DiagnosticEvalReport(BaseModel):
     target_unit_outcome_cost_usd: float
     outcome_denominator: str = "completed_and_settled_order"
     fixed_hourly_cost_usd: float | None = None
-    diagnostic_point: str | None = None
+    diagnostic_point: str | None = Field(
+        default=None,
+        description="MUST be an exact canonical load-point key present in `points` (e.g. 'L4', 'L1', 'BURST'); never free text.",
+    )
     window_hygiene: str | None = None
     points: dict[str, list[CategoryMetricResult]] = Field(default_factory=dict)
     component_attribution: dict[str, Any] = Field(default_factory=dict)

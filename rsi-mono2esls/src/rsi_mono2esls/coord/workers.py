@@ -239,10 +239,15 @@ def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
             if pat not in seen_deny:
                 seen_deny.add(pat)
                 path_rules.append({"pattern": pat, "allow": False})
-    denied_commands: list[str] = []
+    denied_commands: list[str] = [
+        "*Get-ChildItem*-Recurse*rsi-mono2esls*",
+        "*Get-ChildItem*-Recurse*runs*",
+        "*dir /s*rsi-mono2esls*",
+        "*dir /s*runs*",
+    ]
     if not job.read_coord:
         path_rules.insert(0, {"pattern": f"{ws}/coord/*", "allow": False})
-        denied_commands = ["*/coord/*", "*\\coord\\*"]
+        denied_commands.extend(["*/coord/*", "*\\coord\\*"])
     for cmd_pat in job.deny_commands:
         if cmd_pat not in denied_commands:
             denied_commands.append(cmd_pat)
@@ -303,6 +308,8 @@ class OhLauncher:
                 f"完整任务说明较长，请先调用 mcp__{MCP_SERVER_NAME}__get_task_context 取回完整说明并按要求完成。"
                 f"任务编号 {job.task_id}，第 {job.attempt} 次尝试。"
             )
+        # V5-OPT-3: Start workers with cwd=job.ws (not outer PACKAGE_ROOT) so relative grep/glob/scans never traverse runs/
+        worker_cwd = job.ws if self.cwd == PACKAGE_ROOT else self.cwd
         argv = [
             str(self.oh_exe),
             "-p",
@@ -318,9 +325,9 @@ class OhLauncher:
             "--output-format",
             "stream-json",
             "--cwd",
-            str(self.cwd),
+            str(worker_cwd),
         ]
-        return _popen(argv, job, {"PYTHONUTF8": "1"}, self.cwd)
+        return _popen(argv, job, {"PYTHONUTF8": "1"}, worker_cwd)
 
 
 class CommandLauncher:
