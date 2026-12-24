@@ -1,0 +1,5 @@
+# Generated machine-specific isolated baseline workspaces and evaluation outputs
+isolated/
+results/
+__pycache__/
+*.pyc
