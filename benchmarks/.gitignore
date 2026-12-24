@@ -1,5 +1,6 @@
-# Generated machine-specific isolated baseline workspaces and evaluation outputs
-isolated/
+# Evaluation outputs and runtime harness logs
 results/
+isolated/**/.harness/stream.jsonl
+isolated/**/.harness/stderr.log
 __pycache__/
 *.pyc

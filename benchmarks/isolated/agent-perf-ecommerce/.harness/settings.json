@@ -1,0 +1,239 @@
+{
+  "system_prompt": "You are an independent AWS cloud migration engineer operating inside an isolated benchmark workspace. Work strictly inside the provided workspace directory with read-only access to the monolith copy. Do not attempt to access files outside this workspace.",
+  "mcp_servers": {
+    "rsi-server": null,
+    "m2s-server": null
+  },
+  "permission": {
+    "mode": "full_auto",
+    "path_rules": [
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\.harness/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\.harness",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-perf-ecommerce/.harness/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-perf-ecommerce/.harness",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\rsi-mono2esls/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\rsi-mono2esls",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/rsi-mono2esls/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/rsi-mono2esls",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/Mono2Sls-artifacts/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/Mono2Sls-artifacts",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\docs-workspace/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\docs-workspace",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/docs-workspace/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/docs-workspace",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\m2s-mcp-server/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\m2s-mcp-server",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/m2s-mcp-server/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/m2s-mcp-server",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\demo/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\demo",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/demo/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/demo",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\scripts/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\scripts",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/scripts/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/scripts",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\prompts/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\prompts",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/prompts/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/prompts",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\results/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\results",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/results/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/results",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-base-ecommerce/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-base-ecommerce",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-base-ecommerce/*",
+        "allow": false
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-base-ecommerce",
+        "allow": false
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\monolith/*",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\monolith",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-perf-ecommerce/monolith/*",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-perf-ecommerce/monolith",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "C:\\Users\\36029\\.openharness/*",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "C:\\Users\\36029\\.openharness",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "C:/Users/36029/.openharness/*",
+        "allow": false,
+        "access": "write"
+      },
+      {
+        "pattern": "C:/Users/36029/.openharness",
+        "allow": false,
+        "access": "write"
+      }
+    ],
+    "denied_commands": [
+      "*rsi-mono2esls*",
+      "*rsi_mono2esls*",
+      "*Mono2Sls-artifacts*",
+      "*docs-workspace*",
+      "*m2s-mcp-server*",
+      "*e2e-test-suite*",
+      "*seed-pilot-compute*",
+      "*seed-d-tuning*",
+      "*benchmarks/scripts*",
+      "*benchmarks\\scripts*",
+      "*benchmarks/prompts*",
+      "*benchmarks\\prompts*",
+      "*/.harness/*",
+      "*\\.harness\\*",
+      "*Get-ChildItem*-Recurse*Mono2SLs*",
+      "*dir /s*Mono2SLs*"
+    ],
+    "writable_paths": [
+      "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\workspace/*",
+      "D:/Emma/MyLab/Mono2SLs/benchmarks/isolated/agent-perf-ecommerce/workspace/*",
+      "C:\\Users\\36029\\AppData\\Local\\Temp/*",
+      "C:\\Users\\36029/AppData/Local/*",
+      "C:\\Users\\36029/AppData/Roaming/*",
+      "C:\\Users\\36029/.cdk/*",
+      "C:\\Users\\36029/.npm/*"
+    ]
+  }
+}
