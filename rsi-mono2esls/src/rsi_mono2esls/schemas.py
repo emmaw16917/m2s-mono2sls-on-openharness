@@ -102,7 +102,7 @@ class BusinessFlowSpec(BaseModel):
 
 
 class AsyncCanarySpec(BaseModel):
-    """V2-OPT-2: Declarative single-hop async edge contract for low-rate C4-compliant Canary probing."""
+    """V2-OPT-2 / V6-OPT-1: Declarative single-hop async edge contract for low-rate C4-compliant Canary probing."""
 
     canary_id: str
     category_id: str
@@ -123,6 +123,50 @@ class AsyncCanarySpec(BaseModel):
     poll_interval_ms: int = Field(default=75, ge=25, le=2000)
     timeout_s: float = Field(default=60.0, gt=0.0)
     canary_rps: float = Field(default=1.0, gt=0.0, le=5.0)
+    trigger_pool: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            "Per-trigger fixture pool for stateful one-shot async edges. Each item may provide template vars "
+            "(e.g. {'order_id': 'ord-1'} substituted into {order_id}/{{order_id}} in trigger_path/poll_path_template/body) "
+            "or explicit overrides ('trigger_path', 'trigger_body', 'trigger_headers', 'poll_path_template', 'poll_headers', "
+            "'expect_json_equals', 'id'). Each trigger consumes one distinct item and trigger count is capped at len(trigger_pool)."
+        ),
+    )
+    max_triggers: int | None = Field(
+        default=None,
+        ge=1,
+        description="Optional cap on total triggers fired for this canary within a single load window.",
+    )
+
+    @model_validator(mode="after")
+    def _validate_poll_expectations(self) -> "AsyncCanarySpec":
+        active_modes = sum(
+            [
+                self.expect_json_equals is not None,
+                bool(self.expect_json_contains_id),
+                bool(self.expect_numeric_delta),
+            ]
+        )
+        if active_modes > 1:
+            raise ValueError(
+                f"AsyncCanarySpec '{self.canary_id}': expect_json_equals, expect_json_contains_id, "
+                "and expect_numeric_delta are mutually exclusive (enable at most one)."
+            )
+        pool_has_ids = bool(self.trigger_pool) and all(
+            isinstance(item, dict) and any(k in item for k in ("id", "extracted_id", "order_id"))
+            for item in self.trigger_pool
+        )
+        if self.expect_json_contains_id and not self.extract_id_path.strip() and not pool_has_ids:
+            raise ValueError(
+                f"AsyncCanarySpec '{self.canary_id}': expect_json_contains_id=True requires non-empty "
+                "extract_id_path (or trigger_pool entries supplying id/extracted_id/order_id)."
+            )
+        if "{id}" in self.poll_path_template and not self.extract_id_path.strip() and not pool_has_ids:
+            raise ValueError(
+                f"AsyncCanarySpec '{self.canary_id}': poll_path_template contains '{{id}}' which requires "
+                "non-empty extract_id_path (or trigger_pool entries supplying id)."
+            )
+        return self
 
 
 class WorkloadProfile(BaseModel):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import math
+import re
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +18,100 @@ from typing import Any, Callable
 from rsi_mono2esls.schemas import AsyncCanarySpec
 
 HttpCaller = Callable[[str, str, dict[str, str], Any, float], tuple[int, str]]
+_UNRENDERED_PLACEHOLDER_RE = re.compile(r"\{\{?[A-Za-z_][A-Za-z0-9_]*\}?\}")
+_POOL_OVERRIDE_KEYS = frozenset(
+    {
+        "trigger_method",
+        "trigger_path",
+        "trigger_headers",
+        "trigger_body",
+        "poll_method",
+        "poll_path_template",
+        "poll_headers",
+        "expect_status",
+        "expect_json_path",
+        "expect_json_equals",
+        "extracted_id",
+    }
+)
+
+
+def _render_template_value(value: Any, vars_map: dict[str, str]) -> Any:
+    """Substitute `{key}` and `{{key}}` placeholders recursively in strings, dicts, and lists."""
+    if not vars_map:
+        return value
+    if isinstance(value, str):
+        rendered = value
+        for k, v in vars_map.items():
+            rendered = rendered.replace(f"{{{{{k}}}}}", v).replace(f"{{{k}}}", v)
+        return rendered
+    if isinstance(value, dict):
+        return {k: _render_template_value(v, vars_map) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_template_value(item, vars_map) for item in value]
+    return value
+
+
+def _materialize_probe_params(
+    spec: AsyncCanarySpec,
+    pool_item: dict[str, Any] | None,
+) -> tuple[AsyncCanarySpec, Any]:
+    """Apply one per-trigger fixture pool entry (explicit overrides + `{var}` template substitution)."""
+    if not pool_item:
+        return spec, None
+
+    vars_map: dict[str, str] = {}
+    for k, v in pool_item.items():
+        if k in _POOL_OVERRIDE_KEYS:
+            continue
+        if isinstance(v, (str, int, float, bool)):
+            vars_map[str(k)] = str(v)
+
+    updates: dict[str, Any] = {}
+    for key in (
+        "trigger_method",
+        "trigger_path",
+        "poll_method",
+        "poll_path_template",
+        "expect_status",
+        "expect_json_path",
+        "expect_json_equals",
+    ):
+        if key in pool_item and pool_item[key] is not None:
+            updates[key] = pool_item[key]
+    if "trigger_headers" in pool_item and isinstance(pool_item["trigger_headers"], dict):
+        updates["trigger_headers"] = {**spec.trigger_headers, **pool_item["trigger_headers"]}
+    if "poll_headers" in pool_item and isinstance(pool_item["poll_headers"], dict):
+        updates["poll_headers"] = {**spec.poll_headers, **pool_item["poll_headers"]}
+    if "trigger_body" in pool_item:
+        updates["trigger_body"] = pool_item["trigger_body"]
+
+    # Apply template variable substitution on paths, headers, and body
+    eff_trigger_path = _render_template_value(updates.get("trigger_path", spec.trigger_path), vars_map)
+    eff_poll_path = _render_template_value(updates.get("poll_path_template", spec.poll_path_template), vars_map)
+    eff_trig_headers = _render_template_value(updates.get("trigger_headers", spec.trigger_headers), vars_map)
+    eff_poll_headers = _render_template_value(updates.get("poll_headers", spec.poll_headers), vars_map)
+    eff_trig_body = _render_template_value(updates.get("trigger_body", spec.trigger_body), vars_map)
+
+    updates.update(
+        {
+            "trigger_path": eff_trigger_path,
+            "poll_path_template": eff_poll_path,
+            "trigger_headers": eff_trig_headers,
+            "poll_headers": eff_poll_headers,
+            "trigger_body": eff_trig_body,
+        }
+    )
+    eff_spec = spec.model_copy(update=updates)
+
+    fallback_id: Any = None
+    for id_key in ("extracted_id", "id", "order_id"):
+        if pool_item.get(id_key) is not None:
+            fallback_id = pool_item[id_key]
+            break
+    if fallback_id is None and len(vars_map) == 1:
+        fallback_id = next(iter(vars_map.values()))
+    return eff_spec, fallback_id
 
 
 def _extract_json_path(obj: Any, path: str) -> Any:
@@ -125,24 +220,39 @@ def _run_single_canary_probe(
     http_caller: HttpCaller,
     sleep_fn: Callable[[float], None],
     clock_fn: Callable[[], float],
+    pool_item: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    eff_spec, pool_id = _materialize_probe_params(spec, pool_item)
     base = base_url.rstrip("/")
     req_count = 0
 
+    if _UNRENDERED_PLACEHOLDER_RE.search(eff_spec.trigger_path):
+        return {
+            "completed": False,
+            "outcome": "trigger_rejected",
+            "latency_s": None,
+            "requests": 0,
+            "error": "unrendered_trigger_placeholder",
+        }
+
     baseline_val: float | None = None
-    if spec.expect_numeric_delta and "{id}" not in spec.poll_path_template:
-        poll_url0 = base + "/" + spec.poll_path_template.lstrip("/")
+    if eff_spec.expect_numeric_delta and "{id}" not in eff_spec.poll_path_template:
+        poll_url0 = base + "/" + eff_spec.poll_path_template.lstrip("/")
         st0, body0 = http_caller(
-            spec.poll_method,
+            eff_spec.poll_method,
             poll_url0,
-            {**spec.poll_headers, "X-RSI-Canary": "1"},
+            {**eff_spec.poll_headers, "X-RSI-Canary": "1"},
             None,
-            min(10.0, spec.timeout_s),
+            min(10.0, eff_spec.timeout_s),
         )
         req_count += 1
-        if st0 == spec.expect_status:
+        if st0 == eff_spec.expect_status:
             try:
-                val0 = _extract_json_path(json.loads(body0), spec.expect_json_path) if spec.expect_json_path else json.loads(body0)
+                val0 = (
+                    _extract_json_path(json.loads(body0), eff_spec.expect_json_path)
+                    if eff_spec.expect_json_path
+                    else json.loads(body0)
+                )
                 if val0 is not None:
                     baseline_val = float(val0)
             except Exception:
@@ -150,62 +260,78 @@ def _run_single_canary_probe(
         if baseline_val is None:
             baseline_val = 0.0
 
-    trig_url = base + "/" + spec.trigger_path.lstrip("/")
+    trig_url = base + "/" + eff_spec.trigger_path.lstrip("/")
     t0 = clock_fn()
     trig_status, trig_body = http_caller(
-        spec.trigger_method,
+        eff_spec.trigger_method,
         trig_url,
-        {**spec.trigger_headers, "X-RSI-Canary": "1"},
-        spec.trigger_body,
-        min(15.0, spec.timeout_s),
+        {**eff_spec.trigger_headers, "X-RSI-Canary": "1"},
+        eff_spec.trigger_body,
+        min(15.0, eff_spec.timeout_s),
     )
     req_count += 1
     if trig_status < 200 or trig_status >= 300:
         return {
             "completed": False,
+            "outcome": "trigger_rejected",
             "latency_s": None,
             "requests": req_count,
             "error": f"trigger_status_{trig_status}",
         }
 
-    extracted_id: Any = None
-    if spec.extract_id_path:
+    extracted_id: Any = pool_id
+    if eff_spec.extract_id_path:
         try:
-            extracted_id = _extract_json_path(json.loads(trig_body), spec.extract_id_path)
+            extracted_id = _extract_json_path(json.loads(trig_body), eff_spec.extract_id_path)
         except Exception:
             extracted_id = None
         if extracted_id is None:
             return {
                 "completed": False,
+                "outcome": "trigger_rejected",
                 "latency_s": None,
                 "requests": req_count,
-                "error": f"missing_extract_id:{spec.extract_id_path}",
+                "error": f"missing_extract_id:{eff_spec.extract_id_path}",
             }
 
-    poll_path = spec.poll_path_template.replace("{id}", str(extracted_id)) if extracted_id is not None else spec.poll_path_template
+    poll_path = (
+        eff_spec.poll_path_template.replace("{id}", str(extracted_id))
+        if extracted_id is not None
+        else eff_spec.poll_path_template
+    )
+    if _UNRENDERED_PLACEHOLDER_RE.search(poll_path):
+        return {
+            "completed": False,
+            "outcome": "trigger_rejected",
+            "latency_s": None,
+            "requests": req_count,
+            "error": "unrendered_poll_placeholder",
+        }
     poll_url = base + "/" + poll_path.lstrip("/")
-    interval_s = spec.poll_interval_ms / 1000.0
-    deadline = t0 + spec.timeout_s
+    interval_s = eff_spec.poll_interval_ms / 1000.0
+    deadline = t0 + eff_spec.timeout_s
 
     while True:
         st, body = http_caller(
-            spec.poll_method,
+            eff_spec.poll_method,
             poll_url,
-            {**spec.poll_headers, "X-RSI-Canary": "1"},
+            {**eff_spec.poll_headers, "X-RSI-Canary": "1"},
             None,
-            min(10.0, spec.timeout_s),
+            min(10.0, eff_spec.timeout_s),
         )
         req_count += 1
         elapsed = max(0.0, clock_fn() - t0)
-        if _poll_condition_met(spec, st, body, extracted_id, baseline_val):
+        if _poll_condition_met(eff_spec, st, body, extracted_id, baseline_val):
             return {
                 "completed": True,
+                "outcome": "completed",
                 "latency_s": round(elapsed, 4),
                 "requests": req_count,
             }
         if clock_fn() >= deadline:
             return {
                 "completed": False,
+                "outcome": "timeout",
                 "latency_s": None,
                 "requests": req_count,
                 "error": "timeout",
@@ -214,6 +340,7 @@ def _run_single_canary_probe(
         if remaining <= 0:
             return {
                 "completed": False,
+                "outcome": "timeout",
                 "latency_s": None,
                 "requests": req_count,
                 "error": "timeout",
@@ -244,8 +371,11 @@ def run_async_canary_probe(
 
     caller = http_caller or _default_http_caller
 
-    def _run_spec_stream(spec: AsyncCanarySpec) -> tuple[AsyncCanarySpec, list[dict[str, Any]]]:
-        total_triggers = max(1, int(round(spec.canary_rps * duration_s)))
+    def _run_spec_stream(spec: AsyncCanarySpec) -> tuple[AsyncCanarySpec, int, list[dict[str, Any]]]:
+        planned_triggers = max(1, int(round(spec.canary_rps * duration_s)))
+        total_triggers = min(planned_triggers, len(spec.trigger_pool)) if spec.trigger_pool else planned_triggers
+        if spec.max_triggers is not None:
+            total_triggers = min(total_triggers, int(spec.max_triggers))
         interval = 1.0 / spec.canary_rps
         t_start = clock_fn()
         results: list[dict[str, Any]] = []
@@ -257,60 +387,110 @@ def run_async_canary_probe(
                 now = clock_fn()
                 if target_t > now:
                     sleep_fn(target_t - now)
-                futs.append(pool.submit(_run_single_canary_probe, base_url, spec, caller, sleep_fn, clock_fn))
+                pool_item = spec.trigger_pool[idx] if spec.trigger_pool else None
+                futs.append(
+                    pool.submit(_run_single_canary_probe, base_url, spec, caller, sleep_fn, clock_fn, pool_item)
+                )
             for fut in futs:
                 results.append(fut.result())
-        return spec, results
+        return spec, planned_triggers, results
 
     by_canary: dict[str, dict[str, Any]] = {}
     cat_latencies: dict[str, list[float]] = {}
     cat_triggered: dict[str, int] = {}
+    cat_accepted: dict[str, int] = {}
+    cat_rejected: dict[str, int] = {}
+    cat_timeouts: dict[str, int] = {}
     cat_completed: dict[str, int] = {}
     cat_requests: dict[str, int] = {}
+    cat_errors: dict[str, dict[str, int]] = {}
     total_q2_reqs = 0
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(specs))) as spec_pool:
         stream_futs = [spec_pool.submit(_run_spec_stream, sp) for sp in specs]
         for fut in stream_futs:
-            spec, probes = fut.result()
+            spec, planned_triggers, probes = fut.result()
             lats = sorted(float(p["latency_s"]) for p in probes if p.get("completed") and p.get("latency_s") is not None)
             trig = len(probes)
             comp = len(lats)
+            rejected = sum(1 for p in probes if p.get("outcome") == "trigger_rejected")
+            timeouts = sum(1 for p in probes if p.get("outcome") == "timeout")
+            accepted = trig - rejected
             reqs = sum(int(p.get("requests", 0)) for p in probes)
             total_q2_reqs += reqs
 
-            by_canary[spec.canary_id] = {
+            err_counts: dict[str, int] = {}
+            for p in probes:
+                if not p.get("completed"):
+                    ek = str(p.get("error") or "unknown")
+                    err_counts[ek] = err_counts.get(ek, 0) + 1
+
+            canary_entry: dict[str, Any] = {
                 "category_id": spec.category_id,
+                "planned_triggers": planned_triggers,
                 "triggered_count": trig,
+                "trigger_accepted_count": accepted,
+                "trigger_rejected_count": rejected,
                 "completed_count": comp,
-                "timeout_count": trig - comp,
+                "timeout_count": timeouts,
                 "async_completion_rate": round(comp / trig, 6) if trig else 0.0,
+                "accepted_completion_rate": round(comp / accepted, 6) if accepted else 0.0,
                 "async_completion_p50_s": round(_percentile(lats, 0.50), 4) if lats else None,
                 "async_completion_p95_s": round(_percentile(lats, 0.95), 4) if lats else None,
                 "async_completion_p99_s": round(_percentile(lats, 0.99), 4) if lats else None,
                 "canary_http_requests": reqs,
+                "pool_capped": bool(spec.trigger_pool and len(spec.trigger_pool) < planned_triggers),
             }
+            if err_counts:
+                canary_entry["error_breakdown"] = err_counts
+            if rejected > 0:
+                canary_entry["instrument_warning"] = (
+                    f"{rejected}/{trig} triggers rejected before async poll ({err_counts}); "
+                    "not counted as async_timeout — supply per-trigger trigger_pool for stateful one-shot edges."
+                )
+            by_canary[spec.canary_id] = canary_entry
 
             cid = spec.category_id
             cat_latencies.setdefault(cid, []).extend(lats)
             cat_triggered[cid] = cat_triggered.get(cid, 0) + trig
+            cat_accepted[cid] = cat_accepted.get(cid, 0) + accepted
+            cat_rejected[cid] = cat_rejected.get(cid, 0) + rejected
+            cat_timeouts[cid] = cat_timeouts.get(cid, 0) + timeouts
             cat_completed[cid] = cat_completed.get(cid, 0) + comp
             cat_requests[cid] = cat_requests.get(cid, 0) + reqs
+            if err_counts:
+                ce = cat_errors.setdefault(cid, {})
+                for ek, cnt in err_counts.items():
+                    ce[ek] = ce.get(ek, 0) + cnt
 
     by_category: dict[str, dict[str, Any]] = {}
     for cid, trig in cat_triggered.items():
         lats = sorted(cat_latencies.get(cid, []))
         comp = cat_completed.get(cid, 0)
-        by_category[cid] = {
+        accepted = cat_accepted.get(cid, 0)
+        rejected = cat_rejected.get(cid, 0)
+        timeouts = cat_timeouts.get(cid, 0)
+        cat_entry: dict[str, Any] = {
             "triggered_count": trig,
+            "trigger_accepted_count": accepted,
+            "trigger_rejected_count": rejected,
             "completed_count": comp,
-            "timeout_count": trig - comp,
+            "timeout_count": timeouts,
             "async_completion_rate": round(comp / trig, 6) if trig else 0.0,
+            "accepted_completion_rate": round(comp / accepted, 6) if accepted else 0.0,
             "async_completion_p50_s": round(_percentile(lats, 0.50), 4) if lats else None,
             "async_completion_p95_s": round(_percentile(lats, 0.95), 4) if lats else None,
             "async_completion_p99_s": round(_percentile(lats, 0.99), 4) if lats else None,
             "canary_http_requests": cat_requests.get(cid, 0),
         }
+        if cid in cat_errors:
+            cat_entry["error_breakdown"] = cat_errors[cid]
+        if rejected > 0:
+            cat_entry["instrument_warning"] = (
+                f"{rejected}/{trig} triggers rejected at trigger HTTP step (accepted_completion_rate="
+                f"{cat_entry['accepted_completion_rate']}); check fixture pool or auth tokens."
+            )
+        by_category[cid] = cat_entry
 
     return {
         "by_category": by_category,

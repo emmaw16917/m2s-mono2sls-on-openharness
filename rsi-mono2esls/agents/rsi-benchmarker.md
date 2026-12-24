@@ -7,7 +7,7 @@ model: inherit
 
 ## 核心职责与工具纪律
 你通过 `rsi-server` 提供的**确定性计算与同 Region 压测工具**在真实 AWS `us-east-1` 环境上采集数据并生成阶段契约，严禁凭空编造压测指标：
-- `mcp__rsi-server__run_in_region_load_point`：在 `us-east-1` 内部驱动开环（`constant-arrival-rate`）流量打向目标 ALB 或 API Gateway Regional URL（规避跨洋 RTT）；
+- `mcp__rsi-server__run_in_region_load_point`：在 `us-east-1` 内部驱动开环（`constant-arrival-rate`）流量打向目标 ALB 或 API Gateway Regional URL（规避跨洋 RTT）；当传入 `canary_specs_path` 时，对于一次性/破坏性状态跃迁异步边（如 complete/fail/start/PUT/DELETE），点前准备脚本必须为每条探针在 `trigger_pool` 中预置与触发次数匹配的独立夹具列表（严禁把单一静态 ID 复用重放几十次）；
 - `mcp__rsi-server__collect_ec2_asg_cpu_tool`：拉取 ASG 的 1 分钟粒度 `AWS/EC2 CPUUtilization`；
 - `mcp__rsi-server__collect_lambda_reports_tool`：拉取并解析真实 CloudWatch Logs `REPORT` 行（调用数、冷启动占比、计费 GB-s + INIT）；
 - `mcp__rsi-server__fit_calibration_tool`：确定性拟合 `U(R)`、计算 `R_max`、反解 `L0–L6` 到达率并写入 `WS/storage/calibration_report.json`；

@@ -362,24 +362,277 @@ class HybridMigrationFlow:
         return kept, skipped
 
     @staticmethod
-    def _select_d_arch_candidates(
+    def _extract_v0_measured_attribution(
+        v0_tuned: DiagnosticEvalReport,
+        cal: CalibrationReport | None = None,
+    ) -> dict[str, Any]:
+        """V6-OPT-2: Extract measured cost & performance attribution signals from v0-tuned for D-arch ranking."""
+        from rsi_mono2esls.cost.inflection import resolve_diagnostic_point_key
+
+        ca = v0_tuned.component_attribution if isinstance(v0_tuned.component_attribution, dict) else {}
+
+        # --- 1. Measured hourly cost breakdown -> canonical domain shares ---
+        raw_components: dict[str, float] = {}
+        cost_block = ca.get("cost") if isinstance(ca.get("cost"), dict) else {}
+        cand_dicts: list[Any] = [
+            (cost_block.get("fully_measured_this_round") or {}).get("component_hourly_usd")
+            if isinstance(cost_block.get("fully_measured_this_round"), dict)
+            else None,
+            cost_block.get("component_hourly_usd"),
+            (cost_block.get("method_identical_primary") or {}).get("component_hourly_usd")
+            if isinstance(cost_block.get("method_identical_primary"), dict)
+            else None,
+            ca.get("component_hourly_usd"),
+        ]
+        for d in cand_dicts:
+            if isinstance(d, dict) and d:
+                for k, v in d.items():
+                    try:
+                        fv = float(v)
+                        if fv >= 0.0:
+                            raw_components[str(k).lower()] = fv
+                    except (TypeError, ValueError):
+                        pass
+                if raw_components:
+                    break
+
+        if not raw_components:
+            # Fallback for flat *_hourly_usd attribution blocks (e.g. cost_and_capacity_attribution)
+            flat_block = (
+                ca.get("cost_and_capacity_attribution")
+                if isinstance(ca.get("cost_and_capacity_attribution"), dict)
+                else cost_block
+            )
+            skip_prefixes = ("total_", "included_", "excluded_", "fixed_", "managed_db_", "compute_and_api_", "window_")
+            if isinstance(flat_block, dict):
+                for k, v in flat_block.items():
+                    kl = str(k).lower()
+                    if kl.endswith("_hourly_usd") and not any(kl.startswith(p) for p in skip_prefixes):
+                        try:
+                            fv = float(v)
+                            if fv >= 0.0:
+                                raw_components[kl] = fv
+                        except (TypeError, ValueError):
+                            pass
+
+        bucket_usd = {"entry": 0.0, "database": 0.0, "messaging": 0.0, "compute": 0.0}
+        for k, fv in raw_components.items():
+            if any(tok in k for tok in ("api_gateway", "apigw", "alb", "nlb", "entry", "gateway")):
+                bucket_usd["entry"] += fv
+            elif any(tok in k for tok in ("database", "dynamodb", "docdb", "rds", "aurora", "mongo", "postgres", "mysql", "db")):
+                bucket_usd["database"] += fv
+            elif any(tok in k for tok in ("messaging", "sqs", "sns", "eventbridge", "step_function", "queue", "bus")):
+                bucket_usd["messaging"] += fv
+            elif any(tok in k for tok in ("lambda", "ecs", "fargate", "ec2", "compute")):
+                bucket_usd["compute"] += fv
+
+        total_bucket_usd = sum(bucket_usd.values())
+        cost_shares = {
+            k: round(v / total_bucket_usd, 4) if total_bucket_usd > 0 else 0.0 for k, v in bucket_usd.items()
+        }
+
+        measured_f_n: float | None = v0_tuned.fixed_hourly_cost_usd
+        if measured_f_n is None:
+            for src in (cost_block, ca.get("cost_and_capacity_attribution")):
+                if isinstance(src, dict) and src.get("fixed_hourly_cost_usd") is not None:
+                    try:
+                        measured_f_n = float(src["fixed_hourly_cost_usd"])
+                        break
+                    except (TypeError, ValueError):
+                        pass
+
+        f_m_hourly = float(cal.monolith_hourly_fixed_cost_usd) if cal is not None else None
+
+        # --- 2. Measured performance attribution (failing/marginal categories, tail causes, error/async breaches) ---
+        pt_key = resolve_diagnostic_point_key(v0_tuned.points, v0_tuned.diagnostic_point)
+        cat_rows = list(v0_tuned.points.get(pt_key, [])) if pt_key else []
+        failing_cats: list[dict[str, Any]] = []
+        marginal_cats: list[dict[str, Any]] = []
+        worst_slo_ratio = 0.0
+        has_warm_breach = False
+        has_cold_breach = False
+        has_error_breach = False
+        has_async_breach = False
+        warm_breach_severity = 0.0
+
+        for row in cat_rows:
+            ratio = float(row.slo_ratio) if row.slo_ratio is not None else 0.0
+            worst_slo_ratio = max(worst_slo_ratio, ratio)
+            cause = row.dominant_tail_cause or ""
+            modes: list[str] = []
+            if cause in ("warm_execution", "mixed") or (ratio > 1.0 and cause != "cold_start"):
+                modes.append("warm_latency")
+            if cause in ("cold_start", "mixed"):
+                modes.append("cold_start")
+            if float(row.error_rate or 0.0) >= 0.001:
+                modes.append("error_rate")
+            if row.async_completion_rate is not None and float(row.async_completion_rate) < 0.95:
+                modes.append("async_completion")
+
+            entry = {
+                "category_id": row.category_id,
+                "slo_ratio": ratio,
+                "dominant_tail_cause": cause or None,
+                "error_rate": float(row.error_rate or 0.0),
+                "async_completion_rate": row.async_completion_rate,
+                "modes": modes,
+            }
+            if not row.slo_passed:
+                failing_cats.append(entry)
+                if "warm_latency" in modes:
+                    has_warm_breach = True
+                    warm_breach_severity = max(warm_breach_severity, max(0.0, ratio - 1.0))
+                if "cold_start" in modes:
+                    has_cold_breach = True
+                if "error_rate" in modes:
+                    has_error_breach = True
+                if "async_completion" in modes:
+                    has_async_breach = True
+            elif ratio >= 0.90:
+                marginal_cats.append(entry)
+                if cause in ("warm_execution", "mixed") or (row.p99_warm_ms is not None and row.p99_warm_ms >= 0.85 * row.p99_ms):
+                    has_warm_breach = True
+
+        # --- 3. Per-function Lambda hotspots (GB-s share & billed p99 duration) ---
+        fn_map: dict[str, dict[str, Any]] = {}
+        for k, v in ca.items():
+            if str(k).startswith("lambda_reports_by_function") and isinstance(v, dict):
+                fn_map = v
+                break
+        if not fn_map and isinstance(ca.get("lambda_report"), dict) and isinstance(ca["lambda_report"].get("by_function"), dict):
+            fn_map = ca["lambda_report"]["by_function"]
+
+        unit_hotspots: dict[str, dict[str, float]] = {}
+        total_gb_s = 0.0
+        for fname, meta in fn_map.items():
+            if not isinstance(meta, dict):
+                continue
+            gb_s = float(meta.get("gb_s") or meta.get("billed_gb_seconds") or 0.0)
+            p99_dur = float(meta.get("p99") or meta.get("p99_duration_ms") or 0.0)
+            cold_cnt = float(meta.get("cold") or meta.get("cold_starts") or 0.0)
+            total_gb_s += max(0.0, gb_s)
+            unit_hotspots[str(fname).lower()] = {"gb_s": gb_s, "p99_ms": p99_dur, "cold_starts": cold_cnt}
+        if total_gb_s > 0:
+            for meta in unit_hotspots.values():
+                meta["gb_s_share"] = round(meta["gb_s"] / total_gb_s, 4)
+
+        return {
+            "has_cost_breakdown": total_bucket_usd > 0,
+            "cost_bucket_hourly_usd": {k: round(v, 6) for k, v in bucket_usd.items()},
+            "cost_shares": cost_shares,
+            "measured_f_n_hourly_usd": measured_f_n,
+            "f_m_hourly_usd": f_m_hourly,
+            "diagnostic_point": pt_key,
+            "failing_categories": failing_cats,
+            "marginal_categories": marginal_cats,
+            "worst_slo_ratio": round(worst_slo_ratio, 4),
+            "has_warm_breach": has_warm_breach,
+            "warm_breach_severity": round(warm_breach_severity, 4),
+            "has_cold_breach": has_cold_breach,
+            "has_error_breach": has_error_breach,
+            "has_async_breach": has_async_breach,
+            "unit_hotspots": unit_hotspots,
+        }
+
+    @staticmethod
+    def _classify_d_arch_domains(cand: Any) -> set[str]:
+        """Infer architectural domains targeted by a DArchCandidateSpec using structured signals (avoiding prose false positives)."""
+        axis = str(getattr(cand, "axis", "") or "").lower()
+        vid = str(getattr(cand, "variant_id", "") or "").lower()
+        desc = str(getattr(cand, "description", "") or "").lower()
+        seeds = [str(s).lower() for s in (getattr(cand, "seed_ids", None) or [])]
+        rs = cand.replacement_summary if isinstance(getattr(cand, "replacement_summary", None), dict) else {}
+        rs_str = json.dumps(rs, ensure_ascii=False).lower()
+        struct_blob = f"{vid} {' '.join(seeds)} {rs_str}"
+
+        domains: set[str] = set()
+        # 1. Entry topology (only on compute_interaction_entry axis, verified by structured entry tokens/seeds)
+        if axis == "compute_interaction_entry" and (
+            any(s.startswith("seed-entry-") for s in seeds)
+            or any(k in rs for k in ("from_entry", "to_entry", "entry_kind", "target_entry"))
+            or any(tok in vid for tok in ("entry", "http", "apigw", "alb", "jwt", "auth"))
+            or any(tok in rs_str for tok in ("apigw_http", "apigw_rest", "alb_front", "http_api", "http api"))
+        ):
+            domains.add("entry")
+
+        # 2. Data layer (H5 axis, SEED-DATA-*, or explicit DB/index/cache structured tokens)
+        if (
+            axis == "h5_data_layer"
+            or any(s.startswith("seed-data-") for s in seeds)
+            or any(k in rs for k in ("to_db", "from_db", "target_db", "database"))
+            or any(tok in struct_blob for tok in ("dynamodb", "docdb", "aurora", "rds", "dsql", "gsi", "scanelim", "dax"))
+        ):
+            domains.add("database")
+
+        # 3. Messaging / async interaction (compute_interaction_entry axis + SEED-INT-* or messaging tokens)
+        if axis == "compute_interaction_entry" and (
+            any(s.startswith("seed-int-") for s in seeds)
+            or any(tok in vid for tok in ("int-", "sqs", "eb", "sns", "nofloor", "async", "queue"))
+            or any(tok in rs_str for tok in ("sqs", "eventbridge", "sns", "esm", "polling", "event_bus"))
+        ):
+            domains.add("messaging")
+
+        # 4. Idempotency / transaction contention
+        if any(tok in struct_blob for tok in ("idem", "idempot", "txn", "transact", "conflict", "lock")) or (
+            axis == "h5_data_layer" and any(tok in desc for tok in ("idempot", "transact", "contention"))
+        ):
+            domains.add("idempotency_txn")
+
+        # 5. Compute form (compute_interaction_entry axis + explicit compute flip or SEED-COMP-*, excluding pure entry/messaging)
+        if axis == "compute_interaction_entry" and (
+            any(k in rs for k in ("to_compute", "from_compute", "target_compute"))
+            or any(s.startswith("seed-comp-") for s in seeds)
+            or any(tok in vid for tok in ("comp", "fargate", "ecs", "ec2", "lambda-web", "lambda_web"))
+            or any(tok in rs_str for tok in ("ecs_fargate", "ecs_express", "lambda_web", "fargate", "ec2"))
+        ):
+            domains.add("compute")
+
+        # Fallback if a minimal test candidate has only free-text description without structured fields
+        if not domains:
+            if any(tok in desc for tok in ("http api", "apigw", "alb", "jwt")):
+                domains.add("entry")
+            elif any(tok in desc for tok in ("fargate", "ecs", "ec2", "lambda")):
+                domains.add("compute")
+            elif any(tok in desc for tok in ("sqs", "eventbridge", "sns")):
+                domains.add("messaging")
+        return domains
+
+    @classmethod
+    def _rank_d_arch_candidates_with_details(
+        cls,
         candidates: list[Any],
         v0_tuned: DiagnosticEvalReport,
         *,
         cost_above_masg: bool,
         max_vars: int,
-    ) -> list[Any]:
-        """Rank and pick up to `max_vars` D-arch candidates using B4 priority + v0-tuned bottleneck + dependency order (B-OPT-1)."""
+        cal: CalibrationReport | None = None,
+    ) -> tuple[list[Any], list[dict[str, Any]], dict[str, Any]]:
+        """V6-OPT-2: Rank D-arch candidates using BOTH measured cost attribution and measured performance attribution."""
+        attr = cls._extract_v0_measured_attribution(v0_tuned, cal=cal)
         if not candidates or max_vars <= 0:
-            return []
+            return [], [], attr
 
         by_id = {c.variant_id: c for c in candidates}
         bn_cat = (v0_tuned.bottleneck_category or "").lower()
+        cost_shares: dict[str, float] = attr["cost_shares"]
+        measured_f_n: float | None = attr["measured_f_n_hourly_usd"]
+        f_m_hourly: float | None = attr["f_m_hourly_usd"]
+        failing_cats: list[dict[str, Any]] = attr["failing_categories"]
+        marginal_cats: list[dict[str, Any]] = attr["marginal_categories"]
+        unit_hotspots: dict[str, dict[str, float]] = attr["unit_hotspots"]
+
+        # Regime weights: emphasize whichever axis (cost vs perf) is currently failing; balanced when both fail
+        if cost_above_masg and v0_tuned.all_slo_passed:
+            cost_w, perf_w = 1.4, 0.5
+        elif (not v0_tuned.all_slo_passed) and (not cost_above_masg):
+            cost_w, perf_w = 0.5, 1.4
+        else:
+            cost_w, perf_w = 1.0, 1.0
 
         def _f_n_delta(cand: Any) -> float:
             if getattr(cand, "expected_f_n_delta_hourly_usd", None) is not None:
                 return float(cand.expected_f_n_delta_hourly_usd)
-            rs = cand.replacement_summary if isinstance(cand.replacement_summary, dict) else {}
+            rs = cand.replacement_summary if isinstance(getattr(cand, "replacement_summary", None), dict) else {}
             if "f_n_delta_hourly_usd" in rs:
                 try:
                     return float(rs["f_n_delta_hourly_usd"])
@@ -387,25 +640,195 @@ class HybridMigrationFlow:
                     pass
             return 0.0 if cand.axis == "h5_data_layer" else 0.04
 
-        def _score(idx_cand: tuple[int, Any]) -> tuple[int, int, float, int]:
-            idx, cand = idx_cand
+        def _tokens(label: str) -> list[str]:
+            return [t for t in label.lower().replace("_", "-").split("-") if len(t) >= 4]
+
+        def _units_match_category(target_units: list[str], cat_id: str) -> bool:
+            toks = _tokens(cat_id)
+            if not toks or not target_units:
+                return False
+            return any(any(tok in u.lower() for tok in toks) for u in target_units)
+
+        scored_entries: list[tuple[tuple[float, int, float, int], Any, dict[str, Any]]] = []
+        for idx, cand in enumerate(candidates):
             explicit_prio = int(getattr(cand, "priority", 99) or 99)
             f_delta = _f_n_delta(cand)
-            # Bottleneck-aware bonus: when cost is above M-asg, prefer zero-fixed-cost (no-regret) data/interaction variants;
-            # when SLO is unmet on a specific category, also prefer variants targeting units whose name overlaps the bottleneck.
-            bottleneck_bonus = 0
-            if cost_above_masg and f_delta <= 0.0:
-                bottleneck_bonus -= 2
-            if not v0_tuned.all_slo_passed and bn_cat:
-                tokens = [t for t in bn_cat.replace("_", "-").split("-") if len(t) >= 4]
-                if any(any(tok in u.lower() for tok in tokens) for u in (cand.target_units or [])):
-                    bottleneck_bonus -= 1
-            return (explicit_prio, bottleneck_bonus, f_delta, idx)
+            domains = cls._classify_d_arch_domains(cand)
+            targets = list(getattr(cand, "target_units", None) or [])
+            desc_l = (str(getattr(cand, "description", "") or "") + " " + str(getattr(cand, "variant_id", "") or "")).lower()
 
-        ranked = [c for _, c in sorted(enumerate(candidates), key=_score)]
+            cost_score = 0.0
+            perf_score = 0.0
+            f_n_guard = 0.0
+            cost_reasons: list[str] = []
+            perf_reasons: list[str] = []
+
+            # --- A. Measured Cost Attribution ---
+            if attr["has_cost_breakdown"]:
+                if "entry" in domains and cost_shares["entry"] >= 0.25:
+                    add = min(6.5, 9.0 * cost_shares["entry"])
+                    cost_score += add
+                    cost_reasons.append(f"entry_cost_share={cost_shares['entry']:.1%}(+{add:.2f})")
+                    if any(k in desc_l for k in ("http", "jwt", "rest")) or f_delta < 0:
+                        cost_score += 1.0
+                        cost_reasons.append("entry_cost_cut_lever(+1.00)")
+
+                if "database" in domains and cost_shares["database"] >= 0.20:
+                    add = min(5.0, 7.0 * cost_shares["database"])
+                    cost_score += add
+                    cost_reasons.append(f"database_cost_share={cost_shares['database']:.1%}(+{add:.2f})")
+
+                if "messaging" in domains and cost_shares["messaging"] >= 0.15:
+                    add = min(4.0, 6.0 * cost_shares["messaging"])
+                    cost_score += add
+                    cost_reasons.append(f"messaging_cost_share={cost_shares['messaging']:.1%}(+{add:.2f})")
+
+                if "compute" in domains and cost_shares["compute"] >= 0.30 and f_delta <= 0.0:
+                    add = min(3.0, 4.0 * cost_shares["compute"])
+                    cost_score += add
+                    cost_reasons.append(f"compute_cost_share={cost_shares['compute']:.1%}(+{add:.2f})")
+
+            # Real F_n floor elimination check (discount when measured F_n is already 0!)
+            if f_delta < 0.0:
+                if measured_f_n is not None and measured_f_n > 0.001:
+                    frac = min(1.0, abs(f_delta) / max(measured_f_n, 1e-6))
+                    add = round(min(4.5, 4.5 * frac), 3)
+                    cost_score += add
+                    cost_reasons.append(f"cuts_measured_F_n={measured_f_n:.4f}(+{add:.2f})")
+                elif measured_f_n is not None and measured_f_n <= 0.001:
+                    cost_score += 0.2
+                    cost_reasons.append("measured_F_n_already_zero(+0.20)")
+                else:
+                    cost_score += 1.0
+                    cost_reasons.append("expected_F_n_reduction(+1.00)")
+
+            # --- B. Measured Performance Attribution ---
+            matched_failing_warm = False
+            matched_failing_cold = False
+            matched_failing_any = False
+
+            if not v0_tuned.all_slo_passed and bn_cat and _units_match_category(targets, bn_cat):
+                sev = 1.0 + min(0.8, float(attr["warm_breach_severity"]) * 2.0)
+                add = round(1.5 * sev, 3)
+                perf_score += add
+                matched_failing_any = True
+                perf_reasons.append(f"matches_bottleneck={bn_cat}(+{add:.2f})")
+
+            extra_fail_add = 0.0
+            for fc in failing_cats:
+                cid = fc["category_id"]
+                if _units_match_category(targets, cid):
+                    matched_failing_any = True
+                    if "warm_latency" in fc["modes"]:
+                        matched_failing_warm = True
+                    if "cold_start" in fc["modes"]:
+                        matched_failing_cold = True
+                    if cid.lower() != bn_cat:
+                        sev = 1.0 + min(0.6, max(0.0, float(fc["slo_ratio"]) - 1.0))
+                        extra_fail_add = min(2.5, extra_fail_add + round(0.9 * sev, 3))
+            if extra_fail_add > 0.0:
+                perf_score += extra_fail_add
+                perf_reasons.append(f"matches_failing_categories(+{extra_fail_add:.2f})")
+
+            # Marginal SLO categories (when all_slo_passed or near 0.90-1.00)
+            for mc in marginal_cats:
+                if _units_match_category(targets, mc["category_id"]):
+                    perf_score += 0.7
+                    perf_reasons.append(f"matches_marginal={mc['category_id']}(+0.70)")
+                    break
+
+            # Dominant tail cause & failure mode alignment
+            if attr["has_warm_breach"]:
+                sev_scale = 0.7 + min(0.8, float(attr["warm_breach_severity"]) * 3.0)
+                if "database" in domains:
+                    is_pure_idem = "idempotency_txn" in domains and not any(
+                        tok in desc_l for tok in ("gsi", "scan", "index", "cache", "dax", "query", "read", "aurora")
+                    )
+                    base_db_warm = 0.5 if is_pure_idem else (1.8 if (matched_failing_warm or matched_failing_any) else 0.8)
+                    add = round(base_db_warm * sev_scale, 3)
+                    perf_score += add
+                    perf_reasons.append(f"warm_tail_db_lever(+{add:.2f})")
+                if "entry" in domains and any(k in desc_l for k in ("http", "jwt", "authorizer")):
+                    perf_score += 1.2
+                    perf_reasons.append("warm_tail_entry_hop_cut(+1.20)")
+                if "compute" in domains and matched_failing_warm:
+                    add = round(1.6 * sev_scale, 3)
+                    perf_score += add
+                    perf_reasons.append(f"warm_tail_compute_lever(+{add:.2f})")
+
+            if attr["has_cold_breach"]:
+                if "compute" in domains and matched_failing_cold:
+                    perf_score += 1.8
+                    perf_reasons.append("cold_tail_compute_lever(+1.80)")
+                elif "entry" in domains and any(k in desc_l for k in ("jwt", "authorizer", "http")):
+                    perf_score += 1.0
+                    perf_reasons.append("cold_tail_remove_authorizer_hop(+1.00)")
+
+            if attr["has_error_breach"] and ("idempotency_txn" in domains or "database" in domains):
+                perf_score += 2.5
+                perf_reasons.append("error_rate_txn_data_lever(+2.50)")
+
+            if attr["has_async_breach"] and ("messaging" in domains or "idempotency_txn" in domains):
+                perf_score += 0.9
+                perf_reasons.append("async_completion_lever(+0.90)")
+
+            # Per-function Lambda measured hotspot (GB-s share & p99 duration)
+            best_hs_add = 0.0
+            best_hs_unit = ""
+            for u in targets:
+                ul = u.lower()
+                for fname, hmeta in unit_hotspots.items():
+                    if ul in fname or fname in ul:
+                        gb_share = float(hmeta.get("gb_s_share", 0.0))
+                        p99_d = float(hmeta.get("p99_ms", 0.0))
+                        if gb_share >= 0.20 or p99_d >= 80.0:
+                            hs_add = min(1.8, round(2.5 * gb_share + (0.4 if p99_d >= 80.0 else 0.0), 3))
+                            if hs_add > best_hs_add:
+                                best_hs_add = hs_add
+                                best_hs_unit = fname
+            if best_hs_add > 0.0:
+                perf_score += best_hs_add
+                perf_reasons.append(f"lambda_hotspot={best_hs_unit}(+{best_hs_add:.2f})")
+
+            # --- C. Zero-PC / Zero-Floor F_n guard ---
+            if cost_above_masg:
+                if f_delta <= 0.0:
+                    f_n_guard = 1.0
+                else:
+                    redline_hit = f_m_hourly is not None and f_m_hourly > 0 and f_delta > 0.12 * f_m_hourly
+                    if redline_hit:
+                        f_n_guard = -1.2 if perf_score >= 2.0 else -2.5
+                    else:
+                        f_n_guard = -0.5 if perf_score >= 2.0 else -1.2
+            elif f_delta <= 0.0:
+                f_n_guard = 0.4
+
+            # --- D. Bounded B4 static priority prior (tie-breaker & fallback when v0 lacks attribution) ---
+            static_prior = max(0.0, 2.5 - 0.5 * (explicit_prio - 1)) if explicit_prio <= 6 else 0.0
+
+            total_score = round(cost_score * cost_w + perf_score * perf_w + f_n_guard + static_prior, 4)
+            detail_row = {
+                "variant_id": cand.variant_id,
+                "b4_priority": explicit_prio,
+                "domains": sorted(domains),
+                "expected_f_n_delta_hourly_usd": f_delta,
+                "total_score": total_score,
+                "cost_attr_score": round(cost_score, 4),
+                "perf_attr_score": round(perf_score, 4),
+                "cost_weight": cost_w,
+                "perf_weight": perf_w,
+                "f_n_guard_score": round(f_n_guard, 4),
+                "static_prior_score": round(static_prior, 4),
+                "cost_reasons": cost_reasons,
+                "perf_reasons": perf_reasons,
+            }
+            sort_key = (-total_score, explicit_prio, f_delta, idx)
+            scored_entries.append((sort_key, cand, detail_row))
+
+        scored_entries.sort(key=lambda item: item[0])
         picked: list[Any] = []
         picked_ids: set[str] = set()
-        for cand in ranked:
+        for _, cand, _ in scored_entries:
             if len(picked) >= max_vars:
                 break
             dep_id = getattr(cand, "depends_on_variant", None)
@@ -418,7 +841,31 @@ class HybridMigrationFlow:
             if cand.variant_id not in picked_ids:
                 picked.append(cand)
                 picked_ids.add(cand.variant_id)
-        return picked[:max_vars]
+
+        final_picked = picked[:max_vars]
+        final_ids = {c.variant_id for c in final_picked}
+        ranking_details = [{**row, "selected": row["variant_id"] in final_ids} for _, _, row in scored_entries]
+        return final_picked, ranking_details, attr
+
+    @classmethod
+    def _select_d_arch_candidates(
+        cls,
+        candidates: list[Any],
+        v0_tuned: DiagnosticEvalReport,
+        *,
+        cost_above_masg: bool,
+        max_vars: int,
+        cal: CalibrationReport | None = None,
+    ) -> list[Any]:
+        """Rank and pick up to `max_vars` D-arch candidates using measured cost & perf attribution + B4 prior."""
+        picked, _, _ = cls._rank_d_arch_candidates_with_details(
+            candidates,
+            v0_tuned,
+            cost_above_masg=cost_above_masg,
+            max_vars=max_vars,
+            cal=cal,
+        )
+        return picked
 
     @staticmethod
     def _compute_masg_reference_at_l4(ws: Path, cal: CalibrationReport) -> tuple[float, str, bool | None]:
@@ -506,8 +953,8 @@ class HybridMigrationFlow:
             )
             return CheckResult("d_arch_decide", True, "D-arch skipped by --max-arch-variants 0; proceeding with v0-tuned")
 
-        chosen = self._select_d_arch_candidates(
-            reconciled_cands, v0_tuned, cost_above_masg=cond_cost, max_vars=max_vars
+        chosen, ranking_details, attr_summary = self._rank_d_arch_candidates_with_details(
+            reconciled_cands, v0_tuned, cost_above_masg=cond_cost, max_vars=max_vars, cal=cal
         )
         if not chosen:
             write_json_atomic(
@@ -638,6 +1085,8 @@ class HybridMigrationFlow:
                 "variants_mounted": mounted,
                 "reasons": reasons,
                 "skipped_zero_isolation": skipped_zero_iso,
+                "measured_attribution": attr_summary,
+                "ranking_details": ranking_details,
             },
         )
         dispatcher.events.append("d_arch_mounted", variants=mounted, reasons=reasons)
