@@ -54,7 +54,6 @@
 - **理由**：Event Functions 的 vCPU 与网络带宽严格随内存同比分配（1,769 MB ≈ 1 vCPU）；对 CPU 密集或初始化偏重的函数，提高内存往往能成比例缩短 Duration，使总 GB-s 费用持平甚至更低，同时显著改善 p99 延迟。
 - **出处**：`merged v2` §7 COST06-BP02（L4386）、§8 PERF02-BP03（L5109、L5123）、§8 Serverless Lens AWS Lambda（L5257、L5294）、§8 Serverless Lens Lambda cost and performance optimization（L5301–5305）、附录 A4（L12141–12150）；`lambda-dg-kb/02-design-playbook.md` §8（L164）；`lambda-dg-kb/06-scaling-concurrency-and-cold-start.md` §6（L92–99）；`wellarchitected-serverless-lens/08-design-playbook.md` §8–9（L214、L223）。
 
-- **实测校准注记**：跨应用实测校准（O6, 3 apps）：内存/vCPU 寻优存在明确双边界与失效区——(1) 下界：避免仅按 Max Memory Used 向下压至 <512 MB，CPU/TLS 签名受限函数会反向恶化延迟与总成本；(2) 上界：单线程 CPU 爆发（如密码哈希/大对象序列化）精准止步于 ~1,792 MB（1 整核 vCPU），超过后 GB-s 线性白涨、零收益；(3) 失效区：下游 I/O 往返、大载荷传输（~500 KB+，约 1,024 MB 即触顶）及庞大文件树运行时 Init（文件 I/O 受限）均不随升内存改善。统一以与客户端噪声无关的『每调用 GB-ms + Billed Duration p99』作为停手判据。
 ### SEED-TUNE-02
 - **维度标签**：`D-local调优`、`配置级`、`计算形态`
 - **服务标签**：`Lambda Event Functions`、`Lambda Web Functions`、`ECS Fargate / Express Mode`、`EC2`
@@ -71,7 +70,6 @@
 - **理由**：冷启动耗时直接受包体下载/解压、静态依赖加载和运行时初始化影响；且 Lambda Extensions 与函数共享 CPU、内存与存储，并计入部署包上限和 Init 耗时，冗余的监控/安全扩展会显著放大冷启动与执行开销。
 - **出处**：`merged v2` §8 Serverless Lens AWS Lambda（L5261、L5266、L5274）；`lambda-dg-kb/02-design-playbook.md` §8（L165）；`lambda-dg-kb/06-scaling-concurrency-and-cold-start.md` §4（L60–69）、§7（L101–105）；`wellarchitected-serverless-lens/08-design-playbook.md` §8（L214）。
 
-- **实测校准注记**：跨应用实测校准（O6, 3 apps）：冷启动归因须先区分 Init Duration 与首请求 Duration——若 Init 很短而冷请求 Duration 极大，根因通常是框架/SDK/DB 客户端的惰性 require/import 落在了 handler 内而非包体体积，将其提升至 module scope 是零固定费优先杠杆，可同时压降冷请求耗时、冷启触发数与 billed GB-s；若 Init 本身因庞大依赖文件树而偏高，属平台文件 I/O 受限，升内存基本无效，须通过剪包剔除死重文件或拆分路径治理。
 ### SEED-TUNE-04
 - **维度标签**：`D-local调优`、`代码级`、`数据层`
 - **服务标签**：`Lambda Event Functions`
@@ -80,7 +78,6 @@
 - **理由**：Lambda 会在调用后保留执行环境一段时间供后续调用复用，全局复用与 keep-alive 可显著缩短热调用 Duration 并降低成本（Lambda 会清理长时间空闲连接，不配 keep-alive 易触发连接错误）；但执行环境生命周期不可控且可能复用，不能当作持久化或用户隔离存储。
 - **出处**：`merged v2` §8 Serverless Lens AWS Lambda（L5282）、§8 Serverless Lens Code optimization（L5313）、附录 A4（L12107–12111）；`lambda-dg-kb/02-design-playbook.md` §5.2（L137–138）；`lambda-dg-kb/06-scaling-concurrency-and-cold-start.md` §4（L66）；`wellarchitected-serverless-lens/08-design-playbook.md` §8–9（L214、L229）。
 
-- **实测校准注记**：跨应用实测校准（O6, 3 apps）：将冷/热路径上相互独立的多波串行查询改为单波并发，可免费缩短冷槽占用并直接削减冷启动数量；但须守三条硬护栏——(1) 严禁将带写入/建模型副作用的探针（如缺失即建）与只读查询并行，防静默空结果竞态；(2) 低 vCPU 份额（≤512 MB）下严禁用后台线程做 TLS/连接预热，会抢占主线程 CPU 造成净亏损；(3) 任何热路径精简发运后必须回读线上 Environment.Variables 与下游消息发送计数，防止静默跳过异步边造出虚假 p99 收益。
 ### SEED-TUNE-05
 - **维度标签**：`D-local调优`、`配置级`、`计算形态`
 - **服务标签**：`Lambda Event Functions`、`Lambda Web Functions`
@@ -92,7 +89,6 @@
 - **出处**：`merged v2` §8 Serverless Lens AWS Lambda（L5243、L5249、L5296）、附录 A4（L12172）；`lambda-dg-kb/02-design-playbook.md` §8（L166–167）；`lambda-dg-kb/06-scaling-concurrency-and-cold-start.md` §2.2（L37–42）、§5（L71–88）；`wellarchitected-serverless-lens/08-design-playbook.md` §8（L214）。
 - **被取代的旧出处**：`merged v2` §8 Serverless Lens AWS Lambda（L5243、L5296，2022 年版仅列出 Provisioned Concurrency 作为冷启动消除手段——已被 2026-11-27 Lambda Developer Guide 补齐支持 Java 11+ / Python 3.12+ / .NET 8+ 的 SnapStart 路径；Node.js 仍仅能依赖轻量化或 PC）。
 
-- **实测校准注记**：跨应用实测校准（O6, 3 apps，Zero-PC First 纪律）：(1) 严格排在零固定费冷路径重构（module scope 预加载、并发冷 I/O、剪包）与单核内 CPU 调优之后；当 Warm p99 已达标、仅剩稀疏冷启违约时默认不买 PC；(2) 若确需局部启用 PC，仅限于到达率 ≤ ~5 rps 的低频同步腿，且副本数须按瞬时峰值冷槽公式（replicas >= arrival_rate × cold_service_time）而非均值并发（λ × p50）估算，高于 ~5 rps 的扩容腿买少量副本既挡不住冷浪又白烧空转费；(3) 新增 PC 固定费须严守占空比红线（突发场景 ≤12% F_m）与物理硬顶（< F_m），防止抹平低载/突发成本拐点。
 ### SEED-TUNE-06
 - **维度标签**：`D-local调优`、`配置级`、`交互方式`
 - **服务标签**：`Lambda Event Functions`
@@ -101,7 +97,6 @@
 - **理由**：Timeout 过大在代码死锁或下游假死时会长期占用并发并产生高额费用；Timeout 贴死正常均值则在瞬态抖动时直接失败；Reserved Concurrency 无额外费用但直接从账号并发池扣减，须配合 `ConcurrentExecutions` 与 `ClaimedAccountConcurrency` 监控调优。
 - **出处**：`merged v2` §8 Serverless Lens AWS Lambda（L5257–5259）、附录 A4（L12115、L12153、L12168–12171）；`lambda-dg-kb/02-design-playbook.md` §7（L156、L159）；`lambda-dg-kb/05-invocation-event-sources-and-integration.md` §2（L25–35）；`lambda-dg-kb/06-scaling-concurrency-and-cold-start.md` §1–3（L10–35、L46–56）。
 
-- **实测校准注记**：跨应用实测校准（O6, 2 apps）：Reserved Concurrency 并发上限仅适用于异步事件源消费者（SQS/EventBridge 队列可缓冲超限调用）；严禁用于同步 ALB/API Gateway Lambda 目标作为控冷启动手段——并发打满时 Lambda 返回 Throttling，ALB 将其渲染为 HTTPCode_ELB_5XX 而 Lambda Errors 与 Target_5XX 均为 0，极易造成隐蔽同步故障。
 ### SEED-TUNE-07
 - **维度标签**：`D-local调优`、`配置级`、`交互方式`
 - **服务标签**：`SQS`、`Lambda Event Functions`、`DynamoDB Streams`
@@ -197,7 +192,6 @@
 - **理由**：On-demand 在低谷期无固定容量费用，是多数 Serverless 场景的推荐起点；但高稳态下 Provisioned 单位成本更低；忽略 Warm Throughput 会在突发压测初期引发非预期的限流抖动。
 - **出处**：`merged v2` §9 Serverless Lens DynamoDB on-demand and provisioned capacity（L8010–8022）；`dynamodb-dg-kb/04-capacity-and-scaling.md` §1–5（L9–52）、§7（L62–68）；`dynamodb-dg-kb/09-design-playbook-and-index.md` §3（L59）、§5（L93）；`wellarchitected-serverless-lens/08-design-playbook.md` §4.2（L145）、§8–9（L216、L226）。
 
-- **实测校准注记**：跨应用实测校准（O6, 2 apps）：(1) 在 DynamoDB On-Demand（PAY_PER_REQUEST）模式下，删除冗余 KEYS_ONLY GSI 作为降本手段前，须先核算 item + 索引项总字节是否跨越 1 KB WRU 取整边界——不跨界时索引写入不增 WRU（『多 1 个二级索引 = 多 1 WCU』仅适用 Provisioned 模式）；(2) 数据层切 On-Demand 虽可归零 DB 固定费，但若计算层叠加常驻 PC/容器或保留常开主库，全栈仍无法兑现低占空比突发形态的月拐点 N*。
 ### SEED-TUNE-17
 - **维度标签**：`D-arch数据层替换`、`数据层`
 - **服务标签**：`DynamoDB`

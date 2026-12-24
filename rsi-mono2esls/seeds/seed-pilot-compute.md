@@ -54,7 +54,6 @@
 - **理由**：Lambda 按实际调用与消耗计费、空闲无费用，且能按请求从零快速扩容（Event Functions 扩容速率达每 10 秒 1,000 个执行环境）；Fargate 与 EC2 均按已分配容量/运行时长持续计费，空闲期仍产生固定开销，且静态或慢速扩容在尖峰下易出现过度预置或响应退化。
 - **出处**：`merged v2` §1 Choosing an AWS serverless service（L676、L691、L699、L721）、§8 PERF02-BP01（L5018）、Choosing an AWS compute service（L5697）、AWS Fargate or AWS Lambda?（L7427、L7478–7480、L7486）；`lambda-dg-kb/09-web-functions.md` §1（L12）、§7（L87）。
 
-- **实测校准注记**：跨应用实测校准（O6, 3 apps）：突发与间歇场景的成本优势仅在全栈固定费地板 F_n（含 Provisioned Concurrency、SQS EventSourceMapping 常驻轮询、常开托管 DB 实例）低于占空比门槛 h* = 730 × F_n / F_M 时才成立；若 F_n 按 730 h/月持续计费而单体仅按活跃时段计费，F_n > 12% F_M 即可令每日短时突发形态（如 3 h/天）无月拐点 N*，须先消除常驻地板再宣称突发省费。
 ### SEED-COMP-03
 - **维度标签**：`计算形态`
 - **服务标签**：`ECS Fargate / Express Mode`、`EC2`、`Lambda Event Functions`、`Lambda Web Functions`
@@ -145,7 +144,6 @@
 - **理由**：Lambda 执行环境短生命周期且按设计无状态（内存与 `/tmp` 跨调用不保证保留，且禁止存放敏感用户状态），不提供 OS 级控制；Fargate 容器在运行期间可维持内存状态，EC2 则提供对操作系统、文件系统与运行时的完全控制。
 - **出处**：`merged v2` §1 Serverless Lens Design principles（L277）、§8 PERF02-BP01（L5016、L5022）、Choosing an AWS compute service（L5676、L5818）、AWS Fargate or AWS Lambda?（L7362、L7411）、Lightsail/Elastic Beanstalk/EC2（L7684、L7696）、附录 A4（L12109）；`lambda-dg-kb/02-design-playbook.md` §5.2（L137–138）。
 
-- **实测校准注记**：跨应用实测校准（O6, 2 apps）：将无状态热路径改为常驻容器（Fargate/EC2）替换仅在目标类别同时具备高流量权重且结构性持续温热时才具经济性；若单腿尾延迟可通过零固定费重构或局部轻量配置缓解，强行引入常驻容器+NLB/VPC Endpoint 往往显著抬高单位成本而对全局瓶颈收益有限；同时低载突发拐点预判须附置信带并明确以数据层可缩零为前提。
 ### SEED-COMP-14
 - **维度标签**：`计算形态`
 - **服务标签**：`ECS Fargate / Express Mode`、`EC2`、`Lambda Event Functions`、`Lambda Web Functions`
@@ -202,7 +200,6 @@
 - **理由**：Lambda 极快的按请求扩容能力（Event Functions 每 10 秒 1,000 环境，Web Functions 最高 100,000 RPS/Region）容易在突发时冲垮不具备同等弹性的下游，导致级联失败。
 - **出处**：`merged v2` §8 PERF02-BP04（L5158）、附录 A4（L12153、L12168）；`lambda-dg-kb/02-design-playbook.md` §7（L156、L159）；`lambda-dg-kb/09-web-functions.md` §7（L82–86、L88）。
 
-- **实测校准注记**：跨应用实测校准（O6, 2 apps）：当 Lambda 下游共享单写入节点数据库成为真实容量天花板时，高过载（>1.5× R_max）下慢查询会长时间占住执行环境直至击穿账号并发上限，且每次客户端超时前仍按执行时长计费导致单位成本呈量级暴涨；保护受限下游须采用异步队列削峰或架构级读卸载，严禁对同步 ALB/API Gateway Lambda 直接套用 Reserved Concurrency 限流。
 ---
 
 ## 三、O1-v0 检验报告（对应 Q4.6）
