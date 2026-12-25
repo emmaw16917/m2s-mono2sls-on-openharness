@@ -45,9 +45,10 @@ DEFAULT_APP_PROFILES: dict[str, dict[str, str]] = {
         "monolith": str(REPO_ROOT / "Mono2Sls-artifacts" / "mono_benchmark" / "bookstore"),
         "traffic_pattern": (
             "Bursty online bookstore workload (long idle/low-traffic periods punctuated by sudden spikes). "
-            "Read-heavy catalog browsing, book details, and search (~60-70%), paired with shopping cart "
-            "reads/mutations (~15-20%), order checkout with asynchronous bestseller ranking updates (~10%), "
-            "order history reads, and user login/registration."
+            "Strongly read-heavy storefront traffic covering catalog browsing, book detail views, keyword search, "
+            "and bestseller leaderboard reads (~60-65%), paired with shopping cart reads and mutations (~20%), "
+            "order history queries (~5-6%), order checkout with asynchronous bestseller ranking updates (~6%), "
+            "and user authentication/session requests (~3%)."
         ),
         "outcome_unit": "per completed checkout order",
     },
