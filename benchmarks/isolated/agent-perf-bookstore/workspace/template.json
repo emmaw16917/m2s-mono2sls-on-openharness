@@ -1,0 +1,984 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Transform": "AWS::Serverless-2016-10-31",
+  "Description": "Bookstore HTTP API and durable checkout processing",
+  "Parameters": {
+    "ApiMemory": {
+      "Type": "Number",
+      "Default": 512,
+      "MinValue": 256,
+      "MaxValue": 3072
+    },
+    "WorkerMemory": {
+      "Type": "Number",
+      "Default": 512,
+      "MinValue": 256,
+      "MaxValue": 3072
+    },
+    "RankingCacheMs": {
+      "Type": "Number",
+      "Default": 1000,
+      "MinValue": 0,
+      "MaxValue": 5000
+    },
+    "AuthDevMode": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "false",
+        "true"
+      ]
+    },
+    "AccessTokenExpiry": {
+      "Type": "String",
+      "Default": "1h"
+    },
+    "RefreshTokenExpiry": {
+      "Type": "String",
+      "Default": "7d"
+    },
+    "ExistingAccessKey": {
+      "Type": "String",
+      "NoEcho": true,
+      "Default": ""
+    },
+    "ExistingRefreshKey": {
+      "Type": "String",
+      "NoEcho": true,
+      "Default": ""
+    }
+  },
+  "Globals": {
+    "Function": {
+      "Runtime": "nodejs24.x",
+      "Architectures": [
+        "arm64"
+      ],
+      "Tags": {
+        "benchmark:run": "agent-perf-bookstore"
+      }
+    }
+  },
+  "Resources": {
+    "HttpApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        },
+        "ProtocolType": "HTTP",
+        "Tags": {
+          "benchmark:run": "agent-perf-bookstore"
+        }
+      }
+    },
+    "HttpIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::GetAtt": "ApiFunction.Arn"
+        },
+        "PayloadFormatVersion": "2.0",
+        "TimeoutInMillis": 29000
+      }
+    },
+    "DefaultRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "RouteKey": "$default",
+        "Target": {
+          "Fn::Sub": "integrations/${HttpIntegration}"
+        }
+      }
+    },
+    "DefaultStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "DependsOn": "DefaultRoute",
+      "Properties": {
+        "ApiId": {
+          "Ref": "HttpApi"
+        },
+        "AutoDeploy": true,
+        "StageName": "$default",
+        "AccessLogSettings": {
+          "DestinationArn": {
+            "Fn::GetAtt": "HttpLogs.Arn"
+          },
+          "Format": "{\"requestId\":\"$context.requestId\",\"route\":\"$context.routeKey\",\"method\":\"$context.httpMethod\",\"status\":\"$context.status\",\"responseMs\":\"$context.responseLatency\",\"integrationMs\":\"$context.integration.latency\"}"
+        },
+        "Tags": {
+          "benchmark:run": "agent-perf-bookstore"
+        }
+      }
+    },
+    "HttpPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "ApiFunction"
+        },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*"
+        }
+      }
+    },
+    "SigningSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "Root key for separate bookstore access and refresh JWT signing keys",
+        "GenerateSecretString": {
+          "PasswordLength": 64,
+          "ExcludePunctuation": true
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "IdentityTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "id",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "kind",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "id",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "kind",
+            "KeyType": "RANGE"
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true,
+          "RecoveryPeriodInDays": 7
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "CartTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "customerId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "bookId",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "customerId",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "bookId",
+            "KeyType": "RANGE"
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true,
+          "RecoveryPeriodInDays": 7
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "OrdersTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "customerId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "orderId",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "customerId",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "orderId",
+            "KeyType": "RANGE"
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true,
+          "RecoveryPeriodInDays": 7
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "JobsTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "orderId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "bucket",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "dueAt",
+            "AttributeType": "N"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "orderId",
+            "KeyType": "HASH"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "due-jobs",
+            "KeySchema": [
+              {
+                "AttributeName": "bucket",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "dueAt",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "KEYS_ONLY"
+            }
+          }
+        ],
+        "StreamSpecification": {
+          "StreamViewType": "NEW_AND_OLD_IMAGES"
+        },
+        "TimeToLiveSpecification": {
+          "AttributeName": "expiresAt",
+          "Enabled": true
+        },
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true,
+          "RecoveryPeriodInDays": 7
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "CounterTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "shard",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "bookId",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "shard",
+            "KeyType": "HASH"
+          },
+          {
+            "AttributeName": "bookId",
+            "KeyType": "RANGE"
+          }
+        ],
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true,
+          "RecoveryPeriodInDays": 7
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "HttpLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/apigateway/${AWS::StackName}"
+        },
+        "RetentionInDays": 7,
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "ApiLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${AWS::StackName}-api"
+        },
+        "RetentionInDays": 7,
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "WorkerLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/lambda/${AWS::StackName}-worker"
+        },
+        "RetentionInDays": 7,
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "StreamFailures": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "MessageRetentionPeriod": 1209600,
+        "SqsManagedSseEnabled": true,
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "ApiRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "Api",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "ApiLogs.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "IdentityTable.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:Query",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:DeleteItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "CartTable.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:Query",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "OrdersTable.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "JobsTable.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "dynamodb:Scan",
+                  "Resource": {
+                    "Fn::GetAtt": "CounterTable.Arn"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "WorkerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "Worker",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "WorkerLogs.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:DescribeStream",
+                    "dynamodb:GetRecords",
+                    "dynamodb:GetShardIterator"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": "JobsTable.StreamArn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "dynamodb:ListStreams",
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "dynamodb:Query",
+                  "Resource": {
+                    "Fn::Sub": "${JobsTable.Arn}/index/due-jobs"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:UpdateItem"
+                  ],
+                  "Resource": [
+                    {
+                      "Fn::GetAtt": "JobsTable.Arn"
+                    },
+                    {
+                      "Fn::GetAtt": "OrdersTable.Arn"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "dynamodb:DeleteItem",
+                  "Resource": {
+                    "Fn::GetAtt": "CartTable.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "dynamodb:UpdateItem",
+                  "Resource": {
+                    "Fn::GetAtt": "CounterTable.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "sqs:SendMessage",
+                  "Resource": {
+                    "Fn::GetAtt": "StreamFailures.Arn"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ApiFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${AWS::StackName}-api"
+        },
+        "Handler": "index.api",
+        "CodeUri": "app/",
+        "Role": {
+          "Fn::GetAtt": "ApiRole.Arn"
+        },
+        "MemorySize": {
+          "Ref": "ApiMemory"
+        },
+        "Timeout": 28,
+        "Environment": {
+          "Variables": {
+            "IDENTITY_TABLE": {
+              "Ref": "IdentityTable"
+            },
+            "CART_TABLE": {
+              "Ref": "CartTable"
+            },
+            "ORDERS_TABLE": {
+              "Ref": "OrdersTable"
+            },
+            "JOBS_TABLE": {
+              "Ref": "JobsTable"
+            },
+            "COUNTERS_TABLE": {
+              "Ref": "CounterTable"
+            },
+            "RANKING_CACHE_MS": {
+              "Ref": "RankingCacheMs"
+            },
+            "AUTH_DEV_MODE": {
+              "Ref": "AuthDevMode"
+            },
+            "JWT_ACCESS_TOKEN_EXPIRY": {
+              "Ref": "AccessTokenExpiry"
+            },
+            "JWT_REFRESH_TOKEN_EXPIRY": {
+              "Ref": "RefreshTokenExpiry"
+            },
+            "JWT_SECRET": {
+              "Ref": "ExistingAccessKey"
+            },
+            "JWT_REFRESH_SECRET": {
+              "Ref": "ExistingRefreshKey"
+            },
+            "SIGNING_ROOT": {
+              "Fn::Sub": "{{resolve:secretsmanager:${SigningSecret}:SecretString}}"
+            }
+          }
+        }
+      }
+    },
+    "WorkerFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "${AWS::StackName}-worker"
+        },
+        "Handler": "index.worker",
+        "CodeUri": "app/",
+        "Role": {
+          "Fn::GetAtt": "WorkerRole.Arn"
+        },
+        "MemorySize": {
+          "Ref": "WorkerMemory"
+        },
+        "Timeout": 60,
+        "Environment": {
+          "Variables": {
+            "CART_TABLE": {
+              "Ref": "CartTable"
+            },
+            "ORDERS_TABLE": {
+              "Ref": "OrdersTable"
+            },
+            "JOBS_TABLE": {
+              "Ref": "JobsTable"
+            },
+            "COUNTERS_TABLE": {
+              "Ref": "CounterTable"
+            }
+          }
+        }
+      }
+    },
+    "StreamMapping": {
+      "Type": "AWS::Lambda::EventSourceMapping",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "WorkerFunction"
+        },
+        "EventSourceArn": {
+          "Fn::GetAtt": "JobsTable.StreamArn"
+        },
+        "StartingPosition": "TRIM_HORIZON",
+        "BatchSize": 32,
+        "ParallelizationFactor": 4,
+        "MaximumBatchingWindowInSeconds": 0,
+        "MaximumRetryAttempts": 8,
+        "MaximumRecordAgeInSeconds": 600,
+        "BisectBatchOnFunctionError": true,
+        "FunctionResponseTypes": [
+          "ReportBatchItemFailures"
+        ],
+        "DestinationConfig": {
+          "OnFailure": {
+            "Destination": {
+              "Fn::GetAtt": "StreamFailures.Arn"
+            }
+          }
+        },
+        "FilterCriteria": {
+          "Filters": [
+            {
+              "Pattern": "{\"eventName\":[\"INSERT\"],\"dynamodb\":{\"NewImage\":{\"phase\":{\"S\":[\"rank\"]}}}}"
+            },
+            {
+              "Pattern": "{\"eventName\":[\"MODIFY\"],\"dynamodb\":{\"OldImage\":{\"phase\":{\"S\":[\"cart\"]}},\"NewImage\":{\"phase\":{\"S\":[\"rank\"]}}}}"
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "RecoveryGroup": {
+      "Type": "AWS::Scheduler::ScheduleGroup",
+      "Properties": {
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "RecoveryRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "scheduler.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": {
+                    "Ref": "AWS::AccountId"
+                  }
+                },
+                "ArnEquals": {
+                  "aws:SourceArn": {
+                    "Fn::GetAtt": "RecoveryGroup.Arn"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "Recover",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "lambda:InvokeFunction",
+                  "Resource": {
+                    "Fn::GetAtt": "WorkerFunction.Arn"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "sqs:SendMessage",
+                  "Resource": {
+                    "Fn::GetAtt": "StreamFailures.Arn"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "RecoverySchedule": {
+      "Type": "AWS::Scheduler::Schedule",
+      "Properties": {
+        "GroupName": {
+          "Ref": "RecoveryGroup"
+        },
+        "ScheduleExpression": "rate(1 minute)",
+        "FlexibleTimeWindow": {
+          "Mode": "OFF"
+        },
+        "Target": {
+          "Arn": {
+            "Fn::GetAtt": "WorkerFunction.Arn"
+          },
+          "RoleArn": {
+            "Fn::GetAtt": "RecoveryRole.Arn"
+          },
+          "RetryPolicy": {
+            "MaximumRetryAttempts": 2,
+            "MaximumEventAgeInSeconds": 180
+          },
+          "DeadLetterConfig": {
+            "Arn": {
+              "Fn::GetAtt": "StreamFailures.Arn"
+            }
+          }
+        }
+      }
+    },
+    "WorkerAsyncConfig": {
+      "Type": "AWS::Lambda::EventInvokeConfig",
+      "Properties": {
+        "FunctionName": {
+          "Ref": "WorkerFunction"
+        },
+        "Qualifier": "$LATEST",
+        "MaximumRetryAttempts": 1,
+        "MaximumEventAgeInSeconds": 180,
+        "DestinationConfig": {
+          "OnFailure": {
+            "Destination": {
+              "Fn::GetAtt": "StreamFailures.Arn"
+            }
+          }
+        }
+      }
+    },
+    "FailedDeliveryAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "Inspect the checkout failure queue and durable job state",
+        "Namespace": "AWS/SQS",
+        "MetricName": "ApproximateNumberOfMessagesVisible",
+        "Dimensions": [
+          {
+            "Name": "QueueName",
+            "Value": {
+              "Fn::GetAtt": "StreamFailures.QueueName"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 60,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "WorkerErrorAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "Inspect checkout recovery and worker errors",
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "WorkerFunction"
+            }
+          }
+        ],
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    },
+    "StreamAgeAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmDescription": "Checkout stream processing is over one minute behind",
+        "Namespace": "AWS/Lambda",
+        "MetricName": "IteratorAge",
+        "Dimensions": [
+          {
+            "Name": "FunctionName",
+            "Value": {
+              "Ref": "WorkerFunction"
+            }
+          }
+        ],
+        "Statistic": "Maximum",
+        "Period": 60,
+        "EvaluationPeriods": 1,
+        "Threshold": 60000,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching",
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-bookstore"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "BaseUrl": {
+      "Value": {
+        "Fn::GetAtt": "HttpApi.ApiEndpoint"
+      }
+    },
+    "ApiFunctionName": {
+      "Value": {
+        "Ref": "ApiFunction"
+      }
+    },
+    "WorkerFunctionName": {
+      "Value": {
+        "Ref": "WorkerFunction"
+      }
+    },
+    "HttpApiId": {
+      "Value": {
+        "Ref": "HttpApi"
+      }
+    },
+    "JobsTableName": {
+      "Value": {
+        "Ref": "JobsTable"
+      }
+    },
+    "CounterTableName": {
+      "Value": {
+        "Ref": "CounterTable"
+      }
+    },
+    "FailureQueueUrl": {
+      "Value": {
+        "Ref": "StreamFailures"
+      }
+    }
+  }
+}

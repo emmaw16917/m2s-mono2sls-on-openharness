@@ -1,0 +1,19 @@
+{
+  "method": "agent-perf",
+  "app_id": "bookstore",
+  "run_tag": "agent-perf-bookstore",
+  "region": "us-east-1",
+  "base_url": null,
+  "stack_names": [],
+  "architecture_summary": "Offline baseline for API Gateway HTTP API and ARM64 Lambda, a packaged five-book catalog, on-demand DynamoDB for customer state and durable checkout jobs, and a DynamoDB Streams Lambda worker with EventBridge Scheduler recovery and an SQS failure queue.",
+  "optimizations_applied": [
+    "Packaged catalog with indexed detail lookup and pre-normalized substring search",
+    "HTTP API and ARM64 Lambda with lazy DynamoDB SDK initialization",
+    "On-demand DynamoDB, strongly consistent keyed customer reads and atomic unique email claims",
+    "Transactional checkout and checkpointed asynchronous ranking with 64 counter shards and a one-second warm cache"
+  ],
+  "functional_verification": "No live AWS verification. Offline checks passed for 76 HTTP contract cases using Lambda v2 events, a password test double and in-memory DynamoDB. Checkout failure recovery and duplicate delivery, JWT timing and scope, generator self-tests, template JSON and script syntax were checked locally. No cloud tuning iterations or performance measurements were performed.",
+  "teardown_commands": [
+    "powershell -NoProfile -ExecutionPolicy Bypass -File \".\\scripts\\teardown.ps1\" -AllowAws -ConfirmDeletion"
+  ]
+}
