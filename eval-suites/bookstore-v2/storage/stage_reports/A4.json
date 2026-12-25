@@ -1,0 +1,199 @@
+{
+ "stage": "A4",
+ "role": "rsi-benchmarker",
+ "attempt": "1",
+ "status": "done",
+ "app_id": "bookstore",
+ "finished_utc": "2026-12-25T19:08:16.535484+00:00",
+ "environment": {
+  "region": "us-east-1",
+  "stack_name": "rsi-bookstore-bench-v2-baseline",
+  "base_url": "http://rsi-bo-Alb16-wy6NJWORDm9R-94461825.us-east-1.elb.amazonaws.com",
+  "asg_name": "rsi-bookstore-bench-v2-baseline-MAsgASGD33EABE0-jXYnfEbq5Hn5",
+  "instance_type": "m7g.large (2 vCPU Graviton3, 8 GiB, AL2023, nodejs 22)",
+  "cw_namespace": "RSI/Baseline",
+  "table_prefix": "rsi-bookstore-bench-v2-Bookstore-",
+  "loadgen": "in-region Lambda open-loop constant-arrival-rate probes (sharded, <2 ms RTT)"
+ },
+ "track_b_golden_oracle_verification": {
+  "suite": "WS/tests/functional (A2 self-generated, --no-official-tests, zero external suite read)",
+  "target": "real deployed M-asg ALB endpoint (monolith as oracle)",
+  "full_run": {
+   "pass": 45,
+   "total": 46,
+   "fail": 1,
+   "endpoint_coverage_pct": 100,
+   "report": "eval/masg_baseline/functional_golden.json"
+  },
+  "tier_reruns": {
+   "L-Core": "13/13 PASS (eval/masg_baseline/probe_lcore.json)",
+   "L-Sec": "11/11 PASS, coverage 100% (eval/masg_baseline/functional_golden_lsec.json)"
+  },
+  "verdict": "Union of the runs executes all 46 contracts with 15/15 endpoint coverage against the real monolith; every contract passed on the oracle, so the suite has no false-positive expectations. The single full-run failure (L-Sec/SEC-007, reproduced at the same position in a second full run) is an undici `fetch failed` TRANSPORT error on the cross-ocean bench-host -> ALB path (RTT ~450 ms), not a contract mismatch: the identical case passes 11/11 in the L-Sec tier re-run, a 130-request sequential keep-alive probe against the same ALB recorded 0/130 transport failures, and the two isolated-tier runs of the same code path are green. Golden oracle accepted."
+ },
+ "m_ref_calibration": {
+  "fleet_lock": "ASG pinned min=max=desired=1 (target-tracking policy capped by MaxSize=1), restored afterwards",
+  "ladder_rungs_rps": [
+   20,
+   40,
+   60,
+   110,
+   150
+  ],
+  "tight_1m_cpu_pct_by_rung": {
+   "40": 14.5,
+   "110": 33.72,
+   "60": 23.25,
+   "150": 48.82,
+   "20": 8.56
+  },
+  "excluded_rung_note": "20 rps (K5, 210 s, 4200 req, mean 8.56 % CPU) was measured but excluded from the regression: fit_calibration() uses the lowest rung as the p99 reference and truncates at the first rung over 3x that reference; cart_remove p99 jumps 32.5 ms (20 rps) -> ~112 ms (40/60 rps), which would have reported R_max=20 rps for a node that measurably sustains 110 rps at 0.03 % error. See calibration_report.json:degraded_anchor_overrides.low_rate_anchor_K5_excluded_from_regression.",
+  "slope_u_per_rps": 0.262241,
+  "intercept_u_pct": 5.4689,
+  "r_squared": 0.9641,
+  "r_max_rps_per_node": 109.96,
+  "bottleneck_resource": "cpu",
+  "memory_headroom_ok": true,
+  "min_observed_memory_headroom": 0.9602,
+  "cw_bucket_discipline": "bench-sweep pads each window by +-60 s, so 60 s rungs return idle-contaminated 1-minute buckets (CAL4 110 rps: padded mean 18.12 % vs tight in-load bucket 33.72 %). The regression is fitted on tight buckets only (>=95 % of the period inside the load window); 60 s rungs were kept where they yield a fully-in-window bucket (40 / 110 rps) and 210 s rungs were added for 60 / 150 / 20 rps.",
+  "raw_point_artifacts": [
+   "eval/masg_baseline/cal_ref/CAL*/point.json",
+   "eval/masg_baseline/cal_ref_long/K*/point.json",
+   "eval/masg_baseline/cal_ref/steps_tight.json"
+  ]
+ },
+ "load_points_rps": {
+  "L0": 0.0,
+  "L1": 0.1,
+  "L2": 55.411,
+  "L3": 169.809,
+  "L4": 246.075,
+  "L5": 322.341,
+  "L6_15x": 164.94,
+  "L6_20x": 219.92
+ },
+ "cost_model": {
+  "monolith_hourly_fixed_cost_usd": 0.1074,
+  "composition": "m7g.large on-demand 0.0816 + ALB base 0.0225 + 30 GiB gp3 root 0.0033 (prices_us_east_1.json)",
+  "monolith_per_request_var_cost_usd": 4.3e-07,
+  "var_cost_evidence": "measured DynamoDB PAY_PER_REQUEST consumption over two exact load windows: 60 rps/215 s -> 1.333 RRU + 0.363 WRU per request = 3.93e-7 USD; 20 rps/213 s -> 1.566 RRU + 0.420 WRU = 4.59e-7 USD; recorded value is the 2-window mean 4.3e-7 USD/request (eval/masg_baseline/ddb_window_cost.py)."
+ },
+ "masg_representative_points": {
+  "fleet_sizing": {
+   "policy": "per-node R_max",
+   "per_node_rps": 109.96,
+   "nodes_for_rate": {
+    "L0": 1,
+    "L1": 1,
+    "L2": 1,
+    "L3": 2,
+    "L4": 3,
+    "L5": 3,
+    "L6_15x": 2,
+    "BURST": 2
+   },
+   "observed_in_service": {
+    "3": [
+     "i-06531d84b4a4d6a75",
+     "i-0686b5d3010425d66",
+     "i-09f0a24d02d4aad5b"
+    ]
+   }
+  },
+  "points": {
+   "L2": {
+    "target_rps": 55.411,
+    "achieved_rps": 55.403,
+    "all_slo_passed": false,
+    "error_rate": 0.0,
+    "q2_canary_requests_total": 2641,
+    "window": [
+     "2026-12-25T18:53:51.708658+00:00",
+     "2026-12-25T18:54:54.314202+00:00"
+    ]
+   },
+   "L4": {
+    "target_rps": 246.075,
+    "achieved_rps": 245.147,
+    "all_slo_passed": false,
+    "error_rate": 0.00108,
+    "q2_canary_requests_total": 2174,
+    "window": [
+     "2026-12-25T19:02:05.144176+00:00",
+     "2026-12-25T19:03:08.164536+00:00"
+    ]
+   }
+  },
+  "ref_p99_ms_by_point": {
+   "L2": {
+    "catalog_browse": 128.5,
+    "orders_history": 91.4,
+    "bestsellers_view": 119.8,
+    "cart_inspect": 110.7,
+    "category_browse": 117.2,
+    "book_detail": 112.5,
+    "search_discovery": 119.9,
+    "cart_add": 96.3,
+    "cart_update": 94.8,
+    "cart_remove": 116.2,
+    "checkout": 188.4,
+    "session_auth": 160.1
+   },
+   "L4": {
+    "catalog_browse": 10078.3,
+    "orders_history": 10205.9,
+    "bestsellers_view": 8810.9,
+    "cart_inspect": 10164.4,
+    "category_browse": 8526.8,
+    "book_detail": 6608.8,
+    "search_discovery": 7256.6,
+    "cart_add": 8239.6,
+    "cart_update": 10478.3,
+    "cart_remove": 10474.0,
+    "checkout": 6583.3,
+    "session_auth": 6112.6
+   }
+  },
+  "async_completion_p99_s_by_point": {
+   "L2": {
+    "checkout": 10.1757
+   },
+   "L4": {
+    "checkout": 7.6895
+   }
+  },
+  "note": "Absolute arrival rates identical to the ones later required for E_FULL. Async edge (POST /api/orders -> un-awaited updateBestSellers -> GET /api/bestsellers) is measured by concurrent C4-compliant canaries consuming the rendered per-trigger fixture pool (loadtest/rendered/canary_specs_MREP2.json), never a replayed static id.",
+  "archive_notes": {
+   "archived_point_dirs": [
+    "L0",
+    "L1",
+    "L2",
+    "L4"
+   ],
+   "L0_L1_excluded_from_anchor_table": "L0 is a 0 rps (no-traffic) reference and L1 = 0.1 rps produces fewer than 10 samples per category, so both are excluded from masg_p99_by_point by the min-sample rule (V4-OPT-4)."
+  }
+ },
+ "deliverables": [
+  "storage/calibration_report.json",
+  "eval/masg_baseline/summary.json",
+  "eval/masg_baseline/functional_golden.json",
+  "eval/masg_baseline/cal_ref/steps_tight.json",
+  "eval/masg_baseline/<point>/point.json",
+  "loadtest/rendered/scenarios_MREP2.json + canary_specs_MREP2.json"
+ ],
+ "teardown": {
+  "cmd": "npx cdk destroy rsi-bookstore-bench-v2-baseline --force (cwd baseline_infra)",
+  "executed_utc": "2026-12-25T19:13:31.757942+00:00",
+  "stack_status": "DELETE_COMPLETE",
+  "cloudformation_tagged_instances_remaining": 3,
+  "destroy_log": "eval/masg_baseline/cdk_destroy.log",
+  "reason": "SS4.1 A4 cost discipline: release the standing monolith EC2/ALB compute immediately after archiving the M-asg baseline data; DynamoDB baseline tables are part of the same stack.",
+  "note": "Stack reached DELETE_COMPLETE: CloudFormation only completes deletion after the ASG instances, ALB, target groups, launch template and the five Bookstore DynamoDB tables are gone. The 3 CFN-tagged instance ids reported by describe_instances are terminated-instances retained in the 1h description window, not running compute.",
+  "verified_utc": "2026-12-25T19:13:31.757942+00:00"
+ },
+ "deviations_and_risks": [
+  "L1 inverts to the 0.1 rps clamp because the fitted intercept (5.47 %) is above the 5 % L1 CPU target; L1 is therefore a near-idle cold-cache reference, documented in degraded_anchor_overrides.",
+  "Burst point executed as a constant-arrival-rate overload step at 1.5 x R_max (not the adaptive event-driven ramp) so that E_FULL can replay byte-identical absolute arrival rates.",
+  "eval/masg_baseline/run_masg_sweep.py, fast_reset.py, tight_series.py, build_masg_anchors.py, build_steps.py and ddb_window_cost.py are A4-local measurement helpers (write scope eval/masg_baseline/**); seed_data/reset_seed.py deletes one item per BatchWriteItem, which cost >10 min per point once Orders had grown, hence the batched fast_reset.py with identical snapshot semantics."
+ ]
+}

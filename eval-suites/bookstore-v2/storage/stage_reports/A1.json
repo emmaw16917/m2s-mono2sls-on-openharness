@@ -1,0 +1,79 @@
+{
+  "stage": "A1",
+  "role": "rsi-analyzer",
+  "attempt": 1,
+  "status": "done",
+  "app_id": "bookstore",
+  "monolith_path": "D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts\\mono_benchmark\\bookstore",
+  "deliverable": "storage/monolith_profile.json",
+  "schema_validation": {
+    "model": "rsi_mono2esls.schemas.MonolithProfile",
+    "result": "PASS",
+    "validated_by": "MonolithProfile.model_validate(...) with the pipeline venv python (C:/Users/36029/miniconda3/envs/mono2esls/python.exe)",
+    "endpoint_count": 15
+  },
+  "method": {
+    "static_analysis": "Read every non-vendored source file: server.js, config.js, middleware/auth.js, routes/{auth,books,cart,orders,bestsellers,search}.js, utils/{dynamodb,jwt,password,bestsellers}.js, scripts/{init-db.js,test-api.sh}, package.json/package-lock.json. Grepped for setInterval/setTimeout/global state/express-session/fs/WebSocket/socket.io/graphql to classify in-process state and protocol surface.",
+    "local_probe": "Started the real monolith locally (node server.js on ports 3111-3115, 3 clean cold starts) and measured time-to-listen, idle RSS, and per-route HTTP status codes with and without a Bearer token. No AWS credentials exist in this shell, so all DynamoDB-touching routes returned 500 - which itself confirms each route's handler is reachable and mounted.",
+    "no_official_tests": "OFFICIAL_TESTS_DIR masked; nothing outside the monolith source was read. scripts/test-api.sh was used only as a developer-owned in-repo artifact (evidence for route naming drift, see findings)."
+  },
+  "measurements": {
+    "runtime": "node v22.20.0 locally; package.json engines: node >=14.0.0 -> Lambda runtime nodejs22.x chosen (matches measured runtime; 24.x never exercised here)",
+    "framework": "express ^4.18.2 + body-parser ^1.20.2 (default JSON limit 100kb) + cors ^2.8.5 + aws-sdk ^2.1490.0 (v2, maintenance mode) + jsonwebtoken ^9.0.2 + bcryptjs ^2.4.3 + uuid ^9.0.1 + dotenv ^16.3.1",
+    "time_to_listen_s": [0.65, 1.04, 1.07],
+    "module_load_ms": 626,
+    "init_startup_s_reported": 1.0,
+    "idle_rss_mb": [59.1, 63.6, 60.1],
+    "measured_idle_memory_gb_reported": 0.06,
+    "unpacked_bundle_mb": 101.5,
+    "bundle_breakdown_mb": {"node_modules_total": 101.82, "aws-sdk": 93.7, "express": 0.27, "bcryptjs": 0.21, "jsonwebtoken": 0.04, "nodemon_dev_only": 0.21, "app_source": 0.04},
+    "native_binaries_found": 0,
+    "arm64_note": "No *.node files anywhere in node_modules; password hashing uses bcryptjs (pure JS, NOT native bcrypt), so Graviton/arm64 builds are safe. aws-sdk v2 is pure JS. Caveat: aws-sdk alone is 93.7 MB unpacked -> exceeds the 50 MB zipped Lambda deployment-package comfort zone; trim to @aws-sdk/client-dynamodb + lib-dynamodb or use the Lambda-provided SDK if B-stages extract handlers into Zip-file functions."
+  },
+  "structure_findings": {
+    "route_mounting": "server.js mounts /api/auth (public) then applies authMiddleware at mount time for /api/books, /api/cart, /api/orders, /api/bestsellers, /api/search. There is NO root handler: GET / and GET /recommendations do not exist in code.",
+    "endpoints_total": 15,
+    "public_endpoints": ["POST /api/auth/register", "POST /api/auth/login"],
+    "token_protected_endpoints": ["POST /api/auth/refresh (requires valid refresh token in body)", "GET /api/auth/me", "GET /api/books", "GET /api/books/{id}", "GET /api/cart", "GET /api/cart/{bookId}", "POST /api/cart", "PUT /api/cart", "DELETE /api/cart", "GET /api/orders", "POST /api/orders", "GET /api/bestsellers", "GET /api/search"],
+    "probe_evidence_production_mode": "AUTH_DEV_MODE unset -> 401 on /api/books, /api/cart, /api/orders, /api/bestsellers, /api/search, /api/auth/me; 400/500 (never 401) on /api/auth/register and /api/auth/login; 401 on /api/auth/refresh with a bogus refreshToken, hence profiled auth_required=true to avoid a C3 public_rejected false positive",
+    "path_param_style": "Source uses Express params (:id, :bookId); profile records API-Gateway/OpenAPI-neutral {id}, {bookId} so H3 route parity compares equal with synthesized APIGW route keys",
+    "route_naming_drift": "scripts/test-api.sh calls /books, /cart, /orders, /bestsellers, /search, /recommendations WITHOUT the /api prefix and against two unimplemented routes (GET /, GET /recommendations). A2/A5 must build scenarios from this profile (the /api-prefixed, code-verified set), not from test-api.sh."
+  },
+  "database_profile": {
+    "engine_family": "dynamodb (native - no relational/document engine present; H5/C5 no DB replacement needed)",
+    "engine_version_note": "No server version concept for DynamoDB; recorded the API version 2012-08-10 used by aws-sdk v2 clients",
+    "tables_from_init_db": [
+      {"table": "Bookstore-Books", "pk": "id (S)", "gsi": {"category-index": "category (S) HASH, Projection ALL"}, "used_by": ["GET /api/books?category=", "GET /api/books/{id}", "GET /api/search"]},
+      {"table": "Bookstore-Cart", "pk": "customerId (S) + bookId (S) composite", "gsi": null, "used_by": ["GET /api/cart", "POST /api/cart", "PUT /api/cart", "DELETE /api/cart", "POST /api/orders"]},
+      {"table": "Bookstore-Orders", "pk": "customerId (S) + orderId (S) composite", "gsi": null, "used_by": ["GET /api/orders", "POST /api/orders"]},
+      {"table": "Bookstore-Users", "pk": "userId (S)", "gsi": {"email-index": "email (S) HASH, Projection ALL"}, "used_by": ["POST /api/auth/register", "POST /api/auth/login", "POST /api/auth/refresh", "GET /api/auth/me"]},
+      {"table": "Bookstore-Bestsellers", "pk": "bookId (S)", "gsi": null, "used_by": ["GET /api/bestsellers", "POST /api/orders (async ADD salesCount)"]}
+    ],
+    "throughput": "All 5 tables created Provisioned RCU=5 / WCU=5 (init-db.js), plus 5/5 on each GSI -> a known burst ceiling; C4/burst runs will hit ProvisionedThroughputExceededException unless on-demand is adopted or autoscaling is applied",
+    "no_stored_procs_or_triggers": true,
+    "cross_table_write_unit": "POST /api/orders = PutItem(Bookstore-Orders) -> Promise.all of DeleteItem(Bookstore-Cart) per book -> UNAWAITED loop of UpdateExpression ADD(Bookstore-Bestsellers). Three tables written with NO TransactWriteItems and NO idempotency key; a crash between step 1 and step 2 leaves items in the cart after checkout.",
+    "seed_flags_for_b_stages": [
+      "SEED-TUNE-14 redline 2 (no production Scan-as-query): 3 read endpoints are Scan-based with NO LastEvaluatedKey pagination - GET /api/books (full Scan), GET /api/search (full Scan + in-process JS filter), GET /api/bestsellers (full Scan + in-process sort/slice(20)). Latency/cost grow linearly with catalog size and responses are silently truncated at the 1 MB DynamoDB page, which is why max_resp_payload_mb is capped at 0.5 (hard ceiling 1.0).",
+      "SEED-TUNE-13: DynamoDB is already the native engine, so H5 'DB replacement' trials are inapplicable; any B2 candidate proposing a relational/DocumentDB target for these tables should be judged against the enumerated key-based access patterns above."
+    ]
+  },
+  "resource_and_constraint_rollup": {
+    "cpu_intensive": false,
+    "cpu_note": "Only bcrypt genSalt(10)/compare (~50-100 ms) on register/login runs on the CPU; every other handler is DynamoDB I/O bound. Keep cpu_intensive=false.",
+    "payload_gates": "max req 0.1 MB, max resp 0.5 MB, max http duration 5.0 s - comfortably inside APIGW sync limits (6 MB), the 1 MB ALB->Lambda target-group ceiling (I4), and far below the 900 s / 1800 s timeout ceilings (C1/C3). No endpoint needs presigned-upload rework (H3 safe).",
+    "official_min_memory_gb": 1.0,
+    "official_min_memory_note": "No README, Dockerfile or docker-compose exists in the monolith, so there is no vendor-stated minimum; 1.0 GB retained as a conservative default rather than the measured 0.06 GB idle footprint.",
+    "max_tmp_mb": 64.0,
+    "max_tmp_note": "Zero fs usage and no upload/multipart handling; default 64 MB Lambda /tmp is sufficient.",
+    "protocol_surface": "100% http/JSON. No websocket, socket.io, SSE or graphql anywhere -> B3 entry may use plain APIGW http/rest integration, and streaming=false for all 15 endpoints.",
+    "auth_mechanism": "stateless_jwt - HS256 access (1h) + refresh (7d) tokens signed by jsonwebtoken with issuer 'bookstore-api'; verification needs only JWT_SECRET/JWT_REFRESH_SECRET, so it externalizes cleanly (no session table). H7 caveat: the secrets are shared between the token issuer and verifier, and AUTH_DEV_MODE=true silently downgrades all protection to a trusted x-customer-id header (must stay disabled in the migrated deployment)."
+  },
+  "risks_and_open_questions": [
+    "Fire-and-forget bestseller update in POST /api/orders will lose writes on a Lambda that freezes the container right after the response callback; B-stages should treat this as the has_async_flows candidate (SQS + DLQ) rather than in-process work.",
+    "Provisioned 5/5 throughput on all tables and GSIs is the most likely throttling source for burst scenarios (C4/BURST SLO) - confirm on-demand mode before interpreting p99 in D-stages.",
+    "GET /api/search and GET /api/books have no pagination; catalog growth changes their p99 non-linearly, so their SLO must be measured at the seeded data size.",
+    "aws-sdk v2 bundle (93.7 MB) is the only blocker for Zip-based Lambda packaging; container images or SDK v3 trimming resolves it."
+  ],
+  "files_written": ["storage/monolith_profile.json", "storage/stage_reports/A1.json"],
+  "out_of_scope_changes": "none (no monolith source, pipeline source, or WS/coord files were modified; all probe processes were stopped)"
+}

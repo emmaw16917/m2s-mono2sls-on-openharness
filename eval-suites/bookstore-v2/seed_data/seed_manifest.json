@@ -1,0 +1,68 @@
+{
+ "app_id": "bookstore",
+ "generator": "seed_data/generate_seed.py",
+ "prng_seed": 20261225,
+ "seed_digest": "3b856293b8e4c338",
+ "tables": {
+  "Bookstore-Books": {
+   "file": "books.json",
+   "pk": "id (S)",
+   "gsi": "category-index: category (S) HASH, ALL projection",
+   "count": 256,
+   "seed_mode": "overwrite_put"
+  },
+  "Bookstore-Bestsellers": {
+   "file": "bestsellers.json",
+   "pk": "bookId (S)",
+   "count": 12,
+   "seed_mode": "clear_then_put",
+   "note": "salesCount ladder kept <= 5000 so canary orders (qty >= 1e9, monotonic) land in Top-20"
+  },
+  "Bookstore-Users": {
+   "file": "users.json",
+   "pk": "userId (S)",
+   "gsi": "email-index: email (S) HASH, ALL projection",
+   "count": 64,
+   "seed_mode": "http_register_idempotent",
+   "note": "password hashes must be produced by the app itself (bcryptjs), hence HTTP register"
+  },
+  "Bookstore-Cart": {
+   "pk": "customerId (S) + bookId (S)",
+   "seed_mode": "clear"
+  },
+  "Bookstore-Orders": {
+   "pk": "customerId (S) + orderId (S)",
+   "seed_mode": "clear"
+  }
+ },
+ "id_segments": {
+  "detail": "book-001..book-256 (whole catalog, long-tail sampling for GET /api/books/{id})",
+  "cart": "book-001..book-080 (cart_add / cart_update / cart_remove fixtures)",
+  "checkout": "book-081..book-200 (POST /api/orders payloads; disjoint from cart segment so checkout-driven cart deletes never turn cart reads into empty 404s)",
+  "probe": "probe-<label>-<seq> synthetic ids used only by async canary trigger_pool fixtures (POST /api/orders does not validate book existence, and Bestsellers is keyed by bookId)"
+ },
+ "catalog_stats": {
+  "books": 256,
+  "categories": {
+   "systems": 18,
+   "database": 34,
+   "cloud-architecture": 31,
+   "devops": 33,
+   "programming": 64,
+   "ai-ml": 23,
+   "security": 31,
+   "computer-history": 22
+  },
+  "approx_get_books_payload_kb": 52.71,
+  "distinct_search_terms": 140,
+  "head_term_share": 0.0213,
+  "tail_term_share": 0.4906,
+  "top5_term_share": 0.1024,
+  "term_weight_note": "weights over 140 distinct keywords; head term 2.13%, top-5 10.24%, tail beyond rank 40 49.06%"
+ },
+ "reset": {
+  "script": "seed_data/reset_seed.py",
+  "strategy": "snapshot_restore",
+  "usage": "python seed_data/reset_seed.py --base-url <URL> [--skip-users] [--tables Books,Cart,...]"
+ }
+}

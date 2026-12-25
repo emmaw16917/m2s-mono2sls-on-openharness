@@ -1,0 +1,6 @@
+# Evaluation outputs and runtime harness logs
+results/
+isolated/**/.harness/stream.jsonl
+isolated/**/.harness/stderr.log
+__pycache__/
+*.pyc

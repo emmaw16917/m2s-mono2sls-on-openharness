@@ -1,0 +1,702 @@
+[
+ {
+  "q": "data",
+  "weight": 0.02133,
+  "catalog_hits": 34
+ },
+ {
+  "q": "real",
+  "weight": 0.021185,
+  "catalog_hits": 37
+ },
+ {
+  "q": "architecture",
+  "weight": 0.020163,
+  "catalog_hits": 31
+ },
+ {
+  "q": "database",
+  "weight": 0.020131,
+  "catalog_hits": 34
+ },
+ {
+  "q": "devops",
+  "weight": 0.01959,
+  "catalog_hits": 33
+ },
+ {
+  "q": "cloud-architecture",
+  "weight": 0.019411,
+  "catalog_hits": 31
+ },
+ {
+  "q": "security",
+  "weight": 0.016817,
+  "catalog_hits": 31
+ },
+ {
+  "q": "path",
+  "weight": 0.014862,
+  "catalog_hits": 20
+ },
+ {
+  "q": "guide",
+  "weight": 0.014547,
+  "catalog_hits": 23
+ },
+ {
+  "q": "happy",
+  "weight": 0.014268,
+  "catalog_hits": 20
+ },
+ {
+  "q": "handbook",
+  "weight": 0.013825,
+  "catalog_hits": 19
+ },
+ {
+  "q": "design",
+  "weight": 0.013576,
+  "catalog_hits": 23
+ },
+ {
+  "q": "foundations",
+  "weight": 0.013526,
+  "catalog_hits": 17
+ },
+ {
+  "q": "field",
+  "weight": 0.013281,
+  "catalog_hits": 23
+ },
+ {
+  "q": "scratch",
+  "weight": 0.01293,
+  "catalog_hits": 16
+ },
+ {
+  "q": "deep",
+  "weight": 0.012488,
+  "catalog_hits": 16
+ },
+ {
+  "q": "case",
+  "weight": 0.012434,
+  "catalog_hits": 23
+ },
+ {
+  "q": "from",
+  "weight": 0.012339,
+  "catalog_hits": 29
+ },
+ {
+  "q": "minimal",
+  "weight": 0.012018,
+  "catalog_hits": 15
+ },
+ {
+  "q": "event",
+  "weight": 0.011659,
+  "catalog_hits": 14
+ },
+ {
+  "q": "martin",
+  "weight": 0.011545,
+  "catalog_hits": 16
+ },
+ {
+  "q": "ai-ml",
+  "weight": 0.011327,
+  "catalog_hits": 23
+ },
+ {
+  "q": "helland",
+  "weight": 0.011034,
+  "catalog_hits": 12
+ },
+ {
+  "q": "real-world",
+  "weight": 0.010943,
+  "catalog_hits": 13
+ },
+ {
+  "q": "lessons",
+  "weight": 0.010666,
+  "catalog_hits": 13
+ },
+ {
+  "q": "beyond",
+  "weight": 0.010337,
+  "catalog_hits": 20
+ },
+ {
+  "q": "raghavan",
+  "weight": 0.010132,
+  "catalog_hits": 11
+ },
+ {
+  "q": "cost-aware",
+  "weight": 0.010087,
+  "catalog_hits": 14
+ },
+ {
+  "q": "scale",
+  "weight": 0.010064,
+  "catalog_hits": 16
+ },
+ {
+  "q": "resilient",
+  "weight": 0.010035,
+  "catalog_hits": 18
+ },
+ {
+  "q": "scaling",
+  "weight": 0.009889,
+  "catalog_hits": 10
+ },
+ {
+  "q": "anti-patterns",
+  "weight": 0.00966,
+  "catalog_hits": 18
+ },
+ {
+  "q": "engineers",
+  "weight": 0.009649,
+  "catalog_hits": 18
+ },
+ {
+  "q": "observability",
+  "weight": 0.009371,
+  "catalog_hits": 15
+ },
+ {
+  "q": "okafor",
+  "weight": 0.009284,
+  "catalog_hits": 13
+ },
+ {
+  "q": "internals",
+  "weight": 0.009161,
+  "catalog_hits": 10
+ },
+ {
+  "q": "effective",
+  "weight": 0.009102,
+  "catalog_hits": 11
+ },
+ {
+  "q": "profiling",
+  "weight": 0.008931,
+  "catalog_hits": 14
+ },
+ {
+  "q": "advanced",
+  "weight": 0.008921,
+  "catalog_hits": 9
+ },
+ {
+  "q": "brooker",
+  "weight": 0.008857,
+  "catalog_hits": 8
+ },
+ {
+  "q": "rethinking",
+  "weight": 0.00872,
+  "catalog_hits": 15
+ },
+ {
+  "q": "kleppmann",
+  "weight": 0.00871,
+  "catalog_hits": 13
+ },
+ {
+  "q": "rust",
+  "weight": 0.008555,
+  "catalog_hits": 10
+ },
+ {
+  "q": "essential",
+  "weight": 0.008517,
+  "catalog_hits": 12
+ },
+ {
+  "q": "designing",
+  "weight": 0.008509,
+  "catalog_hits": 14
+ },
+ {
+  "q": "petrov",
+  "weight": 0.008508,
+  "catalog_hits": 12
+ },
+ {
+  "q": "dive",
+  "weight": 0.008454,
+  "catalog_hits": 16
+ },
+ {
+  "q": "lamport",
+  "weight": 0.008402,
+  "catalog_hits": 9
+ },
+ {
+  "q": "model",
+  "weight": 0.008397,
+  "catalog_hits": 8
+ },
+ {
+  "q": "winter",
+  "weight": 0.008332,
+  "catalog_hits": 8
+ },
+ {
+  "q": "singh",
+  "weight": 0.008101,
+  "catalog_hits": 9
+ },
+ {
+  "q": "concurrency-safe",
+  "weight": 0.00796,
+  "catalog_hits": 12
+ },
+ {
+  "q": "gamma",
+  "weight": 0.007899,
+  "catalog_hits": 11
+ },
+ {
+  "q": "observability-driven",
+  "weight": 0.0078,
+  "catalog_hits": 11
+ },
+ {
+  "q": "zhao",
+  "weight": 0.007549,
+  "catalog_hits": 8
+ },
+ {
+  "q": "zakas",
+  "weight": 0.007528,
+  "catalog_hits": 10
+ },
+ {
+  "q": "stacks",
+  "weight": 0.007467,
+  "catalog_hits": 6
+ },
+ {
+  "q": "costa",
+  "weight": 0.007348,
+  "catalog_hits": 10
+ },
+ {
+  "q": "liskov",
+  "weight": 0.007331,
+  "catalog_hits": 7
+ },
+ {
+  "q": "practical",
+  "weight": 0.007284,
+  "catalog_hits": 7
+ },
+ {
+  "q": "hightower",
+  "weight": 0.006944,
+  "catalog_hits": 10
+ },
+ {
+  "q": "event-driven",
+  "weight": 0.006935,
+  "catalog_hits": 11
+ },
+ {
+  "q": "kotlin",
+  "weight": 0.006427,
+  "catalog_hits": 5
+ },
+ {
+  "q": "mastering",
+  "weight": 0.006281,
+  "catalog_hits": 8
+ },
+ {
+  "q": "node.js",
+  "weight": 0.005985,
+  "catalog_hits": 5
+ },
+ {
+  "q": "owasp",
+  "weight": 0.005966,
+  "catalog_hits": 6
+ },
+ {
+  "q": "encryption",
+  "weight": 0.005901,
+  "catalog_hits": 7
+ },
+ {
+  "q": "zero",
+  "weight": 0.00589,
+  "catalog_hits": 4
+ },
+ {
+  "q": "batch",
+  "weight": 0.005856,
+  "catalog_hits": 4
+ },
+ {
+  "q": "delgado",
+  "weight": 0.005784,
+  "catalog_hits": 9
+ },
+ {
+  "q": "colyer",
+  "weight": 0.005772,
+  "catalog_hits": 7
+ },
+ {
+  "q": "cubes",
+  "weight": 0.005546,
+  "catalog_hits": 5
+ },
+ {
+  "q": "trees",
+  "weight": 0.005506,
+  "catalog_hits": 4
+ },
+ {
+  "q": "javascript",
+  "weight": 0.005473,
+  "catalog_hits": 5
+ },
+ {
+  "q": "algorithms",
+  "weight": 0.005348,
+  "catalog_hits": 6
+ },
+ {
+  "q": "hardening",
+  "weight": 0.005346,
+  "catalog_hits": 4
+ },
+ {
+  "q": "infrastructure",
+  "weight": 0.005192,
+  "catalog_hits": 4
+ },
+ {
+  "q": "python",
+  "weight": 0.005145,
+  "catalog_hits": 7
+ },
+ {
+  "q": "processing",
+  "weight": 0.005106,
+  "catalog_hits": 4
+ },
+ {
+  "q": "gateways",
+  "weight": 0.005096,
+  "catalog_hits": 4
+ },
+ {
+  "q": "compilers",
+  "weight": 0.005073,
+  "catalog_hits": 4
+ },
+ {
+  "q": "fine-tuning",
+  "weight": 0.005061,
+  "catalog_hits": 4
+ },
+ {
+  "q": "gitops",
+  "weight": 0.004866,
+  "catalog_hits": 4
+ },
+ {
+  "q": "cell",
+  "weight": 0.004857,
+  "catalog_hits": 5
+ },
+ {
+  "q": "kubernetes",
+  "weight": 0.004643,
+  "catalog_hits": 5
+ },
+ {
+  "q": "dynamodb",
+  "weight": 0.004619,
+  "catalog_hits": 5
+ },
+ {
+  "q": "index",
+  "weight": 0.004606,
+  "catalog_hits": 3
+ },
+ {
+  "q": "naur",
+  "weight": 0.004531,
+  "catalog_hits": 6
+ },
+ {
+  "q": "scripting",
+  "weight": 0.004514,
+  "catalog_hits": 4
+ },
+ {
+  "q": "movement",
+  "weight": 0.0045,
+  "catalog_hits": 5
+ },
+ {
+  "q": "typescript",
+  "weight": 0.004497,
+  "catalog_hits": 3
+ },
+ {
+  "q": "code",
+  "weight": 0.004473,
+  "catalog_hits": 4
+ },
+ {
+  "q": "testing",
+  "weight": 0.004473,
+  "catalog_hits": 5
+ },
+ {
+  "q": "twelve-factor",
+  "weight": 0.004454,
+  "catalog_hits": 3
+ },
+ {
+  "q": "embeddings",
+  "weight": 0.004418,
+  "catalog_hits": 3
+ },
+ {
+  "q": "bypass",
+  "weight": 0.00438,
+  "catalog_hits": 4
+ },
+ {
+  "q": "sridharan",
+  "weight": 0.004323,
+  "catalog_hits": 5
+ },
+ {
+  "q": "open",
+  "weight": 0.004218,
+  "catalog_hits": 5
+ },
+ {
+  "q": "sourcing",
+  "weight": 0.004215,
+  "catalog_hits": 3
+ },
+ {
+  "q": "descent",
+  "weight": 0.004195,
+  "catalog_hits": 3
+ },
+ {
+  "q": "kernel",
+  "weight": 0.004147,
+  "catalog_hits": 4
+ },
+ {
+  "q": "logging",
+  "weight": 0.004073,
+  "catalog_hits": 3
+ },
+ {
+  "q": "distributed",
+  "weight": 0.003954,
+  "catalog_hits": 3
+ },
+ {
+  "q": "computing",
+  "weight": 0.003862,
+  "catalog_hits": 2
+ },
+ {
+  "q": "operating",
+  "weight": 0.003862,
+  "catalog_hits": 2
+ },
+ {
+  "q": "microservices",
+  "weight": 0.003794,
+  "catalog_hits": 4
+ },
+ {
+  "q": "gradient",
+  "weight": 0.003792,
+  "catalog_hits": 3
+ },
+ {
+  "q": "feature",
+  "weight": 0.003772,
+  "catalog_hits": 2
+ },
+ {
+  "q": "vector",
+  "weight": 0.00375,
+  "catalog_hits": 3
+ },
+ {
+  "q": "pipelines",
+  "weight": 0.003687,
+  "catalog_hits": 3
+ },
+ {
+  "q": "storage",
+  "weight": 0.003663,
+  "catalog_hits": 2
+ },
+ {
+  "q": "threat",
+  "weight": 0.003633,
+  "catalog_hits": 2
+ },
+ {
+  "q": "mainframe",
+  "weight": 0.003561,
+  "catalog_hits": 2
+ },
+ {
+  "q": "memory",
+  "weight": 0.003548,
+  "catalog_hits": 2
+ },
+ {
+  "q": "deployment",
+  "weight": 0.003519,
+  "catalog_hits": 3
+ },
+ {
+  "q": "ci/cd",
+  "weight": 0.003473,
+  "catalog_hits": 2
+ },
+ {
+  "q": "audit",
+  "weight": 0.003444,
+  "catalog_hits": 3
+ },
+ {
+  "q": "chaos",
+  "weight": 0.003444,
+  "catalog_hits": 3
+ },
+ {
+  "q": "stores",
+  "weight": 0.003406,
+  "catalog_hits": 2
+ },
+ {
+  "q": "engines",
+  "weight": 0.003319,
+  "catalog_hits": 2
+ },
+ {
+  "q": "models",
+  "weight": 0.003292,
+  "catalog_hits": 2
+ },
+ {
+  "q": "clocks",
+  "weight": 0.003169,
+  "catalog_hits": 3
+ },
+ {
+  "q": "multi-region",
+  "weight": 0.003161,
+  "catalog_hits": 2
+ },
+ {
+  "q": "berg",
+  "weight": 0.003134,
+  "catalog_hits": 2
+ },
+ {
+  "q": "serving",
+  "weight": 0.00288,
+  "catalog_hits": 2
+ },
+ {
+  "q": "time-sharing",
+  "weight": 0.002855,
+  "catalog_hits": 2
+ },
+ {
+  "q": "load",
+  "weight": 0.002817,
+  "catalog_hits": 2
+ },
+ {
+  "q": "bryant",
+  "weight": 0.002815,
+  "catalog_hits": 2
+ },
+ {
+  "q": "failover",
+  "weight": 0.002553,
+  "catalog_hits": 2
+ },
+ {
+  "q": "optimizers",
+  "weight": 0.002439,
+  "catalog_hits": 1
+ },
+ {
+  "q": "management",
+  "weight": 0.002395,
+  "catalog_hits": 1
+ },
+ {
+  "q": "supply",
+  "weight": 0.002247,
+  "catalog_hits": 1
+ },
+ {
+  "q": "sharding",
+  "weight": 0.002157,
+  "catalog_hits": 1
+ },
+ {
+  "q": "chain",
+  "weight": 0.002092,
+  "catalog_hits": 1
+ },
+ {
+  "q": "runbooks",
+  "weight": 0.002039,
+  "catalog_hits": 1
+ },
+ {
+  "q": "functional",
+  "weight": 0.002026,
+  "catalog_hits": 1
+ },
+ {
+  "q": "caches",
+  "weight": 0.001881,
+  "catalog_hits": 1
+ },
+ {
+  "q": "federation",
+  "weight": 0.001791,
+  "catalog_hits": 1
+ },
+ {
+  "q": "secrets",
+  "weight": 0.001746,
+  "catalog_hits": 1
+ },
+ {
+  "q": "query",
+  "weight": 0.001647,
+  "catalog_hits": 1
+ }
+]

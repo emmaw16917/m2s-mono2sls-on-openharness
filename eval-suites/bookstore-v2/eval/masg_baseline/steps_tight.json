@@ -1,0 +1,261 @@
+[
+ {
+  "label": "CAL1",
+  "target_rps": 20.0,
+  "achieved_rps": 19.98,
+  "total_sent": 1200,
+  "cpu_1m_pct": [],
+  "cpu_window_utc": [
+   "2026-12-25T17:15:35.932113+00:00",
+   "2026-12-25T17:16:39.066272+00:00"
+  ],
+  "mem_used_1m_pct": [],
+  "mem_free_ratio_1m": [],
+  "error_rate": 0.0,
+  "category_p99_ms": {
+   "catalog_browse": 50.9,
+   "orders_history": 32.4,
+   "bestsellers_view": 79.2,
+   "cart_inspect": 74.9,
+   "category_browse": 37.1,
+   "book_detail": 72.9,
+   "search_discovery": 84.7,
+   "cart_add": 77.8,
+   "cart_update": 26.7,
+   "cart_remove": 33.0,
+   "checkout": 98.8,
+   "session_auth": 114.2
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T17:15:35.932113+00:00",
+  "window_end_utc": "2026-12-25T17:16:39.066272+00:00"
+ },
+ {
+  "label": "CAL2",
+  "target_rps": 40.0,
+  "achieved_rps": 40.005,
+  "total_sent": 2400,
+  "cpu_1m_pct": [
+   14.5
+  ],
+  "cpu_window_utc": [
+   "2026-12-25T17:17:00.586341+00:00",
+   "2026-12-25T17:18:03.523725+00:00"
+  ],
+  "mem_used_1m_pct": [
+   3.556
+  ],
+  "mem_free_ratio_1m": [
+   0.9644
+  ],
+  "error_rate": 0.0,
+  "category_p99_ms": {
+   "catalog_browse": 102.1,
+   "orders_history": 96.9,
+   "bestsellers_view": 86.9,
+   "cart_inspect": 105.5,
+   "category_browse": 78.8,
+   "book_detail": 98.4,
+   "search_discovery": 108.3,
+   "cart_add": 98.5,
+   "cart_update": 101.1,
+   "cart_remove": 111.8,
+   "checkout": 132.6,
+   "session_auth": 129.0
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T17:17:00.586341+00:00",
+  "window_end_utc": "2026-12-25T17:18:03.523725+00:00"
+ },
+ {
+  "label": "CAL3",
+  "target_rps": 70.0,
+  "achieved_rps": 69.977,
+  "total_sent": 4200,
+  "cpu_1m_pct": [],
+  "cpu_window_utc": [
+   "2026-12-25T17:18:35.708630+00:00",
+   "2026-12-25T17:19:38.972387+00:00"
+  ],
+  "mem_used_1m_pct": [],
+  "mem_free_ratio_1m": [],
+  "error_rate": 0.0,
+  "category_p99_ms": {
+   "catalog_browse": 132.6,
+   "orders_history": 189.3,
+   "bestsellers_view": 112.3,
+   "cart_inspect": 115.1,
+   "category_browse": 120.7,
+   "book_detail": 115.3,
+   "search_discovery": 133.5,
+   "cart_add": 118.1,
+   "cart_update": 124.7,
+   "cart_remove": 113.6,
+   "checkout": 144.4,
+   "session_auth": 186.8
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T17:18:35.708630+00:00",
+  "window_end_utc": "2026-12-25T17:19:38.972387+00:00"
+ },
+ {
+  "label": "CAL4",
+  "target_rps": 110.0,
+  "achieved_rps": 109.96,
+  "total_sent": 6600,
+  "cpu_1m_pct": [
+   33.721
+  ],
+  "cpu_window_utc": [
+   "2026-12-25T17:20:00.632095+00:00",
+   "2026-12-25T17:21:03.729778+00:00"
+  ],
+  "mem_used_1m_pct": [
+   3.749
+  ],
+  "mem_free_ratio_1m": [
+   0.9625
+  ],
+  "error_rate": 0.000303040606060606,
+  "category_p99_ms": {
+   "catalog_browse": 198.9,
+   "orders_history": 160.5,
+   "bestsellers_view": 197.9,
+   "cart_inspect": 170.9,
+   "category_browse": 159.2,
+   "book_detail": 165.6,
+   "search_discovery": 239.1,
+   "cart_add": 182.7,
+   "cart_update": 181.4,
+   "cart_remove": 169.3,
+   "checkout": 290.2,
+   "session_auth": 184.0
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T17:20:00.632095+00:00",
+  "window_end_utc": "2026-12-25T17:21:03.729778+00:00"
+ },
+ {
+  "label": "K1",
+  "target_rps": 60.0,
+  "achieved_rps": 59.993,
+  "total_sent": 12600,
+  "cpu_1m_pct": [
+   23.449,
+   23.042
+  ],
+  "cpu_window_utc": [
+   "2026-12-25T17:37:16.555151+00:00",
+   "2026-12-25T17:40:51.545267+00:00"
+  ],
+  "mem_used_1m_pct": [
+   3.947,
+   3.976
+  ],
+  "mem_free_ratio_1m": [
+   0.9605,
+   0.9602
+  ],
+  "error_rate": 0.000317416746031746,
+  "category_p99_ms": {
+   "catalog_browse": 138.4,
+   "orders_history": 110.7,
+   "bestsellers_view": 117.9,
+   "cart_inspect": 104.4,
+   "category_browse": 114.1,
+   "book_detail": 108.8,
+   "search_discovery": 126.3,
+   "cart_add": 113.3,
+   "cart_update": 113.6,
+   "cart_remove": 111.9,
+   "checkout": 140.3,
+   "session_auth": 147.7
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T17:37:16.555151+00:00",
+  "window_end_utc": "2026-12-25T17:40:51.545267+00:00"
+ },
+ {
+  "label": "K2",
+  "target_rps": 150.0,
+  "achieved_rps": 149.972,
+  "total_sent": 31500,
+  "cpu_1m_pct": [
+   44.483,
+   50.354,
+   51.63
+  ],
+  "cpu_window_utc": [
+   "2026-12-25T17:50:58.397581+00:00",
+   "2026-12-25T17:54:31.959825+00:00"
+  ],
+  "mem_used_1m_pct": [
+   3.782,
+   3.918,
+   3.978
+  ],
+  "mem_free_ratio_1m": [
+   0.9622,
+   0.9608,
+   0.9602
+  ],
+  "error_rate": 0.00022223523809523812,
+  "category_p99_ms": {
+   "catalog_browse": 560.7,
+   "orders_history": 489.3,
+   "bestsellers_view": 528.1,
+   "cart_inspect": 485.0,
+   "category_browse": 483.5,
+   "book_detail": 473.7,
+   "search_discovery": 486.5,
+   "cart_add": 507.3,
+   "cart_update": 497.8,
+   "cart_remove": 399.9,
+   "checkout": 705.5,
+   "session_auth": 554.4
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T17:50:58.397581+00:00",
+  "window_end_utc": "2026-12-25T17:54:31.959825+00:00"
+ },
+ {
+  "label": "K5",
+  "target_rps": 20.0,
+  "achieved_rps": 20.002,
+  "total_sent": 4200,
+  "cpu_1m_pct": [
+   8.661,
+   8.456
+  ],
+  "cpu_window_utc": [
+   "2026-12-25T18:05:04.678383+00:00",
+   "2026-12-25T18:08:37.749766+00:00"
+  ],
+  "mem_used_1m_pct": [
+   4.045,
+   4.071
+  ],
+  "mem_free_ratio_1m": [
+   0.9596,
+   0.9593
+  ],
+  "error_rate": 0.0,
+  "category_p99_ms": {
+   "catalog_browse": 90.0,
+   "orders_history": 76.1,
+   "bestsellers_view": 78.1,
+   "cart_inspect": 70.8,
+   "category_browse": 77.1,
+   "book_detail": 47.5,
+   "search_discovery": 79.0,
+   "cart_add": 71.9,
+   "cart_update": 80.0,
+   "cart_remove": 32.5,
+   "checkout": 96.4,
+   "session_auth": 161.9
+  },
+  "category_async_p99_s": {},
+  "window_start_utc": "2026-12-25T18:05:04.678383+00:00",
+  "window_end_utc": "2026-12-25T18:08:37.749766+00:00"
+ }
+]

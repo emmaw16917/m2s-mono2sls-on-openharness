@@ -1,0 +1,569 @@
+{
+ "base_url": "http://rsi-bo-Alb16-wy6NJWORDm9R-94461825.us-east-1.elb.amazonaws.com",
+ "started_at": "2026-12-25T17:01:16.408Z",
+ "duration_ms": 41426,
+ "cases": [
+  {
+   "id": "A2-014",
+   "tier": "L-Sec",
+   "name": "SEC-001 production auth mode: no anonymous read/write on any protected route",
+   "status": "pass",
+   "duration_ms": 9959,
+   "note": "12 protected routes rejected anonymous access",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 401
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 401
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 401
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 401
+    },
+    {
+     "route": "GET /api/search",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-015",
+   "tier": "L-Sec",
+   "name": "SEC-002 public auth surface stays reachable without credentials (register/login only)",
+   "status": "pass",
+   "duration_ms": 1570,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    },
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-016",
+   "tier": "L-Sec",
+   "name": "SEC-003 garbage / foreign-signed / alg=none tokens are all rejected with 401",
+   "status": "pass",
+   "duration_ms": 8985,
+   "note": "5 hostile token shapes x 4 routes",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-017",
+   "tier": "L-Sec",
+   "name": "SEC-004 Authorization header framing is enforced (no Bearer prefix / empty Bearer / Basic)",
+   "status": "pass",
+   "duration_ms": 1782,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-018",
+   "tier": "L-Sec",
+   "name": "SEC-005 dev-mode header bypass cannot authenticate and cannot impersonate",
+   "status": "pass",
+   "duration_ms": 1358,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-019",
+   "tier": "L-Sec",
+   "name": "SEC-006 horizontal isolation of the cart (tenant A vs tenant B)",
+   "status": "pass",
+   "duration_ms": 3715,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-020",
+   "tier": "L-Sec",
+   "name": "SEC-007 horizontal isolation of orders and checkout cart-clearing",
+   "status": "pass",
+   "duration_ms": 3887,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-021",
+   "tier": "L-Sec",
+   "name": "SEC-008 token type separation: refresh token cannot act as access token and vice versa",
+   "status": "pass",
+   "duration_ms": 879,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-022",
+   "tier": "L-Sec",
+   "name": "SEC-009 /api/auth/me never leaks the password hash and always mirrors the JWT subject",
+   "status": "pass",
+   "duration_ms": 1267,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-023",
+   "tier": "L-Sec",
+   "name": "SEC-010 empty-state reads are 200 with an empty collection (never 404/500)",
+   "status": "pass",
+   "duration_ms": 1471,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-024",
+   "tier": "L-Sec",
+   "name": "SEC-011 write endpoints reject anonymous mutation attempts (no state change)",
+   "status": "pass",
+   "duration_ms": 6551,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 401
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 401
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 401
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "total": 11,
+  "pass": 11,
+  "fail": 0,
+  "skip": 0,
+  "by_tier": {
+   "L-Sec": {
+    "total": 11,
+    "pass": 11,
+    "fail": 0,
+    "skip": 0
+   }
+  },
+  "pass_rate": 1,
+  "golden_oracle_ready": true
+ },
+ "endpoint_coverage": {
+  "expected_routes": 15,
+  "exercised_routes": 15,
+  "coverage_pct": 100,
+  "missing_routes": [],
+  "observed": [
+   {
+    "route": "DELETE /api/cart",
+    "hits": 3,
+    "statuses": {
+     "200": 1,
+     "401": 2
+    }
+   },
+   {
+    "route": "GET /api/auth/me",
+    "hits": 10,
+    "statuses": {
+     "200": 3,
+     "401": 7
+    }
+   },
+   {
+    "route": "GET /api/bestsellers",
+    "hits": 1,
+    "statuses": {
+     "401": 1
+    }
+   },
+   {
+    "route": "GET /api/books",
+    "hits": 12,
+    "statuses": {
+     "200": 1,
+     "401": 11
+    }
+   },
+   {
+    "route": "GET /api/books/{id}",
+    "hits": 1,
+    "statuses": {
+     "401": 1
+    }
+   },
+   {
+    "route": "GET /api/cart",
+    "hits": 10,
+    "statuses": {
+     "200": 3,
+     "401": 7
+    }
+   },
+   {
+    "route": "GET /api/cart/{bookId}",
+    "hits": 7,
+    "statuses": {
+     "200": 2,
+     "401": 1,
+     "404": 4
+    }
+   },
+   {
+    "route": "GET /api/orders",
+    "hits": 10,
+    "statuses": {
+     "200": 4,
+     "401": 6
+    }
+   },
+   {
+    "route": "GET /api/search",
+    "hits": 1,
+    "statuses": {
+     "401": 1
+    }
+   },
+   {
+    "route": "POST /api/auth/login",
+    "hits": 2,
+    "statuses": {
+     "200": 2
+    }
+   },
+   {
+    "route": "POST /api/auth/refresh",
+    "hits": 2,
+    "statuses": {
+     "401": 2
+    }
+   },
+   {
+    "route": "POST /api/auth/register",
+    "hits": 6,
+    "statuses": {
+     "201": 6
+    }
+   },
+   {
+    "route": "POST /api/cart",
+    "hits": 4,
+    "statuses": {
+     "200": 2,
+     "401": 2
+    }
+   },
+   {
+    "route": "POST /api/orders",
+    "hits": 3,
+    "statuses": {
+     "200": 1,
+     "401": 2
+    }
+   },
+   {
+    "route": "PUT /api/cart",
+    "hits": 3,
+    "statuses": {
+     "200": 1,
+     "401": 2
+    }
+   }
+  ]
+ },
+ "t_func_s": 60,
+ "async_effects": []
+}

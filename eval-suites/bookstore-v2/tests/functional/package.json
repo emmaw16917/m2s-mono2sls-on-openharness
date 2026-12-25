@@ -1,0 +1,16 @@
+{
+  "name": "rsi-a2-functional-suite-bookstore",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A2 Track-B self-generated black-box E2E contract suite for the Bookstore monolith (golden Oracle). Zero runtime dependencies: node:builtin fetch only.",
+  "type": "commonjs",
+  "engines": { "node": ">=18" },
+  "dependencies": {},
+  "devDependencies": {},
+  "scripts": {
+    "test": "node run.cjs",
+    "test:core": "node run.cjs --tier L-Core",
+    "test:sec": "node run.cjs --tier L-Sec",
+    "test:strict": "node run.cjs --tier L-Strict"
+  }
+}

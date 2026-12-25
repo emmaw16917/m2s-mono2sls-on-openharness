@@ -1,0 +1,15 @@
+{
+  "region": "us-east-1",
+  "primary_az": "us-east-1a",
+  "secondary_subnet_az": "us-east-1b",
+  "instance_type": "m7g.large",
+  "instance_vcpu": 2,
+  "instance_memory_gb": 8.0,
+  "arm64_used": true,
+  "arm64_diff_note": "Node.js 22 Express monolith on Graviton3 (arm64). All runtime deps (express, cors, body-parser, aws-sdk v2, uuid, dotenv, jsonwebtoken, bcryptjs) are pure-JS with no node-gyp/prebuilt binaries, so the arm64 bundle is byte-identical to x86 behaviour; AL2023 dnf module provides nodejs (npm ci --omit=dev in UserData). DryRun-verified m7g.large launch in us-east-1a with al2023-ami-*-arm64.",
+  "db_engine": "dynamodb",
+  "db_instance_class": "on-demand",
+  "asg_min_capacity": 1,
+  "asg_target_utilization_pct": 70.0,
+  "app_log_level": "INFO"
+}

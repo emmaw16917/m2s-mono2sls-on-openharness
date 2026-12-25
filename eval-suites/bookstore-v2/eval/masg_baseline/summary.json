@@ -1,0 +1,112 @@
+{
+ "archived_utc": "2026-12-25T19:08:04.617598+00:00",
+ "stack_name": "rsi-bookstore-bench-v2-baseline",
+ "base_url": "http://rsi-bo-Alb16-wy6NJWORDm9R-94461825.us-east-1.elb.amazonaws.com",
+ "asg_name": "rsi-bookstore-bench-v2-baseline-MAsgASGD33EABE0-jXYnfEbq5Hn5",
+ "instance_type": "m7g.large",
+ "calibration": {
+  "slope_u_per_rps": 0.262241,
+  "intercept_u_pct": 5.4689,
+  "r_squared": 0.9641,
+  "r_max_rps": 109.96,
+  "load_points_rps": {
+   "L0": 0.0,
+   "L1": 0.1,
+   "L2": 55.411,
+   "L3": 169.809,
+   "L4": 246.075,
+   "L5": 322.341,
+   "L6_15x": 164.94,
+   "L6_20x": 219.92
+  },
+  "bottleneck_resource": "cpu",
+  "min_observed_memory_headroom": 0.9602,
+  "monolith_hourly_fixed_cost_usd": 0.1074,
+  "monolith_per_request_var_cost_usd": 4.3e-07
+ },
+ "load_points": {
+  "L2": {
+   "target_rps": 55.411,
+   "achieved_rps": 55.403,
+   "all_slo_passed": false,
+   "error_rate": 0.0,
+   "q2_canary_requests_total": 2641,
+   "window": [
+    "2026-12-25T18:53:51.708658+00:00",
+    "2026-12-25T18:54:54.314202+00:00"
+   ]
+  },
+  "L4": {
+   "target_rps": 246.075,
+   "achieved_rps": 245.147,
+   "all_slo_passed": false,
+   "error_rate": 0.00108,
+   "q2_canary_requests_total": 2174,
+   "window": [
+    "2026-12-25T19:02:05.144176+00:00",
+    "2026-12-25T19:03:08.164536+00:00"
+   ]
+  }
+ },
+ "ref_p99_ms_by_point": {
+  "L2": {
+   "catalog_browse": 128.5,
+   "orders_history": 91.4,
+   "bestsellers_view": 119.8,
+   "cart_inspect": 110.7,
+   "category_browse": 117.2,
+   "book_detail": 112.5,
+   "search_discovery": 119.9,
+   "cart_add": 96.3,
+   "cart_update": 94.8,
+   "cart_remove": 116.2,
+   "checkout": 188.4,
+   "session_auth": 160.1
+  },
+  "L4": {
+   "catalog_browse": 10078.3,
+   "orders_history": 10205.9,
+   "bestsellers_view": 8810.9,
+   "cart_inspect": 10164.4,
+   "category_browse": 8526.8,
+   "book_detail": 6608.8,
+   "search_discovery": 7256.6,
+   "cart_add": 8239.6,
+   "cart_update": 10478.3,
+   "cart_remove": 10474.0,
+   "checkout": 6583.3,
+   "session_auth": 6112.6
+  }
+ },
+ "async_ref_s_by_point": {
+  "L2": {
+   "checkout": 10.1757
+  },
+  "L4": {
+   "checkout": 7.6895
+  }
+ },
+ "fleet": {
+  "nodes_for_rate": {
+   "L0": 1,
+   "L1": 1,
+   "L2": 1,
+   "L3": 2,
+   "L4": 3,
+   "L5": 3,
+   "L6_15x": 2,
+   "BURST": 2
+  },
+  "fleet": {
+   "3": {
+    "desired": 3,
+    "in_service": [
+     "i-06531d84b4a4d6a75",
+     "i-0686b5d3010425d66",
+     "i-09f0a24d02d4aad5b"
+    ]
+   }
+  },
+  "per_node_rps": 109.96
+ }
+}

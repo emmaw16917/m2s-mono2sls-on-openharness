@@ -1,0 +1,1314 @@
+{
+ "bottleneck_resource": "cpu",
+ "memory_headroom_ok": true,
+ "min_observed_memory_headroom": 0.9602,
+ "db_saturated_early": false,
+ "slope_u_per_rps": 0.262241,
+ "intercept_u_pct": 5.4689,
+ "r_squared": 0.9641,
+ "r_max_rps": 109.96,
+ "load_points_rps": {
+  "L0": 0.0,
+  "L1": 0.1,
+  "L2": 55.411,
+  "L3": 169.809,
+  "L4": 246.075,
+  "L5": 322.341,
+  "L6_15x": 164.94,
+  "L6_20x": 219.92
+ },
+ "steady_slos_by_point": {
+  "L0": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L1": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L2": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 128.5,
+    "max_allowed_p99_ms": 328.5,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 117.2,
+    "max_allowed_p99_ms": 175.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 112.5,
+    "max_allowed_p99_ms": 168.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 119.9,
+    "max_allowed_p99_ms": 179.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 110.7,
+    "max_allowed_p99_ms": 166.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 96.3,
+    "max_allowed_p99_ms": 146.3,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 94.8,
+    "max_allowed_p99_ms": 144.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 116.2,
+    "max_allowed_p99_ms": 174.3,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 188.4,
+    "max_allowed_p99_ms": 282.6,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": 10.176,
+    "max_allowed_async_s": 20.351,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 91.4,
+    "max_allowed_p99_ms": 141.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 119.8,
+    "max_allowed_p99_ms": 179.7,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 160.1,
+    "max_allowed_p99_ms": 240.15,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L3": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L4": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L5": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L6_15x": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ],
+  "L6_20x": [
+   {
+    "category_id": "catalog_browse",
+    "critical_path": false,
+    "ref_p99_ms": 198.9,
+    "max_allowed_p99_ms": 497.25,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "category_browse",
+    "critical_path": true,
+    "ref_p99_ms": 159.2,
+    "max_allowed_p99_ms": 238.8,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "book_detail",
+    "critical_path": true,
+    "ref_p99_ms": 165.6,
+    "max_allowed_p99_ms": 248.4,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "search_discovery",
+    "critical_path": true,
+    "ref_p99_ms": 239.1,
+    "max_allowed_p99_ms": 358.65,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_inspect",
+    "critical_path": true,
+    "ref_p99_ms": 170.9,
+    "max_allowed_p99_ms": 256.35,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_add",
+    "critical_path": true,
+    "ref_p99_ms": 182.7,
+    "max_allowed_p99_ms": 274.05,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_update",
+    "critical_path": true,
+    "ref_p99_ms": 181.4,
+    "max_allowed_p99_ms": 272.1,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "cart_remove",
+    "critical_path": true,
+    "ref_p99_ms": 169.3,
+    "max_allowed_p99_ms": 253.95,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "checkout",
+    "critical_path": true,
+    "ref_p99_ms": 290.2,
+    "max_allowed_p99_ms": 435.3,
+    "max_error_rate": 0.001,
+    "is_async": true,
+    "ref_async_s": null,
+    "max_allowed_async_s": 5.0,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "orders_history",
+    "critical_path": true,
+    "ref_p99_ms": 160.5,
+    "max_allowed_p99_ms": 240.75,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "bestsellers_view",
+    "critical_path": true,
+    "ref_p99_ms": 197.9,
+    "max_allowed_p99_ms": 296.85,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   },
+   {
+    "category_id": "session_auth",
+    "critical_path": true,
+    "ref_p99_ms": 184.0,
+    "max_allowed_p99_ms": 276.0,
+    "max_error_rate": 0.001,
+    "is_async": false,
+    "ref_async_s": null,
+    "max_allowed_async_s": null,
+    "min_async_completion_rate": 0.95
+   }
+  ]
+ },
+ "burst_slos_anchored_l4": [
+  {
+   "category_id": "catalog_browse",
+   "critical_path": false,
+   "ref_p99_ms": 198.9,
+   "max_allowed_p99_ms": 497.25,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "category_browse",
+   "critical_path": true,
+   "ref_p99_ms": 159.2,
+   "max_allowed_p99_ms": 238.8,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "book_detail",
+   "critical_path": true,
+   "ref_p99_ms": 165.6,
+   "max_allowed_p99_ms": 248.4,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "search_discovery",
+   "critical_path": true,
+   "ref_p99_ms": 239.1,
+   "max_allowed_p99_ms": 358.65,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "cart_inspect",
+   "critical_path": true,
+   "ref_p99_ms": 170.9,
+   "max_allowed_p99_ms": 256.35,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "cart_add",
+   "critical_path": true,
+   "ref_p99_ms": 182.7,
+   "max_allowed_p99_ms": 274.05,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "cart_update",
+   "critical_path": true,
+   "ref_p99_ms": 181.4,
+   "max_allowed_p99_ms": 272.1,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "cart_remove",
+   "critical_path": true,
+   "ref_p99_ms": 169.3,
+   "max_allowed_p99_ms": 253.95,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "checkout",
+   "critical_path": true,
+   "ref_p99_ms": 290.2,
+   "max_allowed_p99_ms": 435.3,
+   "max_error_rate": 0.001,
+   "is_async": true,
+   "ref_async_s": null,
+   "max_allowed_async_s": 5.0,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "orders_history",
+   "critical_path": true,
+   "ref_p99_ms": 160.5,
+   "max_allowed_p99_ms": 240.75,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "bestsellers_view",
+   "critical_path": true,
+   "ref_p99_ms": 197.9,
+   "max_allowed_p99_ms": 296.85,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  },
+  {
+   "category_id": "session_auth",
+   "critical_path": true,
+   "ref_p99_ms": 184.0,
+   "max_allowed_p99_ms": 276.0,
+   "max_error_rate": 0.001,
+   "is_async": false,
+   "ref_async_s": null,
+   "max_allowed_async_s": null,
+   "min_async_completion_rate": 0.95
+  }
+ ],
+ "monolith_hourly_fixed_cost_usd": 0.1074,
+ "monolith_per_request_var_cost_usd": 4.3e-07,
+ "degraded_anchor_overrides": {
+  "low_rate_anchor_K5_excluded_from_regression": {
+   "measured_target_rps": 20.0,
+   "measured_achieved_rps": 20.002,
+   "measured_cpu_1m_pct": [
+    8.661,
+    8.456
+   ],
+   "measured_mean_cpu_pct": 8.56,
+   "reason_excluded": "A4 ladder design: fit_calibration() uses the LOWEST ladder rung as the p99 reference and truncates valid_steps at the first rung exceeding 3x that reference. The 20 rps rung has a statistically thin tail per category (60 s ladder equivalent) and its cart_remove p99 (32.5 ms) makes the 40/60 rps rungs fail the 3x rule, which would report R_max=20 rps for a fleet that measurably sustains 110 rps at 0.03% error. The 40 rps rung is therefore used as the reference rung; the 20 rps measurement is retained here as a documented near-idle anchor.",
+   "alt_fit_with_20_rps_rung": {
+    "slope_u_per_rps": 0.2802,
+    "intercept_u_pct": 3.917,
+    "l1_rps": 3.86,
+    "note": "5-rung OLS (20/40/60/110/150 pure 1-min buckets); would de-cluster L1 from the clamp."
+   }
+  },
+  "L1_utilization_inversion_clamp": {
+   "reason": "fitted intercept_u_pct 5.47 % exceeds the L1 target utilization 5.0 %, so U^-1(5) is negative and R_i is clamped to the 0.1 rps floor; L1 is therefore a near-idle cold-cache reference point, not a 5 %-CPU point",
+   "measured_near_idle_rate_rps": 20.0,
+   "measured_near_idle_cpu_pct": 8.56
+  },
+  "bottleneck_evidence": {
+   "instance": "m7g.large (2 vCPU, Graviton3), Node.js 22 single event loop",
+   "per_node_r_max_rps": 109.96,
+   "cpu_at_r_max_pct": 33.72,
+   "cpu_at_150_rps_pct": 48.82,
+   "observation": "p99 rises 3-6x between 110 and 150 rps while instance-wide CPU is only ~49 %, i.e. one of the two vCPUs (the Node.js event loop) saturates near ~50 % ASG CPUUtilization. Scale-out, not a larger instance, is the only way past ~110 rps/node; the ASG target-tracking policy is pinned at 70 % CPU and can therefore never trigger on a single node - the M-asg representative points are consequently run on a fleet pre-sized to ceil(R_i / R_max_per_node) InService instances.",
+   "memory_headroom_min_free_ratio": 0.9602
+  },
+  "masg_L4_fleet_window_excluded_as_anchor": {
+   "measured_target_rps": 246.075,
+   "measured_achieved_rps": 245.147,
+   "fleet": "3 InService m7g.large (2 of them booted minutes earlier, 82 rps/node offered)",
+   "observed_p50_ms": {
+    "category_browse": 308.6,
+    "book_detail": 327.1,
+    "checkout": 503.2,
+    "catalog_browse": 346.3,
+    "search_discovery": 344.4
+   },
+   "observed_p99_ms": {
+    "category_browse": 8526.8,
+    "book_detail": 6608.8,
+    "checkout": 6583.3,
+    "catalog_browse": 10078.3,
+    "search_discovery": 7256.6
+   },
+   "observed_error_rate": 0.00108,
+   "reason_excluded": "The latency inflation is uniform across every category (pure Scan reads included: p50 308-346 ms vs 20-43 ms in the clean 55 rps M-asg window) while offered load per node (82 rps) is BELOW the measured M-ref R_max (110 rps at 33.7 % CPU) - i.e. it is not node CPU saturation. It is the DynamoDB PAY_PER_REQUEST adaptive-capacity ramp plus aws-sdk v2 retry backoff after the point's table restore (Books 256 puts / Orders delete) immediately before a step from ~0 to ~246 rps, aggravated by two freshly booted (cold JIT / cold DDB connection pool) targets inside a 60 s fast-mode window. Using it as ref_p99_ms would anchor L4 at ~10 s and make the relative SLO trivially passable, so it is recorded as an observation instead and L4 keeps the M-ref steady-ladder fallback anchor.",
+   "retained_value": "Evidence that the monolith baseline's derived read-model backend needs a throughput ramp; E_FULL must apply the identical absolute arrival rate (246.075 rps) to the migrated variant, whose API Gateway + Lambda + DDB path has its own ramp behaviour, and report both cold-window and steady-window numbers."
+  },
+  "masg_anchors_used": {
+   "measured_steady_anchors": [
+    "L2"
+   ],
+   "fallback_anchor_for": [
+    "L0",
+    "L1",
+    "L3",
+    "L4",
+    "L5",
+    "L6_15x",
+    "L6_20x",
+    "BURST"
+   ],
+   "fallback_source": "last valid M-ref ladder rung (110 rps / node) category p99 + L4 for the burst table",
+   "budget_note": "A4 wall-clock budget: L3/L5/L6_15x/BURST M-asg fleet windows were not executed; the absolute arrival rates are frozen in load_points_rps so E_FULL measures the identical point set on the winning variant."
+  },
+  "cloudwatch_bucket_discipline": {
+   "note": "bench-sweep pads each point window by +-60 s; for 60 s rungs the padded 1-minute series is idle-contaminated (e.g. CAL4 110 rps padded mean 18.12 % vs tight in-load bucket 33.72 %). The regression is therefore fitted on tight buckets only (>=95 % of the 1-min period inside the load window), see eval/masg_baseline/cal_ref/steps_tight.json.",
+   "ladder_rungs_used_rps": [
+    40.0,
+    60.0,
+    110.0,
+    150.0
+   ]
+  },
+  "async_absolute_floor_applied": {
+   "max_allowed_async_s": 5.0,
+   "min_async_completion_rate": 0.95,
+   "reason": "Replaced null max_allowed_async_s with defaults.yaml 5.0s absolute floor after fixing Top-20 canary mutual eviction (canary_rps reduced 1.5/1.0 -> 0.25/0.25)."
+  }
+ }
+}

@@ -1,0 +1,2306 @@
+[
+ {
+  "id": "book-001",
+  "name": "Modern Storage Stacks Notes for Engineers",
+  "author": "Martin Kleppmann",
+  "category": "systems",
+  "price": 65.15,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/systems/001.jpg"
+ },
+ {
+  "id": "book-002",
+  "name": "Foundations of DynamoDB with Real Telemetry",
+  "author": "Yuki Tanaka",
+  "category": "database",
+  "price": 152.11,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/database/002.jpg"
+ },
+ {
+  "id": "book-003",
+  "name": "Internals of OLAP Cubes A Field Guide",
+  "author": "Kelsey Hightower",
+  "category": "database",
+  "price": 81.04,
+  "rating": 5.0,
+  "cover": "https://covers.bench.local/database/003.jpg"
+ },
+ {
+  "id": "book-004",
+  "name": "Minimal Serverless Playbook",
+  "author": "Martin Kleppmann",
+  "category": "cloud-architecture",
+  "price": 151.56,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/cloud-architecture/004.jpg"
+ },
+ {
+  "id": "book-005",
+  "name": "Designing GitOps Deep Dive",
+  "author": "Ivan Petrov",
+  "category": "devops",
+  "price": 63.11,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/devops/005.jpg"
+ },
+ {
+  "id": "book-006",
+  "name": "Effective Load Balancing Playbook",
+  "author": "Marc Brooker",
+  "category": "cloud-architecture",
+  "price": 186.78,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/cloud-architecture/006.jpg"
+ },
+ {
+  "id": "book-007",
+  "name": "Designing Node.js The Long Way Home",
+  "author": "Barbara Liskov",
+  "category": "programming",
+  "price": 176.44,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/programming/007.jpg"
+ },
+ {
+  "id": "book-008",
+  "name": "Foundations of Model Serving from Scratch",
+  "author": "Irene Zhang",
+  "category": "ai-ml",
+  "price": 21.25,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/ai-ml/008.jpg"
+ },
+ {
+  "id": "book-009",
+  "name": "Observability-Driven CI/CD Patterns and Anti-Patterns",
+  "author": "Yuki Tanaka",
+  "category": "devops",
+  "price": 110.45,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/devops/009.jpg"
+ },
+ {
+  "id": "book-010",
+  "name": "Securing Kernel Bypass with Real Telemetry",
+  "author": "Kelsey Hightower",
+  "category": "systems",
+  "price": 139.81,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/systems/010.jpg"
+ },
+ {
+  "id": "book-011",
+  "name": "Event-Driven SLO Design Case Studies",
+  "author": "Nicholas C. Zakas",
+  "category": "devops",
+  "price": 87.24,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/devops/011.jpg"
+ },
+ {
+  "id": "book-012",
+  "name": "Real-World Kotlin Case Studies",
+  "author": "Lena Fischer",
+  "category": "programming",
+  "price": 161.26,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/programming/012.jpg"
+ },
+ {
+  "id": "book-013",
+  "name": "Advanced Chaos Testing from Scratch",
+  "author": "Erich Gamma",
+  "category": "devops",
+  "price": 149.87,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/devops/013.jpg"
+ },
+ {
+  "id": "book-014",
+  "name": "Designing Audit Logging at Scale",
+  "author": "Grace Okafor",
+  "category": "security",
+  "price": 52.3,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/security/014.jpg"
+ },
+ {
+  "id": "book-015",
+  "name": "Event-Driven JavaScript Handbook",
+  "author": "Huxhorn Zhao",
+  "category": "programming",
+  "price": 69.88,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/programming/015.jpg"
+ },
+ {
+  "id": "book-016",
+  "name": "Concurrency-Safe Feature Stores Beyond the Happy Path",
+  "author": "Grace Okafor",
+  "category": "ai-ml",
+  "price": 151.35,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/ai-ml/016.jpg"
+ },
+ {
+  "id": "book-017",
+  "name": "Concurrency-Safe Batch Processing with Real Telemetry",
+  "author": "Huxhorn Zhao",
+  "category": "computer-history",
+  "price": 103.85,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/computer-history/017.jpg"
+ },
+ {
+  "id": "book-018",
+  "name": "Profiling Networking Stacks A Field Guide",
+  "author": "Mei-Ling Chen",
+  "category": "systems",
+  "price": 111.46,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/systems/018.jpg"
+ },
+ {
+  "id": "book-019",
+  "name": "Securing Vector Search from Scratch",
+  "author": "Lena Fischer",
+  "category": "ai-ml",
+  "price": 34.93,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/ai-ml/019.jpg"
+ },
+ {
+  "id": "book-020",
+  "name": "Modern Compilers Case Studies",
+  "author": "Nora Halvorsen",
+  "category": "programming",
+  "price": 16.03,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/programming/020.jpg"
+ },
+ {
+  "id": "book-021",
+  "name": "Minimal Zero Trust Deep Dive",
+  "author": "Lena Fischer",
+  "category": "security",
+  "price": 166.82,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/security/021.jpg"
+ },
+ {
+  "id": "book-022",
+  "name": "Modern Compilers Notes for Engineers",
+  "author": "Leslie Lamport",
+  "category": "programming",
+  "price": 167.81,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/programming/022.jpg"
+ },
+ {
+  "id": "book-023",
+  "name": "Resilient GitOps A Field Guide",
+  "author": "Irene Zhang",
+  "category": "devops",
+  "price": 140.76,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/devops/023.jpg"
+ },
+ {
+  "id": "book-024",
+  "name": "Cost-Aware Replication Handbook",
+  "author": "Ivan Petrov",
+  "category": "database",
+  "price": 27.08,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/database/024.jpg"
+ },
+ {
+  "id": "book-025",
+  "name": "Resilient Zero Trust Beyond the Happy Path",
+  "author": "Kelsey Hightower",
+  "category": "security",
+  "price": 138.54,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/security/025.jpg"
+ },
+ {
+  "id": "book-026",
+  "name": "Advanced JavaScript Beyond the Happy Path",
+  "author": "Huxhorn Zhao",
+  "category": "programming",
+  "price": 147.9,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/programming/026.jpg"
+ },
+ {
+  "id": "book-027",
+  "name": "Advanced Scripting Case Studies",
+  "author": "Erich Gamma",
+  "category": "programming",
+  "price": 125.08,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/programming/027.jpg"
+ },
+ {
+  "id": "book-028",
+  "name": "Securing MLOps Handbook",
+  "author": "Rafael Costa",
+  "category": "ai-ml",
+  "price": 122.3,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/ai-ml/028.jpg"
+ },
+ {
+  "id": "book-029",
+  "name": "Essential Personal Computing A Field Guide",
+  "author": "Daniel Winter",
+  "category": "computer-history",
+  "price": 183.22,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/computer-history/029.jpg"
+ },
+ {
+  "id": "book-030",
+  "name": "Advanced LSM Trees Handbook",
+  "author": "Irene Zhang",
+  "category": "database",
+  "price": 118.75,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/database/030.jpg"
+ },
+ {
+  "id": "book-031",
+  "name": "Concurrency-Safe Encryption at Rest Beyond the Happy Path",
+  "author": "Lena Fischer",
+  "category": "security",
+  "price": 33.72,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/security/031.jpg"
+ },
+ {
+  "id": "book-032",
+  "name": "Resilient Recommendation Engines Beyond the Happy Path",
+  "author": "Sofia Ndiaye",
+  "category": "ai-ml",
+  "price": 27.87,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/ai-ml/032.jpg"
+ },
+ {
+  "id": "book-033",
+  "name": "Cost-Aware Chaos Testing The Long Way Home",
+  "author": "Amara Singh",
+  "category": "devops",
+  "price": 53.9,
+  "rating": 5.0,
+  "cover": "https://covers.bench.local/devops/033.jpg"
+ },
+ {
+  "id": "book-034",
+  "name": "Designing Microservices A Field Guide",
+  "author": "Priya Raghavan",
+  "category": "cloud-architecture",
+  "price": 169.06,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/cloud-architecture/034.jpg"
+ },
+ {
+  "id": "book-035",
+  "name": "Modern Observability with Real Telemetry",
+  "author": "Ivan Petrov",
+  "category": "devops",
+  "price": 136.82,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/devops/035.jpg"
+ },
+ {
+  "id": "book-036",
+  "name": "Foundations of Supply Chain Patterns and Anti-Patterns",
+  "author": "Ivan Petrov",
+  "category": "security",
+  "price": 112.52,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/security/036.jpg"
+ },
+ {
+  "id": "book-037",
+  "name": "Minimal Infrastructure as Code Case Studies",
+  "author": "Rafael Costa",
+  "category": "devops",
+  "price": 84.04,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/devops/037.jpg"
+ },
+ {
+  "id": "book-038",
+  "name": "Event-Driven Microservices Handbook",
+  "author": "Martin Kleppmann",
+  "category": "cloud-architecture",
+  "price": 135.27,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/cloud-architecture/038.jpg"
+ },
+ {
+  "id": "book-039",
+  "name": "Practical Load Balancing Patterns and Anti-Patterns",
+  "author": "Lena Fischer",
+  "category": "cloud-architecture",
+  "price": 88.01,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/cloud-architecture/039.jpg"
+ },
+ {
+  "id": "book-040",
+  "name": "Modern Open Source Movement Beyond the Happy Path",
+  "author": "Pat Helland",
+  "category": "computer-history",
+  "price": 38.19,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/computer-history/040.jpg"
+ },
+ {
+  "id": "book-041",
+  "name": "Practical Encryption at Rest The Long Way Home",
+  "author": "Erich Gamma",
+  "category": "security",
+  "price": 155.67,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/security/041.jpg"
+ },
+ {
+  "id": "book-042",
+  "name": "Scaling Event Sourcing Handbook",
+  "author": "Nora Halvorsen",
+  "category": "cloud-architecture",
+  "price": 128.76,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/cloud-architecture/042.jpg"
+ },
+ {
+  "id": "book-043",
+  "name": "Scaling OLAP Cubes Patterns and Anti-Patterns",
+  "author": "Martin Kleppmann",
+  "category": "database",
+  "price": 120.38,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/database/043.jpg"
+ },
+ {
+  "id": "book-044",
+  "name": "Scaling Networking Stacks from Scratch",
+  "author": "Jonas Berg",
+  "category": "systems",
+  "price": 122.93,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/systems/044.jpg"
+ },
+ {
+  "id": "book-045",
+  "name": "Securing DynamoDB in Production",
+  "author": "Marc Brooker",
+  "category": "database",
+  "price": 67.33,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/database/045.jpg"
+ },
+ {
+  "id": "book-046",
+  "name": "Resilient Scripting Case Studies",
+  "author": "Erich Gamma",
+  "category": "programming",
+  "price": 131.08,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/programming/046.jpg"
+ },
+ {
+  "id": "book-047",
+  "name": "Concurrency-Safe Kotlin Patterns and Anti-Patterns",
+  "author": "Pat Helland",
+  "category": "programming",
+  "price": 107.4,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/programming/047.jpg"
+ },
+ {
+  "id": "book-048",
+  "name": "Cost-Aware JWT Hardening from Scratch",
+  "author": "Tomás Delgado",
+  "category": "security",
+  "price": 161.69,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/security/048.jpg"
+ },
+ {
+  "id": "book-049",
+  "name": "Cost-Aware TypeScript Patterns and Anti-Patterns",
+  "author": "Tomás Delgado",
+  "category": "programming",
+  "price": 14.3,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/programming/049.jpg"
+ },
+ {
+  "id": "book-050",
+  "name": "Rethinking SLO Design Patterns and Anti-Patterns",
+  "author": "Daniel Winter",
+  "category": "devops",
+  "price": 188.06,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/devops/050.jpg"
+ },
+ {
+  "id": "book-051",
+  "name": "Advanced Audit Logging with Real Telemetry",
+  "author": "Lena Fischer",
+  "category": "security",
+  "price": 147.7,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/security/051.jpg"
+ },
+ {
+  "id": "book-052",
+  "name": "Minimal Encryption at Rest in Production",
+  "author": "Nicholas C. Zakas",
+  "category": "security",
+  "price": 36.99,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/security/052.jpg"
+ },
+ {
+  "id": "book-053",
+  "name": "Advanced PostgreSQL from Scratch",
+  "author": "Rafael Costa",
+  "category": "database",
+  "price": 87.41,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/database/053.jpg"
+ },
+ {
+  "id": "book-054",
+  "name": "Mastering Rust Lessons from Outages",
+  "author": "Werner Vogels",
+  "category": "programming",
+  "price": 15.16,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/programming/054.jpg"
+ },
+ {
+  "id": "book-055",
+  "name": "Profiling Inference Cost Beyond the Happy Path",
+  "author": "Mei-Ling Chen",
+  "category": "ai-ml",
+  "price": 19.05,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/ai-ml/055.jpg"
+ },
+ {
+  "id": "book-056",
+  "name": "Profiling Fine-Tuning Patterns and Anti-Patterns",
+  "author": "Yuki Tanaka",
+  "category": "ai-ml",
+  "price": 85.65,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/ai-ml/056.jpg"
+ },
+ {
+  "id": "book-057",
+  "name": "Designing Go The Long Way Home",
+  "author": "Daniel Winter",
+  "category": "programming",
+  "price": 105.85,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/programming/057.jpg"
+ },
+ {
+  "id": "book-058",
+  "name": "Rethinking Fine-Tuning A Field Guide",
+  "author": "Pat Helland",
+  "category": "ai-ml",
+  "price": 88.65,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/ai-ml/058.jpg"
+ },
+ {
+  "id": "book-059",
+  "name": "Foundations of Python Deep Dive",
+  "author": "Martin Kleppmann",
+  "category": "programming",
+  "price": 145.95,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/programming/059.jpg"
+ },
+ {
+  "id": "book-060",
+  "name": "Real-World C++ Case Studies",
+  "author": "Barbara Liskov",
+  "category": "programming",
+  "price": 160.72,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/programming/060.jpg"
+ },
+ {
+  "id": "book-061",
+  "name": "Resilient Hypertext with Real Telemetry",
+  "author": "Nora Halvorsen",
+  "category": "computer-history",
+  "price": 93.49,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/computer-history/061.jpg"
+ },
+ {
+  "id": "book-062",
+  "name": "Foundations of Model Serving Beyond the Happy Path",
+  "author": "Nicholas C. Zakas",
+  "category": "ai-ml",
+  "price": 162.15,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/ai-ml/062.jpg"
+ },
+ {
+  "id": "book-063",
+  "name": "Cost-Aware Embeddings with Real Telemetry",
+  "author": "Kelsey Hightower",
+  "category": "ai-ml",
+  "price": 155.2,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/ai-ml/063.jpg"
+ },
+ {
+  "id": "book-064",
+  "name": "Resilient Compilers A Field Guide",
+  "author": "Erich Gamma",
+  "category": "programming",
+  "price": 138.71,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/programming/064.jpg"
+ },
+ {
+  "id": "book-065",
+  "name": "Securing OWASP Risks from Scratch",
+  "author": "Ivan Petrov",
+  "category": "security",
+  "price": 18.44,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/security/065.jpg"
+ },
+ {
+  "id": "book-066",
+  "name": "Scaling DynamoDB Patterns and Anti-Patterns",
+  "author": "Adrian Colyer",
+  "category": "database",
+  "price": 55.88,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/database/066.jpg"
+ },
+ {
+  "id": "book-067",
+  "name": "Practical OWASP Risks Beyond the Happy Path",
+  "author": "Leslie Lamport",
+  "category": "security",
+  "price": 51.45,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/security/067.jpg"
+ },
+ {
+  "id": "book-068",
+  "name": "Rethinking PostgreSQL Patterns and Anti-Patterns",
+  "author": "Grace Okafor",
+  "category": "database",
+  "price": 74.4,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/database/068.jpg"
+ },
+ {
+  "id": "book-069",
+  "name": "Minimal LSM Trees with Real Telemetry",
+  "author": "Rafael Costa",
+  "category": "database",
+  "price": 182.06,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/database/069.jpg"
+ },
+ {
+  "id": "book-070",
+  "name": "Observability-Driven Distributed Clocks Notes for Engineers",
+  "author": "Ivan Petrov",
+  "category": "systems",
+  "price": 63.49,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/systems/070.jpg"
+ },
+ {
+  "id": "book-071",
+  "name": "Securing Event Sourcing with Real Telemetry",
+  "author": "Priya Raghavan",
+  "category": "cloud-architecture",
+  "price": 133.65,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/cloud-architecture/071.jpg"
+ },
+ {
+  "id": "book-072",
+  "name": "Minimal Open Source Movement Case Studies",
+  "author": "Robert C. Martin",
+  "category": "computer-history",
+  "price": 178.11,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/computer-history/072.jpg"
+ },
+ {
+  "id": "book-073",
+  "name": "Foundations of Runbooks Lessons from Outages",
+  "author": "Mei-Ling Chen",
+  "category": "devops",
+  "price": 40.51,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/devops/073.jpg"
+ },
+ {
+  "id": "book-074",
+  "name": "Cost-Aware Gradient Descent Playbook",
+  "author": "Peter Naur",
+  "category": "ai-ml",
+  "price": 42.35,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/ai-ml/074.jpg"
+ },
+ {
+  "id": "book-075",
+  "name": "Advanced Embeddings Lessons from Outages",
+  "author": "Peter Naur",
+  "category": "ai-ml",
+  "price": 176.75,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/ai-ml/075.jpg"
+ },
+ {
+  "id": "book-076",
+  "name": "Minimal Open Source Movement A Field Guide",
+  "author": "Daniel Winter",
+  "category": "computer-history",
+  "price": 10.81,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/computer-history/076.jpg"
+ },
+ {
+  "id": "book-077",
+  "name": "Securing Gradient Descent at Scale",
+  "author": "Nora Halvorsen",
+  "category": "ai-ml",
+  "price": 18.7,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/ai-ml/077.jpg"
+ },
+ {
+  "id": "book-078",
+  "name": "Foundations of Kubernetes with Real Telemetry",
+  "author": "Amara Singh",
+  "category": "devops",
+  "price": 82.69,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/devops/078.jpg"
+ },
+ {
+  "id": "book-079",
+  "name": "Real-World Serverless Deep Dive",
+  "author": "Adrian Colyer",
+  "category": "cloud-architecture",
+  "price": 115.07,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/cloud-architecture/079.jpg"
+ },
+ {
+  "id": "book-080",
+  "name": "Concurrency-Safe Python from Scratch",
+  "author": "Irene Zhang",
+  "category": "programming",
+  "price": 83.11,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/programming/080.jpg"
+ },
+ {
+  "id": "book-081",
+  "name": "Designing Encryption at Rest Notes for Engineers",
+  "author": "Nicholas C. Zakas",
+  "category": "security",
+  "price": 39.16,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/security/081.jpg"
+ },
+ {
+  "id": "book-082",
+  "name": "Mastering Elixir Handbook",
+  "author": "Werner Vogels",
+  "category": "programming",
+  "price": 145.93,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/programming/082.jpg"
+ },
+ {
+  "id": "book-083",
+  "name": "Securing Algorithms in Production",
+  "author": "Peter Naur",
+  "category": "programming",
+  "price": 13.69,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/programming/083.jpg"
+ },
+ {
+  "id": "book-084",
+  "name": "Observability-Driven GitOps Beyond the Happy Path",
+  "author": "Yuki Tanaka",
+  "category": "devops",
+  "price": 132.08,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/devops/084.jpg"
+ },
+ {
+  "id": "book-085",
+  "name": "Effective Open Source Movement Patterns and Anti-Patterns",
+  "author": "Ivan Petrov",
+  "category": "computer-history",
+  "price": 124.77,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/computer-history/085.jpg"
+ },
+ {
+  "id": "book-086",
+  "name": "Internals of Observability Notes for Engineers",
+  "author": "Nicholas C. Zakas",
+  "category": "devops",
+  "price": 153.93,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/devops/086.jpg"
+ },
+ {
+  "id": "book-087",
+  "name": "Profiling Mainframe Era in Production",
+  "author": "Werner Vogels",
+  "category": "computer-history",
+  "price": 172.29,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/computer-history/087.jpg"
+ },
+ {
+  "id": "book-088",
+  "name": "Cost-Aware Memory Models from Scratch",
+  "author": "Cindy Sridharan",
+  "category": "systems",
+  "price": 113.75,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/systems/088.jpg"
+ },
+ {
+  "id": "book-089",
+  "name": "Observability-Driven Elixir with Real Telemetry",
+  "author": "Sofia Ndiaye",
+  "category": "programming",
+  "price": 114.81,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/programming/089.jpg"
+ },
+ {
+  "id": "book-090",
+  "name": "Resilient Data Modeling in Production",
+  "author": "BYVoid",
+  "category": "database",
+  "price": 41.81,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/database/090.jpg"
+ },
+ {
+  "id": "book-091",
+  "name": "Cost-Aware Distributed Clocks Beyond the Happy Path",
+  "author": "Nora Halvorsen",
+  "category": "systems",
+  "price": 28.99,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/systems/091.jpg"
+ },
+ {
+  "id": "book-092",
+  "name": "Essential Microservices with Real Telemetry",
+  "author": "Rafael Costa",
+  "category": "cloud-architecture",
+  "price": 99.2,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/cloud-architecture/092.jpg"
+ },
+ {
+  "id": "book-093",
+  "name": "Profiling Kubernetes from Scratch",
+  "author": "Priya Raghavan",
+  "category": "devops",
+  "price": 67.98,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/devops/093.jpg"
+ },
+ {
+  "id": "book-094",
+  "name": "Scaling Elixir A Field Guide",
+  "author": "Sofia Ndiaye",
+  "category": "programming",
+  "price": 70.6,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/programming/094.jpg"
+ },
+ {
+  "id": "book-095",
+  "name": "Modern Kotlin Deep Dive",
+  "author": "Mei-Ling Chen",
+  "category": "programming",
+  "price": 70.68,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/programming/095.jpg"
+ },
+ {
+  "id": "book-096",
+  "name": "Real-World DynamoDB A Field Guide",
+  "author": "Lena Fischer",
+  "category": "database",
+  "price": 110.09,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/database/096.jpg"
+ },
+ {
+  "id": "book-097",
+  "name": "Mastering JavaScript Case Studies",
+  "author": "Adrian Colyer",
+  "category": "programming",
+  "price": 120.75,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/programming/097.jpg"
+ },
+ {
+  "id": "book-098",
+  "name": "Modern API Gateways from Scratch",
+  "author": "Robert C. Martin",
+  "category": "cloud-architecture",
+  "price": 60.48,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/cloud-architecture/098.jpg"
+ },
+ {
+  "id": "book-099",
+  "name": "Event-Driven Kubernetes at Scale",
+  "author": "Yuki Tanaka",
+  "category": "devops",
+  "price": 111.12,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/devops/099.jpg"
+ },
+ {
+  "id": "book-100",
+  "name": "Rethinking LSM Trees Playbook",
+  "author": "Amara Singh",
+  "category": "database",
+  "price": 53.13,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/database/100.jpg"
+ },
+ {
+  "id": "book-101",
+  "name": "Designing Gradient Descent Playbook",
+  "author": "Lena Fischer",
+  "category": "ai-ml",
+  "price": 167.55,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/ai-ml/101.jpg"
+ },
+ {
+  "id": "book-102",
+  "name": "Designing Operating Systems The Long Way Home",
+  "author": "Sofia Ndiaye",
+  "category": "systems",
+  "price": 185.83,
+  "rating": 5.0,
+  "cover": "https://covers.bench.local/systems/102.jpg"
+ },
+ {
+  "id": "book-103",
+  "name": "Mastering API Gateways The Long Way Home",
+  "author": "Nora Halvorsen",
+  "category": "cloud-architecture",
+  "price": 178.98,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/cloud-architecture/103.jpg"
+ },
+ {
+  "id": "book-104",
+  "name": "Effective Serverless The Long Way Home",
+  "author": "Amara Singh",
+  "category": "cloud-architecture",
+  "price": 123.95,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/cloud-architecture/104.jpg"
+ },
+ {
+  "id": "book-105",
+  "name": "Rethinking Secrets Management The Long Way Home",
+  "author": "Amara Singh",
+  "category": "security",
+  "price": 185.92,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/security/105.jpg"
+ },
+ {
+  "id": "book-106",
+  "name": "Securing Rust Deep Dive",
+  "author": "Erich Gamma",
+  "category": "programming",
+  "price": 16.57,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/programming/106.jpg"
+ },
+ {
+  "id": "book-107",
+  "name": "Concurrency-Safe Encryption at Rest A Field Guide",
+  "author": "Nicholas C. Zakas",
+  "category": "security",
+  "price": 115.65,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/security/107.jpg"
+ },
+ {
+  "id": "book-108",
+  "name": "Foundations of Cell Architecture Notes for Engineers",
+  "author": "Nora Halvorsen",
+  "category": "cloud-architecture",
+  "price": 126.52,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/cloud-architecture/108.jpg"
+ },
+ {
+  "id": "book-109",
+  "name": "Effective OWASP Risks Handbook",
+  "author": "Martin Kleppmann",
+  "category": "security",
+  "price": 69.41,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/security/109.jpg"
+ },
+ {
+  "id": "book-110",
+  "name": "Resilient Feature Stores with Real Telemetry",
+  "author": "Werner Vogels",
+  "category": "ai-ml",
+  "price": 56.43,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/ai-ml/110.jpg"
+ },
+ {
+  "id": "book-111",
+  "name": "Concurrency-Safe PostgreSQL A Field Guide",
+  "author": "Sofia Ndiaye",
+  "category": "database",
+  "price": 54.1,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/database/111.jpg"
+ },
+ {
+  "id": "book-112",
+  "name": "Internals of Twelve-Factor Services Beyond the Happy Path",
+  "author": "Priya Raghavan",
+  "category": "cloud-architecture",
+  "price": 155.05,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/cloud-architecture/112.jpg"
+ },
+ {
+  "id": "book-113",
+  "name": "Cost-Aware Deployment Pipelines Patterns and Anti-Patterns",
+  "author": "Werner Vogels",
+  "category": "devops",
+  "price": 74.03,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/devops/113.jpg"
+ },
+ {
+  "id": "book-114",
+  "name": "Effective Observability with Real Telemetry",
+  "author": "Nora Halvorsen",
+  "category": "devops",
+  "price": 37.7,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/devops/114.jpg"
+ },
+ {
+  "id": "book-115",
+  "name": "Essential Node.js The Long Way Home",
+  "author": "Erich Gamma",
+  "category": "programming",
+  "price": 148.26,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/programming/115.jpg"
+ },
+ {
+  "id": "book-116",
+  "name": "Observability-Driven Observability Lessons from Outages",
+  "author": "Priya Raghavan",
+  "category": "devops",
+  "price": 23.26,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/devops/116.jpg"
+ },
+ {
+  "id": "book-117",
+  "name": "Real-World Replication Beyond the Happy Path",
+  "author": "Ivan Petrov",
+  "category": "database",
+  "price": 141.68,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/database/117.jpg"
+ },
+ {
+  "id": "book-118",
+  "name": "Real-World Functional Programming Lessons from Outages",
+  "author": "Tomás Delgado",
+  "category": "programming",
+  "price": 70.64,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/programming/118.jpg"
+ },
+ {
+  "id": "book-119",
+  "name": "Practical Fine-Tuning Deep Dive",
+  "author": "Marc Brooker",
+  "category": "ai-ml",
+  "price": 116.78,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/ai-ml/119.jpg"
+ },
+ {
+  "id": "book-120",
+  "name": "Event-Driven C++ Deep Dive",
+  "author": "Jonas Berg",
+  "category": "programming",
+  "price": 103.1,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/programming/120.jpg"
+ },
+ {
+  "id": "book-121",
+  "name": "Practical Transactions A Field Guide",
+  "author": "Barbara Liskov",
+  "category": "database",
+  "price": 29.35,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/database/121.jpg"
+ },
+ {
+  "id": "book-122",
+  "name": "Securing Embeddings Beyond the Happy Path",
+  "author": "Marc Brooker",
+  "category": "ai-ml",
+  "price": 30.62,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/ai-ml/122.jpg"
+ },
+ {
+  "id": "book-123",
+  "name": "Securing Kubernetes at Scale",
+  "author": "Irene Zhang",
+  "category": "devops",
+  "price": 60.39,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/devops/123.jpg"
+ },
+ {
+  "id": "book-124",
+  "name": "Foundations of Elixir Deep Dive",
+  "author": "Marc Brooker",
+  "category": "programming",
+  "price": 121.29,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/programming/124.jpg"
+ },
+ {
+  "id": "book-125",
+  "name": "Real-World Encryption at Rest Notes for Engineers",
+  "author": "Adrian Colyer",
+  "category": "security",
+  "price": 58.04,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/security/125.jpg"
+ },
+ {
+  "id": "book-126",
+  "name": "Cost-Aware Kubernetes Beyond the Happy Path",
+  "author": "Priya Raghavan",
+  "category": "devops",
+  "price": 100.58,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/devops/126.jpg"
+ },
+ {
+  "id": "book-127",
+  "name": "Essential Replication Handbook",
+  "author": "Pat Helland",
+  "category": "database",
+  "price": 39.66,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/database/127.jpg"
+ },
+ {
+  "id": "book-128",
+  "name": "Effective Infrastructure as Code Case Studies",
+  "author": "Pat Helland",
+  "category": "devops",
+  "price": 106.21,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/devops/128.jpg"
+ },
+ {
+  "id": "book-129",
+  "name": "Resilient Java Beyond the Happy Path",
+  "author": "Daniel Winter",
+  "category": "programming",
+  "price": 186.71,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/programming/129.jpg"
+ },
+ {
+  "id": "book-130",
+  "name": "Essential Store-and-Forward Patterns and Anti-Patterns",
+  "author": "Huxhorn Zhao",
+  "category": "computer-history",
+  "price": 129.35,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/computer-history/130.jpg"
+ },
+ {
+  "id": "book-131",
+  "name": "Modern Memory Models with Real Telemetry",
+  "author": "Werner Vogels",
+  "category": "systems",
+  "price": 102.76,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/systems/131.jpg"
+ },
+ {
+  "id": "book-132",
+  "name": "Event-Driven SLO Design in Production",
+  "author": "Peter Naur",
+  "category": "devops",
+  "price": 64.77,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/devops/132.jpg"
+ },
+ {
+  "id": "book-133",
+  "name": "Foundations of Encryption at Rest with Real Telemetry",
+  "author": "Irene Zhang",
+  "category": "security",
+  "price": 143.01,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/security/133.jpg"
+ },
+ {
+  "id": "book-134",
+  "name": "Effective Multi-Region Failover Playbook",
+  "author": "Martin Kleppmann",
+  "category": "cloud-architecture",
+  "price": 34.77,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/cloud-architecture/134.jpg"
+ },
+ {
+  "id": "book-135",
+  "name": "Event-Driven Node.js Lessons from Outages",
+  "author": "Werner Vogels",
+  "category": "programming",
+  "price": 44.11,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/programming/135.jpg"
+ },
+ {
+  "id": "book-136",
+  "name": "Designing Rust from Scratch",
+  "author": "Nora Halvorsen",
+  "category": "programming",
+  "price": 25.91,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/programming/136.jpg"
+ },
+ {
+  "id": "book-137",
+  "name": "Internals of Batch Processing Deep Dive",
+  "author": "Marc Brooker",
+  "category": "computer-history",
+  "price": 83.67,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/computer-history/137.jpg"
+ },
+ {
+  "id": "book-138",
+  "name": "Modern Infrastructure as Code in Production",
+  "author": "Leslie Lamport",
+  "category": "devops",
+  "price": 61.33,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/devops/138.jpg"
+ },
+ {
+  "id": "book-139",
+  "name": "Minimal Operating Systems Handbook",
+  "author": "Pat Helland",
+  "category": "systems",
+  "price": 88.54,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/systems/139.jpg"
+ },
+ {
+  "id": "book-140",
+  "name": "Cost-Aware Deployment Pipelines at Scale",
+  "author": "Rafael Costa",
+  "category": "devops",
+  "price": 184.71,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/devops/140.jpg"
+ },
+ {
+  "id": "book-141",
+  "name": "Essential Java Case Studies",
+  "author": "Erich Gamma",
+  "category": "programming",
+  "price": 104.2,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/programming/141.jpg"
+ },
+ {
+  "id": "book-142",
+  "name": "Scaling Threat Modeling Case Studies",
+  "author": "Irene Zhang",
+  "category": "security",
+  "price": 14.94,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/security/142.jpg"
+ },
+ {
+  "id": "book-143",
+  "name": "Resilient Go in Production",
+  "author": "Randal E. Bryant",
+  "category": "programming",
+  "price": 49.05,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/programming/143.jpg"
+ },
+ {
+  "id": "book-144",
+  "name": "Resilient Sharding from Scratch",
+  "author": "Werner Vogels",
+  "category": "database",
+  "price": 51.5,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/database/144.jpg"
+ },
+ {
+  "id": "book-145",
+  "name": "Securing Penetration Testing Beyond the Happy Path",
+  "author": "Ivan Petrov",
+  "category": "security",
+  "price": 73.77,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/security/145.jpg"
+ },
+ {
+  "id": "book-146",
+  "name": "Modern SLO Design The Long Way Home",
+  "author": "BYVoid",
+  "category": "devops",
+  "price": 85.03,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/devops/146.jpg"
+ },
+ {
+  "id": "book-147",
+  "name": "Real-World Rust Lessons from Outages",
+  "author": "Grace Okafor",
+  "category": "programming",
+  "price": 48.76,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/programming/147.jpg"
+ },
+ {
+  "id": "book-148",
+  "name": "Profiling Networking Stacks Deep Dive",
+  "author": "Rafael Costa",
+  "category": "systems",
+  "price": 135.01,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/systems/148.jpg"
+ },
+ {
+  "id": "book-149",
+  "name": "Resilient Hypertext Lessons from Outages",
+  "author": "Nicholas C. Zakas",
+  "category": "computer-history",
+  "price": 63.52,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/computer-history/149.jpg"
+ },
+ {
+  "id": "book-150",
+  "name": "Designing Store-and-Forward Case Studies",
+  "author": "Mei-Ling Chen",
+  "category": "computer-history",
+  "price": 150.42,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/computer-history/150.jpg"
+ },
+ {
+  "id": "book-151",
+  "name": "Minimal Go Handbook",
+  "author": "Leslie Lamport",
+  "category": "programming",
+  "price": 100.76,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/programming/151.jpg"
+ },
+ {
+  "id": "book-152",
+  "name": "Advanced OLAP Cubes in Production",
+  "author": "Kelsey Hightower",
+  "category": "database",
+  "price": 98.36,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/database/152.jpg"
+ },
+ {
+  "id": "book-153",
+  "name": "Resilient Java Deep Dive",
+  "author": "Pat Helland",
+  "category": "programming",
+  "price": 25.68,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/programming/153.jpg"
+ },
+ {
+  "id": "book-154",
+  "name": "Observability-Driven Personal Computing from Scratch",
+  "author": "Peter Naur",
+  "category": "computer-history",
+  "price": 184.7,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/computer-history/154.jpg"
+ },
+ {
+  "id": "book-155",
+  "name": "Profiling Chaos Testing Beyond the Happy Path",
+  "author": "Grace Okafor",
+  "category": "devops",
+  "price": 179.14,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/devops/155.jpg"
+ },
+ {
+  "id": "book-156",
+  "name": "Minimal Cell Architecture Notes for Engineers",
+  "author": "BYVoid",
+  "category": "cloud-architecture",
+  "price": 56.62,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/cloud-architecture/156.jpg"
+ },
+ {
+  "id": "book-157",
+  "name": "Internals of JWT Hardening Case Studies",
+  "author": "Werner Vogels",
+  "category": "security",
+  "price": 54.93,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/security/157.jpg"
+ },
+ {
+  "id": "book-158",
+  "name": "Rethinking Twelve-Factor Services Notes for Engineers",
+  "author": "Priya Raghavan",
+  "category": "cloud-architecture",
+  "price": 68.31,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/cloud-architecture/158.jpg"
+ },
+ {
+  "id": "book-159",
+  "name": "Scaling Microservices Beyond the Happy Path",
+  "author": "Nicholas C. Zakas",
+  "category": "cloud-architecture",
+  "price": 136.88,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/cloud-architecture/159.jpg"
+ },
+ {
+  "id": "book-160",
+  "name": "Internals of Inference Cost at Scale",
+  "author": "Ivan Petrov",
+  "category": "ai-ml",
+  "price": 160.03,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/ai-ml/160.jpg"
+ },
+ {
+  "id": "book-161",
+  "name": "Scaling Compilers Case Studies",
+  "author": "Pat Helland",
+  "category": "programming",
+  "price": 143.82,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/programming/161.jpg"
+ },
+ {
+  "id": "book-162",
+  "name": "Minimal Vector Search Playbook",
+  "author": "Barbara Liskov",
+  "category": "ai-ml",
+  "price": 173.95,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/ai-ml/162.jpg"
+ },
+ {
+  "id": "book-163",
+  "name": "Real-World Go Lessons from Outages",
+  "author": "Sofia Ndiaye",
+  "category": "programming",
+  "price": 110.66,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/programming/163.jpg"
+ },
+ {
+  "id": "book-164",
+  "name": "Scaling Kernel Bypass Notes for Engineers",
+  "author": "BYVoid",
+  "category": "systems",
+  "price": 153.09,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/systems/164.jpg"
+ },
+ {
+  "id": "book-165",
+  "name": "Foundations of PostgreSQL with Real Telemetry",
+  "author": "Kelsey Hightower",
+  "category": "database",
+  "price": 160.61,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/database/165.jpg"
+ },
+ {
+  "id": "book-166",
+  "name": "Event-Driven Index Design A Field Guide",
+  "author": "Pat Helland",
+  "category": "database",
+  "price": 91.14,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/database/166.jpg"
+ },
+ {
+  "id": "book-167",
+  "name": "Rethinking Java in Production",
+  "author": "Leslie Lamport",
+  "category": "programming",
+  "price": 40.26,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/programming/167.jpg"
+ },
+ {
+  "id": "book-168",
+  "name": "Modern Python Case Studies",
+  "author": "Martin Kleppmann",
+  "category": "programming",
+  "price": 133.78,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/programming/168.jpg"
+ },
+ {
+  "id": "book-169",
+  "name": "Rethinking Twelve-Factor Services Playbook",
+  "author": "Martin Kleppmann",
+  "category": "cloud-architecture",
+  "price": 138.52,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/cloud-architecture/169.jpg"
+ },
+ {
+  "id": "book-170",
+  "name": "Designing Identity Federation Playbook",
+  "author": "Nora Halvorsen",
+  "category": "security",
+  "price": 165.57,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/security/170.jpg"
+ },
+ {
+  "id": "book-171",
+  "name": "Concurrency-Safe Time-Sharing Notes for Engineers",
+  "author": "Erich Gamma",
+  "category": "computer-history",
+  "price": 82.49,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/computer-history/171.jpg"
+ },
+ {
+  "id": "book-172",
+  "name": "Profiling Python Playbook",
+  "author": "Amara Singh",
+  "category": "programming",
+  "price": 81.86,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/programming/172.jpg"
+ },
+ {
+  "id": "book-173",
+  "name": "Designing Algorithms The Long Way Home",
+  "author": "Pat Helland",
+  "category": "programming",
+  "price": 50.93,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/programming/173.jpg"
+ },
+ {
+  "id": "book-174",
+  "name": "Mastering Python in Production",
+  "author": "Leslie Lamport",
+  "category": "programming",
+  "price": 18.02,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/programming/174.jpg"
+ },
+ {
+  "id": "book-175",
+  "name": "Observability-Driven Cell Architecture A Field Guide",
+  "author": "Kelsey Hightower",
+  "category": "cloud-architecture",
+  "price": 163.42,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/cloud-architecture/175.jpg"
+ },
+ {
+  "id": "book-176",
+  "name": "Mastering LSM Trees Handbook",
+  "author": "Daniel Winter",
+  "category": "database",
+  "price": 101.55,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/database/176.jpg"
+ },
+ {
+  "id": "book-177",
+  "name": "Concurrency-Safe Index Design Playbook",
+  "author": "Barbara Liskov",
+  "category": "database",
+  "price": 126.62,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/database/177.jpg"
+ },
+ {
+  "id": "book-178",
+  "name": "Foundations of Backpressure at Scale",
+  "author": "Amara Singh",
+  "category": "cloud-architecture",
+  "price": 93.19,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/cloud-architecture/178.jpg"
+ },
+ {
+  "id": "book-179",
+  "name": "Securing Hypertext Case Studies",
+  "author": "Kelsey Hightower",
+  "category": "computer-history",
+  "price": 106.08,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/computer-history/179.jpg"
+ },
+ {
+  "id": "book-180",
+  "name": "Resilient Python in Production",
+  "author": "Huxhorn Zhao",
+  "category": "programming",
+  "price": 175.23,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/programming/180.jpg"
+ },
+ {
+  "id": "book-181",
+  "name": "Concurrency-Safe Query Optimizers Patterns and Anti-Patterns",
+  "author": "Amara Singh",
+  "category": "database",
+  "price": 87.24,
+  "rating": 5.0,
+  "cover": "https://covers.bench.local/database/181.jpg"
+ },
+ {
+  "id": "book-182",
+  "name": "Essential Recommendation Engines Notes for Engineers",
+  "author": "Daniel Winter",
+  "category": "ai-ml",
+  "price": 63.72,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/ai-ml/182.jpg"
+ },
+ {
+  "id": "book-183",
+  "name": "Effective Vector Search in Production",
+  "author": "Rafael Costa",
+  "category": "ai-ml",
+  "price": 81.27,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/ai-ml/183.jpg"
+ },
+ {
+  "id": "book-184",
+  "name": "Scaling Storage Stacks with Real Telemetry",
+  "author": "Tomás Delgado",
+  "category": "systems",
+  "price": 131.51,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/systems/184.jpg"
+ },
+ {
+  "id": "book-185",
+  "name": "Profiling Distributed Clocks from Scratch",
+  "author": "Kelsey Hightower",
+  "category": "systems",
+  "price": 112.43,
+  "rating": 4.5,
+  "cover": "https://covers.bench.local/systems/185.jpg"
+ },
+ {
+  "id": "book-186",
+  "name": "Rethinking C++ Handbook",
+  "author": "Cindy Sridharan",
+  "category": "programming",
+  "price": 23.44,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/programming/186.jpg"
+ },
+ {
+  "id": "book-187",
+  "name": "Profiling Kernel Bypass with Real Telemetry",
+  "author": "Grace Okafor",
+  "category": "systems",
+  "price": 21.72,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/systems/187.jpg"
+ },
+ {
+  "id": "book-188",
+  "name": "Concurrency-Safe Mainframe Era Playbook",
+  "author": "Lena Fischer",
+  "category": "computer-history",
+  "price": 41.52,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/computer-history/188.jpg"
+ },
+ {
+  "id": "book-189",
+  "name": "Observability-Driven GitOps The Long Way Home",
+  "author": "Daniel Winter",
+  "category": "devops",
+  "price": 35.76,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/devops/189.jpg"
+ },
+ {
+  "id": "book-190",
+  "name": "Modern Backpressure Lessons from Outages",
+  "author": "Adrian Colyer",
+  "category": "cloud-architecture",
+  "price": 133.05,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/cloud-architecture/190.jpg"
+ },
+ {
+  "id": "book-191",
+  "name": "Securing Event Sourcing at Scale",
+  "author": "Irene Zhang",
+  "category": "cloud-architecture",
+  "price": 117.0,
+  "rating": 5.0,
+  "cover": "https://covers.bench.local/cloud-architecture/191.jpg"
+ },
+ {
+  "id": "book-192",
+  "name": "Concurrency-Safe OLAP Cubes at Scale",
+  "author": "Lena Fischer",
+  "category": "database",
+  "price": 156.75,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/database/192.jpg"
+ },
+ {
+  "id": "book-193",
+  "name": "Effective Go The Long Way Home",
+  "author": "Marc Brooker",
+  "category": "programming",
+  "price": 97.12,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/programming/193.jpg"
+ },
+ {
+  "id": "book-194",
+  "name": "Designing Audit Logging Deep Dive",
+  "author": "Grace Okafor",
+  "category": "security",
+  "price": 46.68,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/security/194.jpg"
+ },
+ {
+  "id": "book-195",
+  "name": "Real-World Cell Architecture Case Studies",
+  "author": "Yuki Tanaka",
+  "category": "cloud-architecture",
+  "price": 71.02,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/cloud-architecture/195.jpg"
+ },
+ {
+  "id": "book-196",
+  "name": "Cost-Aware Go A Field Guide",
+  "author": "Grace Okafor",
+  "category": "programming",
+  "price": 186.41,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/programming/196.jpg"
+ },
+ {
+  "id": "book-197",
+  "name": "Effective Zero Trust The Long Way Home",
+  "author": "Irene Zhang",
+  "category": "security",
+  "price": 111.56,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/security/197.jpg"
+ },
+ {
+  "id": "book-198",
+  "name": "Essential Kotlin Notes for Engineers",
+  "author": "Cindy Sridharan",
+  "category": "programming",
+  "price": 101.78,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/programming/198.jpg"
+ },
+ {
+  "id": "book-199",
+  "name": "Cost-Aware Algorithms with Real Telemetry",
+  "author": "Priya Raghavan",
+  "category": "programming",
+  "price": 21.2,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/programming/199.jpg"
+ },
+ {
+  "id": "book-200",
+  "name": "Effective JavaScript Notes for Engineers",
+  "author": "Leslie Lamport",
+  "category": "programming",
+  "price": 89.72,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/programming/200.jpg"
+ },
+ {
+  "id": "book-201",
+  "name": "Securing OWASP Risks Handbook",
+  "author": "Erich Gamma",
+  "category": "security",
+  "price": 166.23,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/security/201.jpg"
+ },
+ {
+  "id": "book-202",
+  "name": "Resilient Networking Stacks Notes for Engineers",
+  "author": "Grace Okafor",
+  "category": "systems",
+  "price": 58.23,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/systems/202.jpg"
+ },
+ {
+  "id": "book-203",
+  "name": "Real-World Cell Architecture Notes for Engineers",
+  "author": "Leslie Lamport",
+  "category": "cloud-architecture",
+  "price": 159.71,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/cloud-architecture/203.jpg"
+ },
+ {
+  "id": "book-204",
+  "name": "Securing PostgreSQL Patterns and Anti-Patterns",
+  "author": "Grace Okafor",
+  "category": "database",
+  "price": 112.84,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/database/204.jpg"
+ },
+ {
+  "id": "book-205",
+  "name": "Securing API Gateways A Field Guide",
+  "author": "Martin Kleppmann",
+  "category": "cloud-architecture",
+  "price": 102.93,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/cloud-architecture/205.jpg"
+ },
+ {
+  "id": "book-206",
+  "name": "Minimal Kernel Bypass from Scratch",
+  "author": "Amara Singh",
+  "category": "systems",
+  "price": 28.9,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/systems/206.jpg"
+ },
+ {
+  "id": "book-207",
+  "name": "Foundations of Batch Processing Case Studies",
+  "author": "Martin Kleppmann",
+  "category": "computer-history",
+  "price": 114.91,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/computer-history/207.jpg"
+ },
+ {
+  "id": "book-208",
+  "name": "Observability-Driven Backpressure The Long Way Home",
+  "author": "Ivan Petrov",
+  "category": "cloud-architecture",
+  "price": 66.23,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/cloud-architecture/208.jpg"
+ },
+ {
+  "id": "book-209",
+  "name": "Rethinking Backpressure Notes for Engineers",
+  "author": "Barbara Liskov",
+  "category": "cloud-architecture",
+  "price": 188.61,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/cloud-architecture/209.jpg"
+ },
+ {
+  "id": "book-210",
+  "name": "Real-World Zero Trust at Scale",
+  "author": "Grace Okafor",
+  "category": "security",
+  "price": 38.62,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/security/210.jpg"
+ },
+ {
+  "id": "book-211",
+  "name": "Rethinking JWT Hardening with Real Telemetry",
+  "author": "Tomás Delgado",
+  "category": "security",
+  "price": 61.1,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/security/211.jpg"
+ },
+ {
+  "id": "book-212",
+  "name": "Event-Driven Infrastructure as Code A Field Guide",
+  "author": "Rafael Costa",
+  "category": "devops",
+  "price": 20.65,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/devops/212.jpg"
+ },
+ {
+  "id": "book-213",
+  "name": "Event-Driven SLO Design Notes for Engineers",
+  "author": "Cindy Sridharan",
+  "category": "devops",
+  "price": 37.92,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/devops/213.jpg"
+ },
+ {
+  "id": "book-214",
+  "name": "Cost-Aware Index Design A Field Guide",
+  "author": "Tomás Delgado",
+  "category": "database",
+  "price": 28.24,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/database/214.jpg"
+ },
+ {
+  "id": "book-215",
+  "name": "Internals of Observability A Field Guide",
+  "author": "Yuki Tanaka",
+  "category": "devops",
+  "price": 48.71,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/devops/215.jpg"
+ },
+ {
+  "id": "book-216",
+  "name": "Profiling Algorithms Lessons from Outages",
+  "author": "Priya Raghavan",
+  "category": "programming",
+  "price": 67.92,
+  "rating": 4.7,
+  "cover": "https://covers.bench.local/programming/216.jpg"
+ },
+ {
+  "id": "book-217",
+  "name": "Resilient TypeScript Handbook",
+  "author": "Barbara Liskov",
+  "category": "programming",
+  "price": 132.72,
+  "rating": 3.1,
+  "cover": "https://covers.bench.local/programming/217.jpg"
+ },
+ {
+  "id": "book-218",
+  "name": "Practical PostgreSQL The Long Way Home",
+  "author": "Huxhorn Zhao",
+  "category": "database",
+  "price": 39.46,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/database/218.jpg"
+ },
+ {
+  "id": "book-219",
+  "name": "Securing CI/CD in Production",
+  "author": "Nora Halvorsen",
+  "category": "devops",
+  "price": 22.38,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/devops/219.jpg"
+ },
+ {
+  "id": "book-220",
+  "name": "Practical Fine-Tuning Playbook",
+  "author": "Robert C. Martin",
+  "category": "ai-ml",
+  "price": 31.05,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/ai-ml/220.jpg"
+ },
+ {
+  "id": "book-221",
+  "name": "Minimal JWT Hardening with Real Telemetry",
+  "author": "Pat Helland",
+  "category": "security",
+  "price": 159.23,
+  "rating": 4.8,
+  "cover": "https://covers.bench.local/security/221.jpg"
+ },
+ {
+  "id": "book-222",
+  "name": "Essential SLO Design Playbook",
+  "author": "Irene Zhang",
+  "category": "devops",
+  "price": 141.26,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/devops/222.jpg"
+ },
+ {
+  "id": "book-223",
+  "name": "Essential Time-Sharing A Field Guide",
+  "author": "Adrian Colyer",
+  "category": "computer-history",
+  "price": 73.27,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/computer-history/223.jpg"
+ },
+ {
+  "id": "book-224",
+  "name": "Foundations of JavaScript Playbook",
+  "author": "Grace Okafor",
+  "category": "programming",
+  "price": 189.46,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/programming/224.jpg"
+ },
+ {
+  "id": "book-225",
+  "name": "Modern Deployment Pipelines at Scale",
+  "author": "Nicholas C. Zakas",
+  "category": "devops",
+  "price": 56.43,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/devops/225.jpg"
+ },
+ {
+  "id": "book-226",
+  "name": "Mastering OWASP Risks A Field Guide",
+  "author": "Priya Raghavan",
+  "category": "security",
+  "price": 97.61,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/security/226.jpg"
+ },
+ {
+  "id": "book-227",
+  "name": "Foundations of Penetration Testing The Long Way Home",
+  "author": "Nora Halvorsen",
+  "category": "security",
+  "price": 160.49,
+  "rating": 5.0,
+  "cover": "https://covers.bench.local/security/227.jpg"
+ },
+ {
+  "id": "book-228",
+  "name": "Modern CPU Caches Case Studies",
+  "author": "Kelsey Hightower",
+  "category": "systems",
+  "price": 184.67,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/systems/228.jpg"
+ },
+ {
+  "id": "book-229",
+  "name": "Profiling Batch Processing Handbook",
+  "author": "Tomás Delgado",
+  "category": "computer-history",
+  "price": 102.89,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/computer-history/229.jpg"
+ },
+ {
+  "id": "book-230",
+  "name": "Minimal PostgreSQL in Production",
+  "author": "Huxhorn Zhao",
+  "category": "database",
+  "price": 87.87,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/database/230.jpg"
+ },
+ {
+  "id": "book-231",
+  "name": "Internals of TypeScript Case Studies",
+  "author": "BYVoid",
+  "category": "programming",
+  "price": 145.52,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/programming/231.jpg"
+ },
+ {
+  "id": "book-232",
+  "name": "Event-Driven Threat Modeling The Long Way Home",
+  "author": "Martin Kleppmann",
+  "category": "security",
+  "price": 20.04,
+  "rating": 4.3,
+  "cover": "https://covers.bench.local/security/232.jpg"
+ },
+ {
+  "id": "book-233",
+  "name": "Foundations of Algorithms Case Studies",
+  "author": "Yuki Tanaka",
+  "category": "programming",
+  "price": 119.99,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/programming/233.jpg"
+ },
+ {
+  "id": "book-234",
+  "name": "Profiling Multi-Region Failover Patterns and Anti-Patterns",
+  "author": "Tomás Delgado",
+  "category": "cloud-architecture",
+  "price": 169.73,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/cloud-architecture/234.jpg"
+ },
+ {
+  "id": "book-235",
+  "name": "Resilient API Gateways Deep Dive",
+  "author": "Sofia Ndiaye",
+  "category": "cloud-architecture",
+  "price": 67.57,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/cloud-architecture/235.jpg"
+ },
+ {
+  "id": "book-236",
+  "name": "Essential Kotlin Deep Dive",
+  "author": "Peter Naur",
+  "category": "programming",
+  "price": 131.65,
+  "rating": 3.9,
+  "cover": "https://covers.bench.local/programming/236.jpg"
+ },
+ {
+  "id": "book-237",
+  "name": "Rethinking Scripting Patterns and Anti-Patterns",
+  "author": "Irene Zhang",
+  "category": "programming",
+  "price": 180.32,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/programming/237.jpg"
+ },
+ {
+  "id": "book-238",
+  "name": "Advanced Node.js Deep Dive",
+  "author": "Cindy Sridharan",
+  "category": "programming",
+  "price": 121.49,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/programming/238.jpg"
+ },
+ {
+  "id": "book-239",
+  "name": "Resilient OLAP Cubes at Scale",
+  "author": "Leslie Lamport",
+  "category": "database",
+  "price": 160.0,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/database/239.jpg"
+ },
+ {
+  "id": "book-240",
+  "name": "Observability-Driven Data Modeling Playbook",
+  "author": "Pat Helland",
+  "category": "database",
+  "price": 54.31,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/database/240.jpg"
+ },
+ {
+  "id": "book-241",
+  "name": "Observability-Driven OWASP Risks in Production",
+  "author": "Erich Gamma",
+  "category": "security",
+  "price": 170.5,
+  "rating": 4.4,
+  "cover": "https://covers.bench.local/security/241.jpg"
+ },
+ {
+  "id": "book-242",
+  "name": "Securing Python Case Studies",
+  "author": "Randal E. Bryant",
+  "category": "programming",
+  "price": 99.14,
+  "rating": 3.4,
+  "cover": "https://covers.bench.local/programming/242.jpg"
+ },
+ {
+  "id": "book-243",
+  "name": "Internals of Open Source Movement Handbook",
+  "author": "Priya Raghavan",
+  "category": "computer-history",
+  "price": 149.19,
+  "rating": 3.8,
+  "cover": "https://covers.bench.local/computer-history/243.jpg"
+ },
+ {
+  "id": "book-244",
+  "name": "Designing DynamoDB Lessons from Outages",
+  "author": "Marc Brooker",
+  "category": "database",
+  "price": 112.85,
+  "rating": 3.3,
+  "cover": "https://covers.bench.local/database/244.jpg"
+ },
+ {
+  "id": "book-245",
+  "name": "Securing Hypertext with Real Telemetry",
+  "author": "Nicholas C. Zakas",
+  "category": "computer-history",
+  "price": 44.99,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/computer-history/245.jpg"
+ },
+ {
+  "id": "book-246",
+  "name": "Foundations of Rust at Scale",
+  "author": "Yuki Tanaka",
+  "category": "programming",
+  "price": 119.9,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/programming/246.jpg"
+ },
+ {
+  "id": "book-247",
+  "name": "Rethinking Rust with Real Telemetry",
+  "author": "Adrian Colyer",
+  "category": "programming",
+  "price": 175.91,
+  "rating": 3.6,
+  "cover": "https://covers.bench.local/programming/247.jpg"
+ },
+ {
+  "id": "book-248",
+  "name": "Minimal Hypertext Lessons from Outages",
+  "author": "Tomás Delgado",
+  "category": "computer-history",
+  "price": 167.12,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/computer-history/248.jpg"
+ },
+ {
+  "id": "book-249",
+  "name": "Rethinking Node.js at Scale",
+  "author": "Ivan Petrov",
+  "category": "programming",
+  "price": 121.06,
+  "rating": 4.0,
+  "cover": "https://covers.bench.local/programming/249.jpg"
+ },
+ {
+  "id": "book-250",
+  "name": "Internals of C++ Handbook",
+  "author": "Irene Zhang",
+  "category": "programming",
+  "price": 91.96,
+  "rating": 4.2,
+  "cover": "https://covers.bench.local/programming/250.jpg"
+ },
+ {
+  "id": "book-251",
+  "name": "Securing Serverless Patterns and Anti-Patterns",
+  "author": "Werner Vogels",
+  "category": "cloud-architecture",
+  "price": 181.13,
+  "rating": 3.2,
+  "cover": "https://covers.bench.local/cloud-architecture/251.jpg"
+ },
+ {
+  "id": "book-252",
+  "name": "Rethinking Algorithms A Field Guide",
+  "author": "Huxhorn Zhao",
+  "category": "programming",
+  "price": 23.8,
+  "rating": 4.9,
+  "cover": "https://covers.bench.local/programming/252.jpg"
+ },
+ {
+  "id": "book-253",
+  "name": "Mastering MLOps at Scale",
+  "author": "Rafael Costa",
+  "category": "ai-ml",
+  "price": 100.35,
+  "rating": 4.6,
+  "cover": "https://covers.bench.local/ai-ml/253.jpg"
+ },
+ {
+  "id": "book-254",
+  "name": "Real-World PostgreSQL Handbook",
+  "author": "Grace Okafor",
+  "category": "database",
+  "price": 20.32,
+  "rating": 3.5,
+  "cover": "https://covers.bench.local/database/254.jpg"
+ },
+ {
+  "id": "book-255",
+  "name": "Essential Transactions at Scale",
+  "author": "Martin Kleppmann",
+  "category": "database",
+  "price": 135.2,
+  "rating": 3.7,
+  "cover": "https://covers.bench.local/database/255.jpg"
+ },
+ {
+  "id": "book-256",
+  "name": "Profiling Scripting Beyond the Happy Path",
+  "author": "Werner Vogels",
+  "category": "programming",
+  "price": 129.27,
+  "rating": 4.1,
+  "cover": "https://covers.bench.local/programming/256.jpg"
+ }
+]

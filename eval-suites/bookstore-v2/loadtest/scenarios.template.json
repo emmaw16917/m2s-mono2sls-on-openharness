@@ -1,0 +1,156 @@
+{
+  "schema": "rsi-mono2esls/loadtest-scenario-template@1",
+  "app_id": "bookstore",
+  "generated_by": "A2 (Track B, synthesized_core_flow)",
+  "frozen": true,
+  "open_loop_contract": {
+    "arrival_model": "constant-arrival-rate open loop (no closed-loop worker pool, no self-throttling feedback) per Q1.2",
+    "driver": "mcp__rsi-server__run_in_region_load_point / python -m rsi_mono2esls bench-sweep (in-region us-east-1 Lambda probe, <2 ms RTT)",
+    "rate_source": "storage/calibration_report.json -> load_points_rps, injected by A4 AFTER calibration; this template intentionally carries null rates",
+    "tagging": "every emitted request carries category_id taken from storage/workload_profile.json so per-category p50/p95/p99 + error_rate can be evaluated against the relative SLOs",
+    "error_definition": "transport failure or HTTP >= 500 counts as an error (per in_region_loadgen); the renderer therefore pre-provisions every fixture so 4xx cannot masquerade as success",
+    "warm_up_s": 10,
+    "min_window_s": 45,
+    "auth": "fresh JWT per fixture shopper rendered per point by loadtest/prepare_point.py (never a static token, never an expired one)"
+  },
+  "async_contract": {
+    "t_func_s": 60,
+    "observation_surface": "pre-existing public read API only: GET /api/bestsellers (Top-20 bookId array). No new endpoint, no datastore peeking, no synchronous waiting (C4).",
+    "canary_rate_rps": "1.0-1.5 per spec, run concurrently under the main load window",
+    "specs_file": "storage/workload_profile.json -> async_canary_specs (contract); rendered per point with real trigger_pool into loadtest/rendered/canary_specs_<label>.json"
+  },
+  "load_points": {
+    "L0": null,
+    "L1": null,
+    "L2": null,
+    "L3": null,
+    "L4": null,
+    "L5": null,
+    "L6_15x": null,
+    "BURST": null
+  },
+  "burst_shape": {
+    "pattern": "bursty",
+    "anchor": "L4",
+    "note": "bookstore traffic: flash-sale / holiday peaks; burst window is evaluated against the SLOs anchored at L4 per the A4 calibration report"
+  },
+  "reset": {
+    "strategy": "snapshot_restore",
+    "command": "python seed_data/reset_seed.py --base-url {base_url} --tables Books,Cart,Orders,Bestsellers",
+    "point_hook": "python loadtest/prepare_point.py --base-url {base_url} --label {label} --target-rps {rps} --duration {duration} --pool-size {pool_size} --out-dir loadtest/rendered"
+  },
+  "categories": [
+    {
+      "category_id": "catalog_browse",
+      "weight": 0.1,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/books", "auth": "jwt", "variants": 4 }
+      ],
+      "fixtures": "none (catalog is seeded by seed_data/books.json)"
+    },
+    {
+      "category_id": "category_browse",
+      "weight": 0.12,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/books?category={category}", "auth": "jwt", "variants": 8 }
+      ],
+      "fixtures": "category values are discovered from the seeded catalog (8 values), never invented"
+    },
+    {
+      "category_id": "book_detail",
+      "weight": 0.15,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/books/{id}", "auth": "jwt", "variants": 28, "id_sampling": "zipf(1.1) over 256 seeded ids" }
+      ],
+      "fixtures": "ids taken from seed_data/books.json; long tail keeps the working set wide (no cache flattering)"
+    },
+    {
+      "category_id": "search_discovery",
+      "weight": 0.15,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/search?q={term}", "auth": "jwt", "variants": 28, "term_sampling": "seed_data/search_terms.json (140 terms, Zipf-weighted, head 2.1%)" }
+      ],
+      "fixtures": "every sampled term is guaranteed >=1 catalog hit (zero-hit terms were dropped by the generator)"
+    },
+    {
+      "category_id": "cart_inspect",
+      "weight": 0.09,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/cart", "auth": "jwt", "variants": 6 },
+        { "method": "GET", "path": "/api/cart/{bookId}", "auth": "jwt", "variants": 6 }
+      ],
+      "fixtures": "prepare_point.py pre-creates cart rows for each shopper so this never degenerates into an empty/404 probe"
+    },
+    {
+      "category_id": "cart_add",
+      "weight": 0.08,
+      "rate_rps": null,
+      "requests": [
+        { "method": "POST", "path": "/api/cart", "auth": "jwt", "variants": 20, "body": { "bookId": "{cart_segment_id}", "quantity": "1..5", "price": "{catalog price}" } }
+      ],
+      "fixtures": "cart id segment book-001..book-080, distinct (customerId, bookId) pairs"
+    },
+    {
+      "category_id": "cart_update",
+      "weight": 0.04,
+      "rate_rps": null,
+      "requests": [
+        { "method": "PUT", "path": "/api/cart", "auth": "jwt", "variants": "planned_requests (capped)", "body": { "bookId": "{provisioned_row}", "quantity": "2..n" } }
+      ],
+      "fixtures": "one pre-provisioned cart row per rendered variant, disjoint from the remove window"
+    },
+    {
+      "category_id": "cart_remove",
+      "weight": 0.03,
+      "rate_rps": null,
+      "requests": [
+        { "method": "DELETE", "path": "/api/cart", "auth": "jwt", "variants": "planned_requests (capped at MAX_CART_FIXTURES)", "body": { "bookId": "{provisioned_row}" } }
+      ],
+      "fixtures": "ONE-SHOT destructive edge: prepare_point.py pre-creates a distinct cart row per planned request (never one static id replayed)"
+    },
+    {
+      "category_id": "checkout",
+      "weight": 0.07,
+      "rate_rps": null,
+      "is_async": true,
+      "requests": [
+        { "method": "POST", "path": "/api/orders", "auth": "jwt", "variants": 24, "body": { "books": "[{bookId, price, quantity}] (1-3 lines from the disjoint checkout id segment)" } }
+      ],
+      "fixtures": "checkout id segment book-081..book-200 (disjoint from the cart segment so checkout-driven cart deletes cannot starve cart reads)"
+    },
+    {
+      "category_id": "orders_history",
+      "weight": 0.06,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/orders", "auth": "jwt", "variants": 10 }
+      ],
+      "fixtures": "seeded order history + orders created inside the window"
+    },
+    {
+      "category_id": "bestsellers_view",
+      "weight": 0.05,
+      "rate_rps": null,
+      "requests": [
+        { "method": "GET", "path": "/api/bestsellers", "auth": "jwt", "variants": 4 }
+      ],
+      "fixtures": "seed_data/bestsellers.json ladder (12 rows, salesCount <= 5000)"
+    },
+    {
+      "category_id": "session_auth",
+      "weight": 0.06,
+      "rate_rps": null,
+      "requests": [
+        { "method": "POST", "path": "/api/auth/login", "auth": "none", "body": { "email": "{seeded user}", "password": "{seeded password}" } },
+        { "method": "POST", "path": "/api/auth/refresh", "auth": "none", "body": { "refreshToken": "{genuine refresh token minted at render time}" } },
+        { "method": "GET", "path": "/api/auth/me", "auth": "jwt" }
+      ],
+      "fixtures": "refreshToken values are real, freshly minted tokens (a static placeholder would fabricate 401 traffic and is forbidden)"
+    }
+  ]
+}

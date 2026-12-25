@@ -1,0 +1,427 @@
+{
+  "app_id": "bookstore",
+  "mix_source": "synthesized_core_flow",
+  "mix_citation": "Track B (--no-official-tests): no external test suite or peer benchmark was read. Mix synthesized 1:1 from monolith source semantics (MONOLITH routes/{auth,books,cart,orders,bestsellers,search}.js, middleware/auth.js, utils/bestsellers.js) and storage/monolith_profile.json (15 endpoints, DynamoDB native, stateless_jwt). Shape: read-heavy browse/discovery (52%) + cart shaping (24%) + checkout (7%) + derived read models (11%) + session churn (6%), i.e. the canonical bookstore funnel browse -> detail -> cart -> checkout -> order/ranking history. 12 business-request categories, weights sum to exactly 1.0, all categories emit 200-class traffic only (no static-placeholder refreshToken 401 traffic, no inflated 404 empty lookups: book/cart/order fixtures are pre-provisioned by loadtest/prepare_point.py per load point and use disjoint catalog id segments per seed_manifest.json). Seed catalog = 256 books over 8 categories (GET /api/books ~52.7 KB full Scan, GET /api/search ~140 distinct Zipf-weighted long-tail keywords, head term share 2.1%, tail beyond rank 40 = 49%) so Scan-vs-Query and cache-warmth differences stay measurable instead of being flattered by a handful of repeated ids. T_func=60 s: the single async edge (POST /api/orders -> un-awaited updateBestSellers -> DynamoDB ADD salesCount -> observable only through GET /api/bestsellers Top-20) is verified by polling that pre-existing public read API only, never a new admin/debug endpoint. A4 NOTE: async_canary_specs[*].trigger_pool below is a frozen CONTRACT TEMPLATE (documented fixture shape, satisfies the AsyncCanarySpec validator). Per-point runs MUST use the rendered file loadtest/rendered/canary_specs_<label>.json produced by `python loadtest/prepare_point.py --base-url ... --label ... --target-rps ... --duration ... --pool-size ...`, which injects fresh JWTs and a distinct pre-provisioned fixture per trigger. A2 VERIFICATION (attempt 2, 2026-12-25): the self-generated suite ran 46/46 PASS with 15/15 endpoint coverage against the real monolith (node server.js + us-east-1 DynamoDB, 476.7 s, tests/functional/tools/local-report.json), and the two canary contracts were executed through the pipeline engine rsi_mono2esls.aws_ops.async_canary.run_async_canary_probe via tests/functional/tools/canary_selfcheck.ps1 -> 15/15 triggers accepted, 0 rejected, 0 timeouts, pool_capped=false, 44 Q2 canary requests, completion p50 10.5 s / p95 13.0 s out-of-region (RTT-bound, inside T_func 60 s).",
+  "frozen": true,
+  "reference_traffic_pattern": "bursty",
+  "data_grows_with_load": true,
+  "reset_strategy": "snapshot_restore",
+  "categories": [
+    {
+      "category_id": "catalog_browse",
+      "description": "Shelf landing: GET /api/books full-table Scan of the 256-book catalog (~52.7 KB response, no pagination in source).",
+      "endpoints": [
+        "GET /api/books"
+      ],
+      "weight": 0.1,
+      "critical_path": false,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 52.7
+    },
+    {
+      "category_id": "category_browse",
+      "description": "Category shelf: GET /api/books?category=<one of the 8 seeded categories> served by the category-index GSI Query (the Query-vs-Scan contrast of this workload).",
+      "endpoints": [
+        "GET /api/books"
+      ],
+      "weight": 0.12,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 9.5
+    },
+    {
+      "category_id": "book_detail",
+      "description": "Single-book view: GET /api/books/{id} point-get on Bookstore-Books, sampled over the whole catalog with long-tail (Zipf) id popularity so the working set is not 3 hot keys.",
+      "endpoints": [
+        "GET /api/books/{id}"
+      ],
+      "weight": 0.15,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 0.4
+    },
+    {
+      "category_id": "search_discovery",
+      "description": "Keyword discovery: GET /api/search?q=<term> = full Scan of Bookstore-Books + in-process substring filter, sampled over 140 distinct seeded keywords (head term 2.1%).",
+      "endpoints": [
+        "GET /api/search"
+      ],
+      "weight": 0.15,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 12.0
+    },
+    {
+      "category_id": "cart_inspect",
+      "description": "Cart view: GET /api/cart Query on customerId (rows always pre-provisioned by prepare_point.py so this is never an empty-scan placeholder) + GET /api/cart/{bookId} point-get on a fixture row.",
+      "endpoints": [
+        "GET /api/cart",
+        "GET /api/cart/{bookId}"
+      ],
+      "weight": 0.09,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 1.2
+    },
+    {
+      "category_id": "cart_add",
+      "description": "Add to basket: POST /api/cart PutItem on Bookstore-Cart with a fresh (customerId, bookId) pair from the cart id segment.",
+      "endpoints": [
+        "POST /api/cart"
+      ],
+      "weight": 0.08,
+      "critical_path": true,
+      "is_write": true,
+      "is_async": false,
+      "avg_payload_kb": 0.3
+    },
+    {
+      "category_id": "cart_update",
+      "description": "Change quantity: PUT /api/cart UpdateExpression SET quantity on a pre-provisioned fixture row (distinct fixture per request, no single-id replay).",
+      "endpoints": [
+        "PUT /api/cart"
+      ],
+      "weight": 0.04,
+      "critical_path": true,
+      "is_write": true,
+      "is_async": false,
+      "avg_payload_kb": 0.2
+    },
+    {
+      "category_id": "cart_remove",
+      "description": "Remove line: DELETE /api/cart on a pre-provisioned fixture row; one-shot destructive edge, so prepare_point.py pre-creates one distinct cart row per planned request in the window.",
+      "endpoints": [
+        "DELETE /api/cart"
+      ],
+      "weight": 0.03,
+      "critical_path": true,
+      "is_write": true,
+      "is_async": false,
+      "avg_payload_kb": 0.2
+    },
+    {
+      "category_id": "checkout",
+      "description": "Order placement (business outcome unit): POST /api/orders = PutItem(Bookstore-Orders) -> awaited Promise.all DeleteItem(Bookstore-Cart) -> UN-AWAITED updateBestSellers() ADD(Bookstore-Bestsellers.salesCount). The only async edge of the workload.",
+      "endpoints": [
+        "POST /api/orders"
+      ],
+      "weight": 0.07,
+      "critical_path": true,
+      "is_write": true,
+      "is_async": true,
+      "avg_payload_kb": 0.6
+    },
+    {
+      "category_id": "orders_history",
+      "description": "Order history: GET /api/orders Query on customerId against seeded + load-created orders (real rows, never empty-list probing).",
+      "endpoints": [
+        "GET /api/orders"
+      ],
+      "weight": 0.06,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 2.0
+    },
+    {
+      "category_id": "bestsellers_view",
+      "description": "Ranking read model: GET /api/bestsellers full Scan + in-process sort/slice(20). Also the only C4-compliant observable for async completion of checkout.",
+      "endpoints": [
+        "GET /api/bestsellers"
+      ],
+      "weight": 0.05,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 0.5
+    },
+    {
+      "category_id": "session_auth",
+      "description": "Session churn on valid credentials only: POST /api/auth/login (bcrypt compare), POST /api/auth/refresh with a genuine refreshToken, GET /api/auth/me. No fabricated 401 traffic; register (201/409) is exercised by the functional suite and the reset hook instead of the load mix.",
+      "endpoints": [
+        "POST /api/auth/login",
+        "POST /api/auth/refresh",
+        "GET /api/auth/me"
+      ],
+      "weight": 0.06,
+      "critical_path": true,
+      "is_write": false,
+      "is_async": false,
+      "avg_payload_kb": 1.5
+    }
+  ],
+  "business_flows": [
+    {
+      "flow_id": "browse_and_discover",
+      "outcome_unit": "one_viewed_book_detail_reached_from_browsing_or_search",
+      "request_categories": [
+        "catalog_browse",
+        "category_browse",
+        "book_detail",
+        "search_discovery"
+      ],
+      "outcomes_per_request_mix": 0.29,
+      "has_async_completion": false,
+      "t_func_override_s": null
+    },
+    {
+      "flow_id": "cart_shaping",
+      "outcome_unit": "one_cart_line_item_ready_for_checkout",
+      "request_categories": [
+        "cart_inspect",
+        "cart_add",
+        "cart_update",
+        "cart_remove"
+      ],
+      "outcomes_per_request_mix": 0.33,
+      "has_async_completion": false,
+      "t_func_override_s": null
+    },
+    {
+      "flow_id": "checkout_completion",
+      "outcome_unit": "one_order_with_bestseller_ranking_materialised",
+      "request_categories": [
+        "checkout",
+        "orders_history",
+        "bestsellers_view"
+      ],
+      "outcomes_per_request_mix": 0.07,
+      "has_async_completion": true,
+      "t_func_override_s": 60.0
+    },
+    {
+      "flow_id": "session_establishment",
+      "outcome_unit": "one_authenticated_jwt_session",
+      "request_categories": [
+        "session_auth"
+      ],
+      "outcomes_per_request_mix": 0.34,
+      "has_async_completion": false,
+      "t_func_override_s": null
+    }
+  ],
+  "async_canary_specs": [
+    {
+      "canary_id": "async_checkout_bestseller_single_item",
+      "category_id": "checkout",
+      "description": "Single-hop async edge: POST /api/orders (1 line) -> un-awaited ADD salesCount -> observable only when the ordered bookId surfaces inside the Top-20 returned by the pre-existing public read API GET /api/bestsellers. Fixture-per-trigger: prepare_point.py pre-provisions one distinct synthetic probe bookId per planned trigger (stateful one-shot edge; a single static id replayed N times would only measure a warm row), each with a monotonically increasing quantity base (1_000_000_000_000 + t_ms + seq) so a completed ADD always outranks the seeded ladder (<= 5000) and lands in Top-20. Poll interval 75 ms, budget = T_func 60 s, 1.5 rps, every probe carries X-RSI-Canary: 1 (Q2 isolation).",
+      "trigger_method": "POST",
+      "trigger_path": "/api/orders",
+      "trigger_headers": {},
+      "trigger_body": {
+        "books": [
+          {
+            "bookId": "book-probe-frozen-01",
+            "price": 49.99,
+            "quantity": 1000000000001
+          }
+        ]
+      },
+      "extract_id_path": "",
+      "poll_method": "GET",
+      "poll_path_template": "/api/bestsellers",
+      "poll_headers": {},
+      "expect_status": 200,
+      "expect_json_path": "",
+      "expect_json_equals": null,
+      "expect_json_contains_id": true,
+      "expect_numeric_delta": false,
+      "poll_interval_ms": 75,
+      "timeout_s": 60.0,
+      "canary_rps": 0.25,
+      "trigger_pool": [
+        {
+          "id": "book-probe-frozen-01",
+          "probe_book_id": "book-probe-frozen-01",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-frozen-01",
+                "price": 49.99,
+                "quantity": 1000000000001
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-frozen-02",
+          "probe_book_id": "book-probe-frozen-02",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-frozen-02",
+                "price": 39.99,
+                "quantity": 1000000000002
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-frozen-03",
+          "probe_book_id": "book-probe-frozen-03",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-frozen-03",
+                "price": 59.99,
+                "quantity": 1000000000003
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-frozen-04",
+          "probe_book_id": "book-probe-frozen-04",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-frozen-04",
+                "price": 29.99,
+                "quantity": 1000000000004
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-frozen-05",
+          "probe_book_id": "book-probe-frozen-05",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-frozen-05",
+                "price": 79.99,
+                "quantity": 1000000000005
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-frozen-06",
+          "probe_book_id": "book-probe-frozen-06",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-frozen-06",
+                "price": 44.99,
+                "quantity": 1000000000006
+              }
+            ]
+          }
+        }
+      ],
+      "max_triggers": null
+    },
+    {
+      "canary_id": "async_checkout_bestseller_multi_item",
+      "category_id": "checkout",
+      "description": "Same async edge under a realistic 3-line basket. utils/bestsellers.js performs the ADDs sequentially in a for-loop, so the probe waits for the LAST line of the basket: the completion latency therefore measures the full un-awaited background chain (fan-out 3) instead of only its first write. Its own distinct probe-id fixture pool (never shared with the single-item canary) carries the last-line bookId as the pool id, and the fan-out factor is 3.0 written rows per completed outcome.",
+      "trigger_method": "POST",
+      "trigger_path": "/api/orders",
+      "trigger_headers": {},
+      "trigger_body": {
+        "books": [
+          {
+            "bookId": "book-probe-m01-a",
+            "price": 19.99,
+            "quantity": 1000000000011
+          },
+          {
+            "bookId": "book-probe-m01-b",
+            "price": 24.99,
+            "quantity": 1000000000010
+          },
+          {
+            "bookId": "book-probe-m01-c",
+            "price": 29.99,
+            "quantity": 1000000000009
+          }
+        ]
+      },
+      "extract_id_path": "",
+      "poll_method": "GET",
+      "poll_path_template": "/api/bestsellers",
+      "poll_headers": {},
+      "expect_status": 200,
+      "expect_json_equals": null,
+      "expect_json_contains_id": true,
+      "expect_numeric_delta": false,
+      "poll_interval_ms": 75,
+      "timeout_s": 60.0,
+      "canary_rps": 0.25,
+      "trigger_pool": [
+        {
+          "id": "book-probe-m01-c",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-m01-a",
+                "price": 19.99,
+                "quantity": 1000000000011
+              },
+              {
+                "bookId": "book-probe-m01-b",
+                "price": 24.99,
+                "quantity": 1000000000010
+              },
+              {
+                "bookId": "book-probe-m01-c",
+                "price": 29.99,
+                "quantity": 1000000000009
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-m02-c",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-m02-a",
+                "price": 31.99,
+                "quantity": 1000000000021
+              },
+              {
+                "bookId": "book-probe-m02-b",
+                "price": 34.99,
+                "quantity": 1000000000020
+              },
+              {
+                "bookId": "book-probe-m02-c",
+                "price": 37.99,
+                "quantity": 1000000000019
+              }
+            ]
+          }
+        },
+        {
+          "id": "book-probe-m03-c",
+          "trigger_body": {
+            "books": [
+              {
+                "bookId": "book-probe-m03-a",
+                "price": 41.99,
+                "quantity": 1000000000031
+              },
+              {
+                "bookId": "book-probe-m03-b",
+                "price": 44.99,
+                "quantity": 1000000000030
+              },
+              {
+                "bookId": "book-probe-m03-c",
+                "price": 47.99,
+                "quantity": 1000000000029
+              }
+            ]
+          }
+        }
+      ],
+      "max_triggers": null
+    }
+  ]
+}

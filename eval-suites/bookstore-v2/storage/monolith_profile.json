@@ -1,0 +1,189 @@
+{
+  "app_id": "bookstore",
+  "language": "nodejs",
+  "runtime_version": "nodejs22.x",
+  "framework": "express",
+  "arm64_compatible": true,
+  "cpu_intensive": false,
+  "official_min_memory_gb": 1.0,
+  "measured_idle_memory_gb": 0.06,
+  "init_startup_s": 1.0,
+  "unpacked_bundle_mb": 101.5,
+  "max_tmp_mb": 64.0,
+  "heavy_os_binaries": [],
+  "in_process_state": [
+    "fire_and_forget_background_task: routes/orders.js POST /api/orders calls updateBestSellers() as an UNAWAITED promise after res.json(); the bestseller salesCount increments (DynamoDB ADD on Bookstore-Bestsellers) live only in the Node event loop and are silently lost if the process is recycled before completion",
+    "module_level_singletons: utils/dynamodb.js instantiates AWS.DynamoDB + DocumentClient at require() time from config/env; no connection pool state is shared across processes, but per-cold-start client init (aws-sdk v2) adds latency",
+    "request_scoped_context_only: authMiddleware sets req.customerId / req.userEmail / req.isDevMode; no express-session, no in-memory cache/map, no setInterval/cron, no local file writes (fs) anywhere in the app code",
+    "auth_dev_mode_bypass: config.auth.devMode (env AUTH_DEV_MODE=true) trusts the x-customer-id header and falls back to customerId='default-customer-id' when no Bearer token is present - a monolith-only trust path that must NOT be ported to the serverless entry (production mode verified: 401 on every protected route)"
+  ],
+  "auth_mechanism": "stateless_jwt",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "max_req_payload_mb": 0.01,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 3.0
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "max_req_payload_mb": 0.01,
+      "max_resp_payload_mb": 0.02,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 3.0
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "max_req_payload_mb": 0.01,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/books",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/books/{id}",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.1,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 3.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/cart/{bookId}",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "POST",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.01,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "PUT",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.01,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.01,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 2.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/orders",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.2,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 3.0
+    },
+    {
+      "method": "POST",
+      "path": "/api/orders",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/bestsellers",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.05,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0
+    },
+    {
+      "method": "GET",
+      "path": "/api/search",
+      "max_req_payload_mb": 0.001,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0
+    }
+  ],
+  "database": {
+    "engine_family": "dynamodb",
+    "engine_version": "2012-08-10",
+    "extensions": [],
+    "uses_stored_procs_or_triggers": false,
+    "cross_table_transactions": [
+      ["Bookstore-Orders", "Bookstore-Cart", "Bookstore-Bestsellers"]
+    ],
+    "tables": [
+      "Bookstore-Books",
+      "Bookstore-Cart",
+      "Bookstore-Orders",
+      "Bookstore-Users",
+      "Bookstore-Bestsellers"
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+[
+ {
+  "bookId": "book-084",
+  "salesCount": 500
+ },
+ {
+  "bookId": "book-047",
+  "salesCount": 900
+ },
+ {
+  "bookId": "book-225",
+  "salesCount": 1400
+ },
+ {
+  "bookId": "book-075",
+  "salesCount": 2000
+ },
+ {
+  "bookId": "book-092",
+  "salesCount": 2600
+ },
+ {
+  "bookId": "book-083",
+  "salesCount": 3100
+ },
+ {
+  "bookId": "book-153",
+  "salesCount": 3600
+ },
+ {
+  "bookId": "book-010",
+  "salesCount": 4000
+ },
+ {
+  "bookId": "book-063",
+  "salesCount": 4300
+ },
+ {
+  "bookId": "book-001",
+  "salesCount": 4600
+ },
+ {
+  "bookId": "book-056",
+  "salesCount": 4800
+ },
+ {
+  "bookId": "book-002",
+  "salesCount": 5000
+ }
+]

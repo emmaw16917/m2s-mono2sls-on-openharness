@@ -1,0 +1,164 @@
+{
+  "stage": "A2",
+  "role": "rsi-workload",
+  "attempt": 2,
+  "status": "done",
+  "app_id": "bookstore",
+  "monolith_path": "D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts\\mono_benchmark\\bookstore",
+  "deliverable": "storage/workload_profile.json",
+  "mode": "Track B (--no-official-tests): OFFICIAL_TESTS_DIR physically masked. Nothing outside the monolith source tree and WS was read; the functional suite, the business mix, the seed snapshot, the reset hook and the pre-point renderer were all synthesized independently from MONOLITH/server.js, config.js, middleware/auth.js, routes/{auth,books,cart,orders,bestsellers,search}.js, utils/{jwt,password,bestsellers,dynamodb}.js plus storage/monolith_profile.json.",
+  "schema_validation": {
+    "model": "rsi_mono2esls.schemas.WorkloadProfile",
+    "result": "PASS",
+    "validated_by": "WorkloadProfile.model_validate_json(...) with the pipeline venv python (C:/Users/36029/miniconda3/envs/mono2esls/python.exe), re-run after the final edit of storage/workload_profile.json",
+    "category_count": 12,
+    "weight_sum": 1.0,
+    "frozen": true,
+    "mix_source": "synthesized_core_flow",
+    "business_flow_count": 4,
+    "async_canary_spec_count": 2,
+    "async_canary_specs_validated_individually": true
+  },
+  "frozen_mix": {
+    "shape": "read-heavy storefront funnel browse/discover (0.52) -> cart shaping (0.24) -> checkout (0.07) -> derived read models (0.11) -> session churn (0.06)",
+    "categories": {
+      "catalog_browse": 0.1,
+      "category_browse": 0.12,
+      "book_detail": 0.15,
+      "search_discovery": 0.15,
+      "cart_inspect": 0.09,
+      "cart_add": 0.08,
+      "cart_update": 0.04,
+      "cart_remove": 0.03,
+      "checkout": 0.07,
+      "orders_history": 0.06,
+      "bestsellers_view": 0.05,
+      "session_auth": 0.06
+    },
+    "anti_placeholder_rules": [
+      "no fabricated 401 traffic: session_auth uses genuine refreshToken/login credentials only; register (201/409) stays in the functional suite and the reset hook",
+      "no inflated 404 empty lookups: prepare_point.py pre-provisions 206 cart rows / fresh JWTs per point and the catalog is the 256-row seed snapshot, so cart_inspect / cart_update / book_detail / orders_history always hit real rows",
+      "disjoint id segments so categories cannot cancel each other out: cart fixtures book-001..book-080, checkout payloads book-081..book-200, canary probes probe-<label>-<seq>",
+      "cache-flattering repetition avoided: 256 catalog ids with Zipf sampling for book_detail, 140 distinct search keywords (head 2.13%, top-5 10.24%, tail beyond rank 40 49.06%), 8 category GSI values"
+    ],
+    "reference_traffic_pattern": "bursty (flash-sale / holiday peak; BURST window anchored on L4)",
+    "data_grows_with_load": true,
+    "reset_strategy": "snapshot_restore"
+  },
+  "business_outcome_units": {
+    "flow_count": 4,
+    "primary_unit": "one_order_with_bestseller_ranking_materialised (checkout_completion)",
+    "flows": {
+      "browse_and_discover": "one_viewed_book_detail_reached_from_browsing_or_search",
+      "cart_shaping": "one_cart_line_item_ready_for_checkout",
+      "checkout_completion": "one_order_with_bestseller_ranking_materialised (has_async_completion, t_func_override_s=60)",
+      "session_establishment": "one_authenticated_jwt_session"
+    },
+    "fan_out_note": "one checkout POST /api/orders fans out to PutItem(Bookstore-Orders) + N DeleteItem(Bookstore-Cart) + N un-awaited ADD(Bookstore-Bestsellers.salesCount); cross-table transactional unit recorded for B1/B2"
+  },
+  "async_canary_contract": {
+    "edges": [
+      "POST /api/orders (1 line) -> un-awaited updateBestSellers -> GET /api/bestsellers Top-20 contains probe bookId",
+      "POST /api/orders (3 lines) -> same edge, multi-item fan-out"
+    ],
+    "c4_compliance": "completion is observed ONLY through the pre-existing public read API GET /api/bestsellers; no new endpoint, no datastore peeking, no synchronous wait inside the request",
+    "rules_satisfied": [
+      "one-shot/destructive edge -> per-trigger fixture pool (12-90 distinct probe bookIds per rendered point), never a single static id replayed",
+      "expect_json_contains_id=true with the id supplied per pool item (id + probe_book_id), extract_id_path intentionally empty because POST /api/orders returns an orderId that is not observable through the bestseller read model",
+      "expect_json_equals / expect_json_contains_id / expect_numeric_delta mutually exclusive (only contains_id set)",
+      "poll_interval_ms 75, timeout_s 60 (= T_func), canary_rps 1.5 / 1.0 inside the 1-2 rps C4 band, every probe carries X-RSI-Canary:1 for Q2 isolation"
+    ],
+    "live_verification": {
+      "tool": "tests/functional/tools/canary_selfcheck.ps1 -> tests/functional/tools/verify_canary_contract.py -> rsi_mono2esls.aws_ops.async_canary.run_async_canary_probe",
+      "target": "real monolith node server.js against RSI-A2-Verify-Bookstore-* (us-east-1, PAY_PER_REQUEST)",
+      "result": "PASS",
+      "triggers_accepted": "9/9 single-item + 6/6 multi-item",
+      "trigger_rejected": 0,
+      "timeouts": 0,
+      "pool_capped": false,
+      "unrendered_placeholders": 0,
+      "q2_canary_http_requests": 44,
+      "async_completion_p50_s": 10.45,
+      "async_completion_p95_s": 15.29,
+      "latency_note": "out-of-region (>=250 ms RTT per poll) so these are RTT-bound upper bounds; in-region A4 numbers are expected sub-second, and the functional suite observed the same edge in 3.4 s with 2 polls"
+    }
+  },
+  "functional_suite": {
+    "path": "WS/tests/functional/",
+    "entry": "node tests/functional/run.cjs --base-url <URL> [--tier all|L-Core|L-Sec|L-Strict] [--out <report.json>] [--fail-fast]; BASE_URL env honoured",
+    "framework_dependencies": "none (node:builtin fetch, node >= 18; no jest/mocha/cypress/k6, no npm install)",
+    "adapters": {
+      "auth": "lib/auth.cjs - register/login/refresh helper, run stamp, hostile token minting (wrong-secret HS256, alg=none, mis-framed, expired)",
+      "envelope": "lib/envelope.cjs - {error} shape assertions, secret/stack leak guards, C4-compliant pollUntil capped by T_FUNC",
+      "http": "lib/http.cjs - BASE_URL resolution, timeouts, JSON normalisation, trace capture"
+    },
+    "tiers": {
+      "L-Core": "13 business-flow cases (funnel, session lifecycle, catalog/category/detail/search, cart CRUD state machine, checkout, order history, async bestseller materialisation + fan-out)",
+      "L-Sec": "11 H7 cases (12 protected routes 401 for anonymous, garbage / foreign-signed / alg=none / bad framing, dev-mode x-customer-id bypass must not authenticate, tenant isolation via 404-scoped composite key, access-vs-refresh token type separation, rejected writes must not mutate, empty-state reads are 200 [])",
+      "L-Strict": "22 source-level contract cases (exact 400/401/404/409 codes and error strings, email-format-before-password ordering, identical 401 bodies for unknown email and wrong password, falsy-guard quantity:0, PUT upsert semantics, idempotent DELETE, sparse basket lines stored verbatim, search substring filter with hits.length==total, Top-20 descending salesCount, no stack/password leakage, JSON transport contract incl. malformed body -> 400 not 500)"
+    },
+    "endpoint_coverage": "15/15 = 100% of monolith_profile.json endpoints, proven mechanically by run.cjs (collapses observed paths onto profile route templates; missing routes => exit code 2)",
+    "golden_oracle_run": {
+      "date_utc": "2026-12-25",
+      "target": "local node v22.20.0 server.js + RSI-A2-Verify-Bookstore-* (AUTH_DEV_MODE=false, NODE_ENV=production)",
+      "total": 46,
+      "pass": 46,
+      "fail": 0,
+      "skip": 0,
+      "pass_rate": 1.0,
+      "duration_ms": 476670,
+      "http_calls": 230,
+      "report": "tests/functional/tools/local-report.json",
+      "harness": "python tests/functional/tools/local_verify.py --tier all (kills the server by exact PID in finally; no name-based process killing)"
+    },
+    "attempt2_fix": "lib/assert.cjs lacked the isArray helper used by 7 cases (attempt-1 local run: 39/46, all seven failures were 'a.isArray is not a function'). Added and re-verified: the whole suite is now 46/46 green against the real monolith."
+  },
+  "seed_data": {
+    "path": "WS/seed_data/",
+    "digest": "3b856293b8e4c338 (prng_seed 20261225, generator seed_data/generate_seed.py)",
+    "books": 256,
+    "categories": 8,
+    "users": 64,
+    "bestseller_ladder_rows": 12,
+    "distinct_search_terms": 140,
+    "approx_get_books_payload_kb": 52.71,
+    "reset_hook": "python seed_data/reset_seed.py --base-url <URL> [--tables Books,Cart,Orders,Bestsellers] [--skip-users] [--strict]; Books overwrite-put, Bestsellers clear+put (kills canary residue), Cart/Orders cleared, Users seeded idempotently through POST /api/auth/register because bcrypt hashes must come from the app itself",
+    "manifest_fix": "catalog_stats.head_term_share corrected to the measured 0.0213 (it duplicated the top-5 share 0.1024, now stored as top5_term_share) so the mix citation, the manifest and search_terms.json agree"
+  },
+  "loadtest": {
+    "template": "WS/loadtest/scenarios.template.json (open-loop constant-arrival contract, 12 categories tagged with category_id, rates intentionally null - A4 injects them from calibration_report.json)",
+    "point_renderer": "WS/loadtest/prepare_point.py implements the V6-OPT-4 contract: CLI --base-url --label --target-rps --duration --pool-size --out-dir --skip-reset (plus --points/--workers/--no-preflight) and the importable render_for_point(base_url, label, target_rps, duration, pool_size, out_dir, skip_reset, do_preflight, workers)",
+    "out_dir_default": "WS/loadtest/rendered (the frozen WS/loadtest/ directory is never polluted)",
+    "per_point_work": "snapshot restore (unless --skip-reset) -> fresh JWT per fixture shopper -> cart fixtures pre-provisioned (one distinct row per planned cart_remove) -> rendered scenarios_<label>.json -> rendered canary_specs_<label>.json with a REAL trigger_pool (fresh Authorization headers + per-trigger probe ids) -> pre-flight replay with status distribution",
+    "rendered_selfcheck": {
+      "artifacts": "loadtest/rendered/scenarios_L2.json (280 entries), canary_specs_L2.json (pools 90 / 60), render_meta_L2.json, plus loadtest/rendered/_selfcheck*/ from the canary verification",
+      "mix_fidelity": "weight_total 1.000000 with per-category absolute deviation 0.0000 for all 12 categories (tests/functional/tools/mix_selfcheck.py)",
+      "preflight": "24 sampled requests, 12/12 categories ok_2xx, 0 client_error, 0 server_error, 0 transport (clean=true)"
+    }
+  },
+  "handoff_notes_for_a4": [
+    "Golden oracle freeze protocol: run `node tests/functional/run.cjs --base-url <M-asg> --out storage/functional_report.json` against the deployed baseline until exit code 0 (100% PASS + 100% coverage), then never edit tests/functional/** again; C3 and every variant must reuse it byte-identical.",
+    "M-asg must run AUTH_DEV_MODE=false (SEC-005 refuses to bless the dev-mode header trust path) and the seed snapshot imported (CORE-003 needs the 256-row catalog; the fixture builder prints an explicit reset command when it sees the 5-row developer default).",
+    "Per load point call `python loadtest/prepare_point.py --base-url <URL> --label <L> --target-rps <rps> --duration <s> --pool-size <n>` and feed loadtest/rendered/scenarios_<L>.json + canary_specs_<L>.json to the load driver / canary engine; the frozen async_canary_specs inside storage/workload_profile.json are contract templates only.",
+    "T_func = 60 s governs both the suite's pollUntil budget (T_FUNC_S env) and canary timeout_s; the only async edge is checkout -> bestseller ranking.",
+    "A2-owned disposable verification resources (NOT part of any stack, safe to delete at E5): DynamoDB tables RSI-A2-Verify-Bookstore-{Books,Cart,Orders,Users,Bestsellers} in us-east-1, PAY_PER_REQUEST, re-created by nothing else in the pipeline; `python tests/functional/tools/local_verify.py` expects them to exist."
+  ],
+  "risks_and_open_questions": [
+    "GET /api/bestsellers returns only the Top-20 bookId array, so canary completion is observable while a probe row ranks inside the top 20. Probe quantities are monotonic (1e12 + t_ms + seq) so the newest rows always outrank the seeded ladder (<= 5000) and each probe is visible from its first poll; with 2 canaries at 1.0-1.5 rps the eviction horizon is ~8 s, which is >= 100x the in-region first-poll delay. If A4 ever sees unexplained canary timeouts in-region, raise poll frequency pressure by lowering pool concurrency before touching the contract.",
+    "The workload is DynamoDB-heavy and the monolith has no pagination/scan guards (GET /api/books and GET /api/search are full Scans), so L6_15x / BURST points are capacity-bound by Scan size rather than CPU; A4 should keep the 1-minute CW bucket / min-sample guards on for search_discovery and catalog_browse.",
+    "data_grows_with_load=true (orders + bestseller counters + cart rows accumulate), therefore every formal point must reset first; prepare_point.py already invokes seed_data/reset_seed.py unless --skip-reset is passed."
+  ],
+  "files_written": [
+    "storage/workload_profile.json",
+    "storage/stage_reports/A2.json",
+    "tests/functional/README.md (verification record + tool table)",
+    "tests/functional/lib/assert.cjs (isArray helper, fixes the 7 attempt-1 failures)",
+    "tests/functional/tools/local_verify.py (new)",
+    "tests/functional/tools/canary_selfcheck.ps1 (new)",
+    "tests/functional/tools/mix_selfcheck.py (new)",
+    "tests/functional/tools/local-report.json (46/46 golden-oracle dry run)",
+    "seed_data/seed_manifest.json (catalog_stats term-share fix)",
+    "loadtest/rendered/** (renderer output only; frozen loadtest/ and tests/functional/suites untouched this attempt)"
+  ],
+  "out_of_scope_changes": "none: no monolith source, no pipeline source, no WS/coord/ and no other run workspace was read or modified. All helper processes were stopped by exact PID (taskkill /PID), never by process name."
+}

@@ -1,0 +1,1635 @@
+{
+ "base_url": "http://127.0.0.1:3199",
+ "started_at": "2026-12-25T15:57:38.847Z",
+ "duration_ms": 476670,
+ "cases": [
+  {
+   "id": "A2-001",
+   "tier": "L-Core",
+   "name": "CORE-001 storefront funnel happy path (register -> login -> browse -> cart -> checkout -> orders)",
+   "status": "pass",
+   "duration_ms": 45558,
+   "note": "order=45441720-e6bd-443e-a77a-3d84e868a2ba",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-002",
+   "tier": "L-Core",
+   "name": "CORE-002 session lifecycle: login -> refresh -> authenticated /auth/me identity match",
+   "status": "pass",
+   "duration_ms": 3146,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-003",
+   "tier": "L-Core",
+   "name": "CORE-003 catalog browse returns the seeded catalog with complete item schema",
+   "status": "pass",
+   "duration_ms": 2961,
+   "note": "256 books",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-004",
+   "tier": "L-Core",
+   "name": "CORE-004 category browse (GSI query) is consistent with the full catalog scan",
+   "status": "pass",
+   "duration_ms": 22214,
+   "note": "8 categories, 256 rows",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-005",
+   "tier": "L-Core",
+   "name": "CORE-005 book detail point-get returns the stored document (long-tail id sample)",
+   "status": "pass",
+   "duration_ms": 14887,
+   "note": "8 ids sampled",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-006",
+   "tier": "L-Core",
+   "name": "CORE-006 keyword search returns total + hits[]._source and matches the scan filter semantics",
+   "status": "pass",
+   "duration_ms": 34393,
+   "note": "8 keywords",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-007",
+   "tier": "L-Core",
+   "name": "CORE-007 cart CRUD state transition: add -> inspect -> update quantity -> remove",
+   "status": "pass",
+   "duration_ms": 17303,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-008",
+   "tier": "L-Core",
+   "name": "CORE-008 checkout consumes the cart and writes an order document",
+   "status": "pass",
+   "duration_ms": 33326,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-009",
+   "tier": "L-Core",
+   "name": "CORE-009 order history is scoped per shopper and accumulates multiple orders",
+   "status": "pass",
+   "duration_ms": 37043,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-010",
+   "tier": "L-Core",
+   "name": "CORE-010 bestseller read model returns a Top-20 list of book ids",
+   "status": "pass",
+   "duration_ms": 1443,
+   "note": "19 ranked ids",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-011",
+   "tier": "L-Core",
+   "name": "CORE-011 C4 async edge: checkout materialises bestseller salesCount, observed only via the public read API",
+   "status": "pass",
+   "duration_ms": 14469,
+   "note": "visible after 3388 ms / 2 polls",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-012",
+   "tier": "L-Core",
+   "name": "CORE-012 C4 async fan-out: multi-line basket materialises every ordered book",
+   "status": "pass",
+   "duration_ms": 16587,
+   "note": "fan-out 3 completed in 5349 ms",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-013",
+   "tier": "L-Core",
+   "name": "CORE-013 repeat-run safety: two concurrent carts of the same shopper merge by bookId",
+   "status": "pass",
+   "duration_ms": 8809,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-014",
+   "tier": "L-Sec",
+   "name": "SEC-001 production auth mode: no anonymous read/write on any protected route",
+   "status": "pass",
+   "duration_ms": 23,
+   "note": "12 protected routes rejected anonymous access",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 401
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 401
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 401
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 401
+    },
+    {
+     "route": "GET /api/search",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-015",
+   "tier": "L-Sec",
+   "name": "SEC-002 public auth surface stays reachable without credentials (register/login only)",
+   "status": "pass",
+   "duration_ms": 4978,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    },
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-016",
+   "tier": "L-Sec",
+   "name": "SEC-003 garbage / foreign-signed / alg=none tokens are all rejected with 401",
+   "status": "pass",
+   "duration_ms": 34,
+   "note": "5 hostile token shapes x 4 routes",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-017",
+   "tier": "L-Sec",
+   "name": "SEC-004 Authorization header framing is enforced (no Bearer prefix / empty Bearer / Basic)",
+   "status": "pass",
+   "duration_ms": 4,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    },
+    {
+     "route": "GET /api/books",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-018",
+   "tier": "L-Sec",
+   "name": "SEC-005 dev-mode header bypass cannot authenticate and cannot impersonate",
+   "status": "pass",
+   "duration_ms": 3041,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/cart",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-019",
+   "tier": "L-Sec",
+   "name": "SEC-006 horizontal isolation of the cart (tenant A vs tenant B)",
+   "status": "pass",
+   "duration_ms": 19772,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-020",
+   "tier": "L-Sec",
+   "name": "SEC-007 horizontal isolation of orders and checkout cart-clearing",
+   "status": "pass",
+   "duration_ms": 15426,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-021",
+   "tier": "L-Sec",
+   "name": "SEC-008 token type separation: refresh token cannot act as access token and vice versa",
+   "status": "pass",
+   "duration_ms": 6,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/auth/me",
+     "status": 401
+    },
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-022",
+   "tier": "L-Sec",
+   "name": "SEC-009 /api/auth/me never leaks the password hash and always mirrors the JWT subject",
+   "status": "pass",
+   "duration_ms": 3090,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-023",
+   "tier": "L-Sec",
+   "name": "SEC-010 empty-state reads are 200 with an empty collection (never 404/500)",
+   "status": "pass",
+   "duration_ms": 11416,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "GET /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-024",
+   "tier": "L-Sec",
+   "name": "SEC-011 write endpoints reject anonymous mutation attempts (no state change)",
+   "status": "pass",
+   "duration_ms": 4716,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 401
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 401
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 401
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 401
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-025",
+   "tier": "L-Strict",
+   "name": "STRICT-001 register: missing email / missing password -> 400 exact message",
+   "status": "pass",
+   "duration_ms": 12,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    }
+   ]
+  },
+  {
+   "id": "A2-026",
+   "tier": "L-Strict",
+   "name": "STRICT-002 register: malformed email -> 400 \"Invalid email format\" (validation order pinned)",
+   "status": "pass",
+   "duration_ms": 15,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    }
+   ]
+  },
+  {
+   "id": "A2-027",
+   "tier": "L-Strict",
+   "name": "STRICT-003 register: password shorter than 6 chars -> 400 exact message; 6 chars accepted",
+   "status": "pass",
+   "duration_ms": 14249,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    }
+   ]
+  },
+  {
+   "id": "A2-028",
+   "tier": "L-Strict",
+   "name": "STRICT-004 register: duplicate email -> 409 and no second account",
+   "status": "pass",
+   "duration_ms": 6765,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/register",
+     "status": 409
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-029",
+   "tier": "L-Strict",
+   "name": "STRICT-005 register/login 2xx contract: message + user projection + two distinct JWTs",
+   "status": "pass",
+   "duration_ms": 6362,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-030",
+   "tier": "L-Strict",
+   "name": "STRICT-006 login: missing fields -> 400; unknown email and wrong password -> identical 401 (no enumeration)",
+   "status": "pass",
+   "duration_ms": 3371,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/login",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 401
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 401
+    }
+   ]
+  },
+  {
+   "id": "A2-031",
+   "tier": "L-Strict",
+   "name": "STRICT-007 refresh: missing body -> 400, tampered token -> 401, valid token -> usable access token",
+   "status": "pass",
+   "duration_ms": 3195,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 400
+    },
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 401
+    },
+    {
+     "route": "POST /api/auth/refresh",
+     "status": 200
+    },
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-032",
+   "tier": "L-Strict",
+   "name": "STRICT-008 /api/auth/me document shape: user object with epoch timestamps and no password",
+   "status": "pass",
+   "duration_ms": 6288,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/auth/me",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-033",
+   "tier": "L-Strict",
+   "name": "STRICT-009 book detail: unknown id -> 404 \"Book not found\"; existing id -> 200 with full document",
+   "status": "pass",
+   "duration_ms": 3193,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books/{id}",
+     "status": 404
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-034",
+   "tier": "L-Strict",
+   "name": "STRICT-010 category filter: unknown category -> 200 [] (GSI miss is an empty result, not a 404)",
+   "status": "pass",
+   "duration_ms": 1788,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-035",
+   "tier": "L-Strict",
+   "name": "STRICT-011 search: missing q -> 400 exact message; empty/whitespace q -> 400; no-match -> 200 total=0",
+   "status": "pass",
+   "duration_ms": 2464,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/search",
+     "status": 400
+    },
+    {
+     "route": "GET /api/search",
+     "status": 400
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-036",
+   "tier": "L-Strict",
+   "name": "STRICT-012 search semantics: case-insensitive substring across name/author/category with hits[]._source shape",
+   "status": "pass",
+   "duration_ms": 4470,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/search",
+     "status": 200
+    },
+    {
+     "route": "GET /api/search",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-037",
+   "tier": "L-Strict",
+   "name": "STRICT-013 cart add: every required field is enforced and falsy values are rejected (400 exact message)",
+   "status": "pass",
+   "duration_ms": 4772,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 400
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 400
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 400
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 400
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 400
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 400
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-038",
+   "tier": "L-Strict",
+   "name": "STRICT-014 cart update: quantity falsy -> 400; missing bookId -> 400; update on an absent key creates it (UpdateExpression has no condition)",
+   "status": "pass",
+   "duration_ms": 12452,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 400
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 400
+    },
+    {
+     "route": "PUT /api/cart",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-039",
+   "tier": "L-Strict",
+   "name": "STRICT-015 cart remove: missing bookId -> 400 exact message; deleting an absent row is idempotent 200",
+   "status": "pass",
+   "duration_ms": 16333,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 400
+    },
+    {
+     "route": "DELETE /api/cart",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-040",
+   "tier": "L-Strict",
+   "name": "STRICT-016 cart point-get: unknown line -> 404 \"Item not found in cart\"",
+   "status": "pass",
+   "duration_ms": 1501,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-041",
+   "tier": "L-Strict",
+   "name": "STRICT-017 checkout payload validation: missing / non-array / empty books -> 400 exact message",
+   "status": "pass",
+   "duration_ms": 16146,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 400
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 400
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 400
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 400
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 400
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-042",
+   "tier": "L-Strict",
+   "name": "STRICT-018 checkout is intentionally unvalidated beyond the array check: sparse lines are accepted and stored verbatim",
+   "status": "pass",
+   "duration_ms": 8169,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/orders",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-043",
+   "tier": "L-Strict",
+   "name": "STRICT-019 checkout clears only the checked-out cart lines of that tenant",
+   "status": "pass",
+   "duration_ms": 25272,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "POST /api/auth/register",
+     "status": 201
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/cart",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 200
+    },
+    {
+     "route": "GET /api/cart/{bookId}",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-044",
+   "tier": "L-Strict",
+   "name": "STRICT-020 bestseller read model: descending salesCount order, Top-20 slice, no error envelope",
+   "status": "pass",
+   "duration_ms": 21185,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "POST /api/orders",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    },
+    {
+     "route": "GET /api/bestsellers",
+     "status": 200
+    }
+   ]
+  },
+  {
+   "id": "A2-045",
+   "tier": "L-Strict",
+   "name": "STRICT-021 unmapped routes must not be served (no 200, no 5xx)",
+   "status": "pass",
+   "duration_ms": 16,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /recommendations",
+     "status": 404
+    },
+    {
+     "route": "GET /api/unknown",
+     "status": 404
+    },
+    {
+     "route": "GET /api/orders/123/items",
+     "status": 404
+    },
+    {
+     "route": "GET /",
+     "status": 404
+    }
+   ]
+  },
+  {
+   "id": "A2-046",
+   "tier": "L-Strict",
+   "name": "STRICT-022 transport contract: JSON content-type on success and error bodies; malformed JSON body is rejected, not crash-looped",
+   "status": "pass",
+   "duration_ms": 3995,
+   "note": "",
+   "error": "",
+   "requests": [
+    {
+     "route": "GET /api/books",
+     "status": 200
+    },
+    {
+     "route": "GET /api/books/{id}",
+     "status": 404
+    },
+    {
+     "route": "POST /api/auth/login",
+     "status": 400
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "total": 46,
+  "pass": 46,
+  "fail": 0,
+  "skip": 0,
+  "by_tier": {
+   "L-Core": {
+    "total": 13,
+    "pass": 13,
+    "fail": 0,
+    "skip": 0
+   },
+   "L-Sec": {
+    "total": 11,
+    "pass": 11,
+    "fail": 0,
+    "skip": 0
+   },
+   "L-Strict": {
+    "total": 22,
+    "pass": 22,
+    "fail": 0,
+    "skip": 0
+   }
+  },
+  "pass_rate": 1,
+  "golden_oracle_ready": true
+ },
+ "endpoint_coverage": {
+  "expected_routes": 15,
+  "exercised_routes": 15,
+  "coverage_pct": 100,
+  "missing_routes": [],
+  "observed": [
+   {
+    "route": "DELETE /api/cart",
+    "hits": 6,
+    "statuses": {
+     "200": 3,
+     "400": 1,
+     "401": 2
+    }
+   },
+   {
+    "route": "GET /",
+    "hits": 1,
+    "statuses": {
+     "404": 1
+    }
+   },
+   {
+    "route": "GET /api/auth/me",
+    "hits": 13,
+    "statuses": {
+     "200": 6,
+     "401": 7
+    }
+   },
+   {
+    "route": "GET /api/bestsellers",
+    "hits": 12,
+    "statuses": {
+     "200": 11,
+     "401": 1
+    }
+   },
+   {
+    "route": "GET /api/books",
+    "hits": 25,
+    "statuses": {
+     "200": 14,
+     "401": 11
+    }
+   },
+   {
+    "route": "GET /api/books/{id}",
+    "hits": 13,
+    "statuses": {
+     "200": 10,
+     "401": 1,
+     "404": 2
+    }
+   },
+   {
+    "route": "GET /api/cart",
+    "hits": 14,
+    "statuses": {
+     "200": 7,
+     "401": 7
+    }
+   },
+   {
+    "route": "GET /api/cart/{bookId}",
+    "hits": 19,
+    "statuses": {
+     "200": 6,
+     "401": 1,
+     "404": 12
+    }
+   },
+   {
+    "route": "GET /api/orders",
+    "hits": 16,
+    "statuses": {
+     "200": 10,
+     "401": 6
+    }
+   },
+   {
+    "route": "GET /api/orders/123/items",
+    "hits": 1,
+    "statuses": {
+     "404": 1
+    }
+   },
+   {
+    "route": "GET /api/search",
+    "hits": 14,
+    "statuses": {
+     "200": 11,
+     "400": 2,
+     "401": 1
+    }
+   },
+   {
+    "route": "GET /api/unknown",
+    "hits": 1,
+    "statuses": {
+     "404": 1
+    }
+   },
+   {
+    "route": "GET /recommendations",
+    "hits": 1,
+    "statuses": {
+     "404": 1
+    }
+   },
+   {
+    "route": "POST /api/auth/login",
+    "hits": 9,
+    "statuses": {
+     "200": 5,
+     "400": 2,
+     "401": 2
+    }
+   },
+   {
+    "route": "POST /api/auth/refresh",
+    "hits": 6,
+    "statuses": {
+     "200": 2,
+     "400": 1,
+     "401": 3
+    }
+   },
+   {
+    "route": "POST /api/auth/register",
+    "hits": 34,
+    "statuses": {
+     "201": 23,
+     "400": 10,
+     "409": 1
+    }
+   },
+   {
+    "route": "POST /api/cart",
+    "hits": 20,
+    "statuses": {
+     "200": 12,
+     "400": 6,
+     "401": 2
+    }
+   },
+   {
+    "route": "POST /api/orders",
+    "hits": 18,
+    "statuses": {
+     "200": 11,
+     "400": 5,
+     "401": 2
+    }
+   },
+   {
+    "route": "PUT /api/cart",
+    "hits": 7,
+    "statuses": {
+     "200": 3,
+     "400": 2,
+     "401": 2
+    }
+   }
+  ]
+ },
+ "t_func_s": 60,
+ "async_effects": [
+  {
+   "probe": "probe-async-my36ca6xfs",
+   "completion_ms": 3388,
+   "polls": 2
+  }
+ ]
+}

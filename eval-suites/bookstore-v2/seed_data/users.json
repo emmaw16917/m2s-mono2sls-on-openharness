@@ -1,0 +1,386 @@
+[
+ {
+  "userId": "seed-user-001",
+  "email": "rsi-user-001@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 001"
+ },
+ {
+  "userId": "seed-user-002",
+  "email": "rsi-user-002@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 002"
+ },
+ {
+  "userId": "seed-user-003",
+  "email": "rsi-user-003@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 003"
+ },
+ {
+  "userId": "seed-user-004",
+  "email": "rsi-user-004@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 004"
+ },
+ {
+  "userId": "seed-user-005",
+  "email": "rsi-user-005@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 005"
+ },
+ {
+  "userId": "seed-user-006",
+  "email": "rsi-user-006@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 006"
+ },
+ {
+  "userId": "seed-user-007",
+  "email": "rsi-user-007@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 007"
+ },
+ {
+  "userId": "seed-user-008",
+  "email": "rsi-user-008@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 008"
+ },
+ {
+  "userId": "seed-user-009",
+  "email": "rsi-user-009@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 009"
+ },
+ {
+  "userId": "seed-user-010",
+  "email": "rsi-user-010@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 010"
+ },
+ {
+  "userId": "seed-user-011",
+  "email": "rsi-user-011@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 011"
+ },
+ {
+  "userId": "seed-user-012",
+  "email": "rsi-user-012@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 012"
+ },
+ {
+  "userId": "seed-user-013",
+  "email": "rsi-user-013@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 013"
+ },
+ {
+  "userId": "seed-user-014",
+  "email": "rsi-user-014@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 014"
+ },
+ {
+  "userId": "seed-user-015",
+  "email": "rsi-user-015@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 015"
+ },
+ {
+  "userId": "seed-user-016",
+  "email": "rsi-user-016@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 016"
+ },
+ {
+  "userId": "seed-user-017",
+  "email": "rsi-user-017@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 017"
+ },
+ {
+  "userId": "seed-user-018",
+  "email": "rsi-user-018@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 018"
+ },
+ {
+  "userId": "seed-user-019",
+  "email": "rsi-user-019@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 019"
+ },
+ {
+  "userId": "seed-user-020",
+  "email": "rsi-user-020@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 020"
+ },
+ {
+  "userId": "seed-user-021",
+  "email": "rsi-user-021@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 021"
+ },
+ {
+  "userId": "seed-user-022",
+  "email": "rsi-user-022@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 022"
+ },
+ {
+  "userId": "seed-user-023",
+  "email": "rsi-user-023@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 023"
+ },
+ {
+  "userId": "seed-user-024",
+  "email": "rsi-user-024@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 024"
+ },
+ {
+  "userId": "seed-user-025",
+  "email": "rsi-user-025@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 025"
+ },
+ {
+  "userId": "seed-user-026",
+  "email": "rsi-user-026@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 026"
+ },
+ {
+  "userId": "seed-user-027",
+  "email": "rsi-user-027@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 027"
+ },
+ {
+  "userId": "seed-user-028",
+  "email": "rsi-user-028@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 028"
+ },
+ {
+  "userId": "seed-user-029",
+  "email": "rsi-user-029@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 029"
+ },
+ {
+  "userId": "seed-user-030",
+  "email": "rsi-user-030@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 030"
+ },
+ {
+  "userId": "seed-user-031",
+  "email": "rsi-user-031@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 031"
+ },
+ {
+  "userId": "seed-user-032",
+  "email": "rsi-user-032@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 032"
+ },
+ {
+  "userId": "seed-user-033",
+  "email": "rsi-user-033@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 033"
+ },
+ {
+  "userId": "seed-user-034",
+  "email": "rsi-user-034@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 034"
+ },
+ {
+  "userId": "seed-user-035",
+  "email": "rsi-user-035@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 035"
+ },
+ {
+  "userId": "seed-user-036",
+  "email": "rsi-user-036@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 036"
+ },
+ {
+  "userId": "seed-user-037",
+  "email": "rsi-user-037@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 037"
+ },
+ {
+  "userId": "seed-user-038",
+  "email": "rsi-user-038@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 038"
+ },
+ {
+  "userId": "seed-user-039",
+  "email": "rsi-user-039@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 039"
+ },
+ {
+  "userId": "seed-user-040",
+  "email": "rsi-user-040@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 040"
+ },
+ {
+  "userId": "seed-user-041",
+  "email": "rsi-user-041@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 041"
+ },
+ {
+  "userId": "seed-user-042",
+  "email": "rsi-user-042@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 042"
+ },
+ {
+  "userId": "seed-user-043",
+  "email": "rsi-user-043@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 043"
+ },
+ {
+  "userId": "seed-user-044",
+  "email": "rsi-user-044@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 044"
+ },
+ {
+  "userId": "seed-user-045",
+  "email": "rsi-user-045@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 045"
+ },
+ {
+  "userId": "seed-user-046",
+  "email": "rsi-user-046@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 046"
+ },
+ {
+  "userId": "seed-user-047",
+  "email": "rsi-user-047@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 047"
+ },
+ {
+  "userId": "seed-user-048",
+  "email": "rsi-user-048@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 048"
+ },
+ {
+  "userId": "seed-user-049",
+  "email": "rsi-user-049@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 049"
+ },
+ {
+  "userId": "seed-user-050",
+  "email": "rsi-user-050@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 050"
+ },
+ {
+  "userId": "seed-user-051",
+  "email": "rsi-user-051@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 051"
+ },
+ {
+  "userId": "seed-user-052",
+  "email": "rsi-user-052@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 052"
+ },
+ {
+  "userId": "seed-user-053",
+  "email": "rsi-user-053@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 053"
+ },
+ {
+  "userId": "seed-user-054",
+  "email": "rsi-user-054@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 054"
+ },
+ {
+  "userId": "seed-user-055",
+  "email": "rsi-user-055@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 055"
+ },
+ {
+  "userId": "seed-user-056",
+  "email": "rsi-user-056@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 056"
+ },
+ {
+  "userId": "seed-user-057",
+  "email": "rsi-user-057@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 057"
+ },
+ {
+  "userId": "seed-user-058",
+  "email": "rsi-user-058@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 058"
+ },
+ {
+  "userId": "seed-user-059",
+  "email": "rsi-user-059@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 059"
+ },
+ {
+  "userId": "seed-user-060",
+  "email": "rsi-user-060@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 060"
+ },
+ {
+  "userId": "seed-user-061",
+  "email": "rsi-user-061@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 061"
+ },
+ {
+  "userId": "seed-user-062",
+  "email": "rsi-user-062@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 062"
+ },
+ {
+  "userId": "seed-user-063",
+  "email": "rsi-user-063@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 063"
+ },
+ {
+  "userId": "seed-user-064",
+  "email": "rsi-user-064@bench.local",
+  "password": "Bench#2026pw",
+  "name": "Bench Shopper 064"
+ }
+]

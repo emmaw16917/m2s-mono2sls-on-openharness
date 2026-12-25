@@ -1,0 +1,157 @@
+{
+  "stage": "A3",
+  "role": "rsi-cdk-engineer",
+  "attempt": 1,
+  "status": "done",
+  "app_id": "bookstore",
+  "monolith_path": "D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts\\mono_benchmark\\bookstore",
+  "deliverables": [
+    "storage/baseline_spec.json",
+    "baseline_infra/ (CDK v2 TypeScript project: package.json, tsconfig.json, cdk.json, bin/baseline.ts, lib/baseline-stack.ts, scripts/{upload_bundle,verify_baseline,finalize_baseline,capture_verification,enrich_summary,ssm_exec,patch_generated,patch_generated2}.py)",
+    "baseline_infra/cdk.out + baseline_infra/cdk_compliance.json",
+    "baseline_infra/deployment_summary.json",
+    "baseline_infra/verify_baseline.json"
+  ],
+  "sizing_decision_S_b": {
+    "official_min_memory_gb": 1.0,
+    "measured_idle_memory_gb": 0.06,
+    "idle_over_0p7_gb": 0.0857,
+    "memory_floor_gb": 1.0,
+    "chosen_instance_type": "m7g.large",
+    "chosen_vcpu": 2,
+    "chosen_memory_gb": 8.0,
+    "family": "m7g (Graviton3, arm64)",
+    "t_family_banned_respected": true,
+    "rationale": "The S-b memory floor (max(1.0, 0.06/0.7)=1.0 GiB) is nominally met by m7g.medium, but a 1-vCPU/1-GiB host saturates on CPU at a very low request rate, so R_max would be ~1 instance-second of headroom and the Q1.3 >=20% memory-headroom invariant plus the L0..L6 sweep of A4 could not be executed on a single reference box. m7g.large (2 vCPU / 8 GiB) is the pipeline default, keeps the bottleneck on CPU (the resource Target-Tracking actually scales on) and yields 94.5% observed available memory at idle. c7g was rejected because monolith_profile.cpu_intensive=false.",
+    "arm64": {
+      "used": true,
+      "note": "All 8 runtime dependencies (express, cors, body-parser, aws-sdk v2, uuid, dotenv, jsonwebtoken, bcryptjs) are pure JS - no node-gyp / prebuilt binaries, so the arm64 bundle behaves identically to x86. Verified live: npm ci --omit=dev on AL2023 arm64 and all 6 read paths return 200 with seeded data.",
+      "dryrun_verified": "ec2:RunInstances DryRun for m7g.large + al2023-ami-*-arm64 in us-east-1a returned 'Request would have succeeded'."
+    }
+  },
+  "database": {
+    "engine": "dynamodb",
+    "db_instance_class": "on-demand",
+    "reason": "The monolith is a native DynamoDB app (utils/dynamodb.js, 5 tables, no RDS/Aurora anywhere in the source), so baseline_spec carries db_engine='dynamodb' / db_instance_class='on-demand' (PAY_PER_REQUEST, zero idle fixed cost) instead of an aurora-postgresql tier.",
+    "tables_created": [
+      "rsi-bookstore-bench-v2-Bookstore-Books (PK id, GSI category-index on category, ALL projection)",
+      "rsi-bookstore-bench-v2-Bookstore-Cart (PK customerId, SK bookId)",
+      "rsi-bookstore-bench-v2-Bookstore-Orders (PK customerId, SK orderId)",
+      "rsi-bookstore-bench-v2-Bookstore-Users (PK userId, GSI email-index on email, ALL projection)",
+      "rsi-bookstore-bench-v2-Bookstore-Bestsellers (PK bookId)"
+    ],
+    "key_schema_source": "MONOLITH/scripts/init-db.js (authoritative createTable params), cross-checked against seed_data/seed_manifest.json",
+    "isolation": "Run-scoped tablePrefix rsi-bookstore-bench-v2- avoids the RSI-A2-Verify-* / dev-bookstore-* / agent-perf-* tables already present in account 882112174488."
+  },
+  "topology_H1": {
+    "region": "us-east-1",
+    "primary_az": "us-east-1a",
+    "secondary_subnet_az": "us-east-1b",
+    "vpc": "vpc-041c659bcc9c76f71 (default VPC, reused via Vpc.fromLookup)",
+    "compute": "LaunchTemplate + M-asg pinned to availabilityZones=[us-east-1a], public subnets only",
+    "alb": "internet-facing, spread over all 6 default-VPC public subnets (>=2 AZ subnet requirement satisfied)",
+    "nat_gateways": 0,
+    "db_instance_az": "n/a (DynamoDB is regionally managed; no zonal fixed cost)",
+    "tags": {
+      "rsi:run": "bookstore-bench-v2",
+      "rsi:app": "bookstore",
+      "rsi:stage": "A3"
+    }
+  },
+  "autoscaling": {
+    "asg_name": "rsi-bookstore-bench-v2-baseline-MAsgASGD33EABE0-jXYnfEbq5Hn5",
+    "min": 1,
+    "max": 4,
+    "desired": 1,
+    "policy": "TargetTracking / ASGAverageCPUUtilization",
+    "target_utilization_pct_live_readback": 70.0,
+    "estimated_instance_warmup_s": 120,
+    "health_check": "ELB, grace 120s",
+    "detailed_monitoring": true,
+    "imdsv2": "required (requireImdsv2=true)"
+  },
+  "deployment": {
+    "stack_name": "rsi-bookstore-bench-v2-baseline",
+    "stack_id": "arn:aws:cloudformation:us-east-1:882112174488:stack/rsi-bookstore-bench-v2-baseline/18c11e70-0080-11f2-afa3-12ffea774961",
+    "stack_status": "UPDATE_COMPLETE (CREATE_COMPLETE then one in-place update for the UserData bundle-retry fix)",
+    "cdk": "aws-cdk-lib 2.170.x / cdk CLI 2.1152.0, npx ts-node app",
+    "alb_url": "http://rsi-bo-Alb16-wy6NJWORDm9R-94461825.us-east-1.elb.amazonaws.com",
+    "artifact_bucket": "rsi-bookstore-bench-v2-ba-monolithartifactbucket6c-hmxy55ddlqpy",
+    "bundle_key": "monolith-bundle.zip",
+    "live_instance": {
+      "instance_id": "i-06531d84b4a4d6a75",
+      "type": "m7g.large",
+      "az": "us-east-1a",
+      "lifecycle": "InService",
+      "target_group_health": "healthy (rsi-bo-AlbHt-MMLIJW6DYVLI, path /health, codes 200,404)"
+    },
+    "runtime_env_on_host": "PORT=3000, NODE_ENV=production, AUTH_DEV_MODE=false, AWS_REGION=us-east-1, LOG_LEVEL=INFO, 5 table-name overrides, per-run random JWT_SECRET/JWT_REFRESH_SECRET (written to baseline_infra/cdk.json context, not committed anywhere outside WS)"
+  },
+  "bundle_and_seed": {
+    "upload": "python baseline_infra/scripts/upload_bundle.py --bucket <ArtifactBucketName> -> 17 source files / 0.03 MB (node_modules intentionally excluded; the instance restores them with npm ci --omit=dev from package-lock.json)",
+    "race_fixed": "The very first launch raced the upload (cloud-init ran aws s3 cp ~5 s before the object existed, log line 'Key \"monolith-bundle.zip\" does not exist'); UserData was patched to poll S3 for up to 5 minutes and the ASG was rolled, after which the host fetched the bundle and npm ci succeeded.",
+    "seed": "python seed_data/reset_seed.py --base-url <ALB> --tables Books,Cart,Orders,Bestsellers with BOOKSTORE_TABLE_PREFIX=rsi-bookstore-bench-v2-Bookstore-",
+    "seed_result": {
+      "books_put": 256,
+      "bestsellers_put": 12,
+      "cart_deleted": 0,
+      "orders_deleted": 0,
+      "users_registered_over_http": 64,
+      "user_failures": 0,
+      "seed_digest": "3b856293b8e4c338"
+    }
+  },
+  "verification": {
+    "script": "python baseline_infra/scripts/verify_baseline.py --alb-url ... --asg-name ... --cw-namespace RSI/Baseline --smoke-users-file seed_data/users.json",
+    "exit_code": 0,
+    "http": {
+      "GET /health": 404,
+      "GET /api/books (Bearer)": "200, 256 items, 50,809 B",
+      "GET /api/books/book-001": "200",
+      "GET /api/bestsellers": "200, 12 ids",
+      "GET /api/search?q=database": "200, 34 hits",
+      "GET /api/cart, /api/orders": "200 (empty, post-reset state)",
+      "GET /api/books without token": 401,
+      "POST /api/auth/login": "200 + 268-char JWT (bcryptjs hash produced by the app itself)"
+    },
+    "telemetry_datapoints_60s": {
+      "AWS/EC2 CPUUtilization": 15,
+      "RSI/Baseline mem_used_percent": 14,
+      "RSI/Baseline disk_used_percent": 14
+    },
+    "idle_levels": {
+      "cpu_pct_avg": 1.23,
+      "mem_used_pct_avg": 3.25,
+      "mem_available_pct_avg": 94.51
+    },
+    "health_semantics_note": "The monolith exposes no /health route (server.js mounts only /api/* and every non-auth GET is JWT-guarded), and the bundle must not be modified because it is the benchmark subject. Express' own 'Cannot GET /health' 404 is therefore the liveness signal: it only exists once the Node process is listening. Both the ALB target group (healthyHttpCodes '200,404') and scripts/verify_baseline.py (accepts 200/404 and records the status instead of swallowing it as urlopen's HTTPError) were adjusted accordingly, and the ASG/ALB confirm 'healthy' for the live target."
+  },
+  "compliance_gate": {
+    "tool": "mcp__rsi-server__check_cdk_compliance(cdk_out_path=baseline_infra/cdk.out, output_path=baseline_infra/cdk_compliance.json)",
+    "result": {
+      "passed": true,
+      "violations": [],
+      "templates": 1,
+      "resources": 23
+    },
+    "re_run_after_final_synth": true
+  },
+  "generator_issues_found": [
+    "aws_ops/baseline_cdk_template.py builds lib/baseline-stack.ts from a NON-raw Python string, so the two '\\n' escapes inside the TypeScript body (v.replace(/\\n/g,...) and envFileLines.join('\\n')) were expanded into real newlines at generation time and 'npx cdk synth' failed with 60+ TS2304/1002/1005 errors. Repaired in place by baseline_infra/scripts/patch_generated2.py; upstream fix = make stack_ts a raw string (r\"\"\"\").",
+    "The generated UserData does a single unguarded 'aws s3 cp' of the bundle, so any deploy-then-upload ordering race leaves the first M-asg instance without code. baseline_infra/scripts patch adds a 60x5s poll. Upstream fix: emit the retry loop directly.",
+    "ALB healthCheck hardcodes healthyHttpCodes '200' and verify_baseline.py requires http_status==200, which is unsatisfiable for monoliths without a /health route (the common case). Upstream fix: accept a configurable success-code range / treat any app-generated 4xx as liveness.",
+    "check_cdk_compliance needs storage/baseline_spec.json to exist before it can run; generate_baseline_cdk_tool silently falls back to BaselineSpec() defaults when the file is missing, which would have generated an aurora-tier spec. Writing baseline_spec.json first is required.",
+    "generate_baseline_cdk_tool exposes no env_vars argument even though generate_baseline_cdk_project() accepts one, so DynamoDB table-name overrides / AUTH_DEV_MODE / JWT secrets must be patched into cdk.json context afterwards."
+  ],
+  "cost_notes": "M-ref fixed cost while deployed = 1x m7g.large (on-demand ~$0.0816/h) + 1 ALB LCU-hour floor (~$0.0225/h) + 0 NAT + DynamoDB PAY_PER_REQUEST (usage only). A4 must destroy the stack after archiving the representative load points.",
+  "a4_handoff": {
+    "base_url": "http://rsi-bo-Alb16-wy6NJWORDm9R-94461825.us-east-1.elb.amazonaws.com",
+    "asg_name": "rsi-bookstore-bench-v2-baseline-MAsgASGD33EABE0-jXYnfEbq5Hn5",
+    "cw_namespace": "RSI/Baseline",
+    "table_prefix_for_reset": "rsi-bookstore-bench-v2-Bookstore-",
+    "reset_cmd": "$env:BOOKSTORE_TABLE_PREFIX='rsi-bookstore-bench-v2-Bookstore-'; $env:BASE_URL='http://rsi-bo-Alb16-wy6NJWORDm9R-94461825.us-east-1.elb.amazonaws.com'; python seed_data/reset_seed.py --base-url $env:BASE_URL --tables Books,Cart,Orders,Bestsellers",
+    "lock_single_instance": "asg_desired is already 1 with min=1; set max=1 (or suspend the CPU scaling policy) before the M-ref sweep if a strictly single-instance calibration is wanted",
+    "teardown": "npx cdk destroy rsi-bookstore-bench-v2-baseline --force (bucket is autoDeleteObjects, tables are DESTROY on removal)",
+    "details": "see baseline_infra/deployment_summary.json (outputs, topology, verification, a4_handoff)"
+  }
+}
