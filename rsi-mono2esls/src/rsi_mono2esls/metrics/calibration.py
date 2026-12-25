@@ -279,3 +279,64 @@ def fit_calibration(
         monolith_hourly_fixed_cost_usd=round(monolith_hourly_fixed_cost_usd, 6),
         degraded_anchor_overrides=degraded_overrides,
     )
+
+
+def check_fixture_skew(
+    records: list[dict[str, Any]],
+    *,
+    entity_key: str = "customer_id",
+    size_key: str | None = "response_bytes",
+    skew_ratio_threshold: float = 5.0,
+    min_entities: int = 2,
+) -> dict[str, Any]:
+    """V7-OPT-3: Detect hot-entity fixture skew (e.g. single user accumulating 3.6k rows / 616 KB responses).
+
+    Prevents skewed test fixtures from distorting DynamoDB RRU or ALB LCU cost attribution in SELECT_WINNER.
+    """
+    counts: dict[str, int] = {}
+    sizes: dict[str, list[float]] = {}
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        ent = str(rec.get(entity_key) or "").strip()
+        if not ent:
+            continue
+        counts[ent] = counts.get(ent, 0) + 1
+        if size_key and isinstance(rec.get(size_key), (int, float)):
+            sizes.setdefault(ent, []).append(float(rec[size_key]))
+
+    warnings: list[str] = []
+    stats: dict[str, Any] = {"entity_key": entity_key, "entity_count": len(counts)}
+    if len(counts) >= min_entities:
+        max_ent, max_cnt = max(counts.items(), key=lambda kv: kv[1])
+        peer_vals = [v for k, v in counts.items() if k != max_ent]
+        peer_mean = sum(peer_vals) / len(peer_vals) if peer_vals else float(max_cnt)
+        ratio = (max_cnt / peer_mean) if peer_mean > 1e-12 else 0.0
+        stats["count_peer_mean"] = round(peer_mean, 2)
+        stats["count_max_entity"] = max_ent
+        stats["count_max"] = max_cnt
+        stats["count_skew_ratio"] = round(ratio, 2)
+        if ratio >= skew_ratio_threshold:
+            warnings.append(
+                f"[V7-OPT-3] 夹具热点偏斜：实体 {entity_key}={max_ent!r} 出现 {max_cnt} 次，"
+                f"为其余实体均值 {peer_mean:.1f} 次的 {ratio:.1f}x（阈值 {skew_ratio_threshold:.1f}x）"
+            )
+
+    if size_key and len(sizes) >= min_entities:
+        ent_avg_sz = {k: sum(v) / len(v) for k, v in sizes.items() if v}
+        if len(ent_avg_sz) >= min_entities:
+            max_sz_ent, max_sz = max(ent_avg_sz.items(), key=lambda kv: kv[1])
+            peer_sz_vals = [v for k, v in ent_avg_sz.items() if k != max_sz_ent]
+            peer_mean_sz = sum(peer_sz_vals) / len(peer_sz_vals) if peer_sz_vals else max_sz
+            sz_ratio = (max_sz / peer_mean_sz) if peer_mean_sz > 1e-12 else 0.0
+            stats["size_peer_mean_bytes"] = round(peer_mean_sz, 1)
+            stats["size_max_entity"] = max_sz_ent
+            stats["size_max_avg_bytes"] = round(max_sz, 1)
+            stats["size_skew_ratio"] = round(sz_ratio, 2)
+            if sz_ratio >= skew_ratio_threshold:
+                warnings.append(
+                    f"[V7-OPT-3] 响应体热点偏斜：实体 {entity_key}={max_sz_ent!r} 平均响应 {max_sz:.0f} B，"
+                    f"为其余实体均值 {peer_mean_sz:.0f} B 的 {sz_ratio:.1f}x（阈值 {skew_ratio_threshold:.1f}x）"
+                )
+
+    return {"skewed": bool(warnings), "warnings": warnings, "stats": stats}

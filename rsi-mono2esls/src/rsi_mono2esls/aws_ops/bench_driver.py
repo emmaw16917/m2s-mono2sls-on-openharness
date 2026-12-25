@@ -110,22 +110,44 @@ def run_standard_load_point(
     duration_s: float = 60.0,
     adaptive: bool = False,
     burst_baseline_rps: float | None = None,
+    burst_canary_duration_s: float | None = None,
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
+    canary_render_hook: Callable[[str, float, float], list[Any]] | None = None,
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
     asg_name: str | None = None,
     cw_namespace: str | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
-    render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
+    render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-1 / V2-OPT-2: Execute one standardized load point (reset -> render -> concurrent open-loop load + async canary -> SLO eval -> save)."""
+    """A-OPT-1 / V2-OPT-2 / V6-OPT-1: Execute one standardized load point.
+
+    Flow: reset -> render (scenarios + optional fresh canary_specs/trigger_pool) ->
+    concurrent open-loop load + async canary -> SLO eval -> save.
+    ``render_hook`` may return either ``scenarios`` (list) or ``(scenarios, canary_specs)`` (2-tuple).
+    """
     if reset_hook is not None:
         reset_hook(point_label)
-    active_scenarios = render_hook(point_label, target_rps, duration_s) if render_hook is not None else scenarios
+    active_scenarios = scenarios
+    active_canaries = canary_specs
+    if render_hook is not None:
+        rendered = render_hook(point_label, target_rps, duration_s)
+        if isinstance(rendered, tuple) and len(rendered) == 2:
+            active_scenarios, active_canaries = rendered
+        else:
+            active_scenarios = rendered
+    if canary_render_hook is not None:
+        active_canaries = canary_render_hook(point_label, target_rps, duration_s)
+
+    effective_canary_duration_s = (
+        float(burst_canary_duration_s)
+        if point_label.upper() == "BURST" and burst_canary_duration_s is not None
+        else float(duration_s)
+    )
 
     def _exec_main_load() -> dict[str, Any]:
         if load_runner is not None:
@@ -159,11 +181,11 @@ def run_standard_load_point(
         )
 
     canary_res: dict[str, Any] | None = None
-    if canary_specs:
+    if active_canaries:
         c_runner = canary_runner or (lambda url, specs, dur: run_async_canary_probe(url, specs, dur))
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pair_pool:
             main_fut = pair_pool.submit(_exec_main_load)
-            canary_fut = pair_pool.submit(c_runner, base_url, canary_specs, duration_s)
+            canary_fut = pair_pool.submit(c_runner, base_url, active_canaries, effective_canary_duration_s)
             raw = main_fut.result()
             canary_res = canary_fut.result()
     else:
@@ -242,8 +264,10 @@ def run_bench_sweep(
     region: str = "us-east-1",
     duration_s: float = 60.0,
     adaptive: bool = False,
+    burst_canary_duration_s: float | None = None,
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
+    canary_render_hook: Callable[[str, float, float], list[Any]] | None = None,
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
     asg_name: str | None = None,
     cw_namespace: str | None = None,
@@ -253,7 +277,7 @@ def run_bench_sweep(
     reset_cwd: Path | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
-    render_hook: Callable[[str, float, float], list[dict[str, Any]]] | None = None,
+    render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-execute a full ladder or 8-point E_FULL sweep in one deterministic call.
@@ -291,8 +315,10 @@ def run_bench_sweep(
             region=region,
             duration_s=duration_s,
             adaptive=adaptive,
+            burst_canary_duration_s=burst_canary_duration_s,
             min_samples_per_category=min_samples_per_category,
             canary_specs=canary_specs,
+            canary_render_hook=canary_render_hook,
             canary_runner=canary_runner,
             asg_name=asg_name,
             cw_namespace=cw_namespace,

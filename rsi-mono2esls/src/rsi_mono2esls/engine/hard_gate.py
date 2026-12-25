@@ -131,7 +131,13 @@ def evaluate_entry_topology(
     max_req_mb = max([ep.max_req_payload_mb for ep in monolith.endpoints] or [0.0])
     has_socketio = any(ep.protocol == "socketio" for ep in monolith.endpoints)
     has_graphql = any(ep.protocol == "graphql" for ep in monolith.endpoints)
-    max_sync_s = max([ep.estimated_max_duration_s for ep in monolith.endpoints if ep.protocol == "http"] or [0.0])
+    # V7-OPT-1: Separate online sync routes from offline/ops/seed long routes (>30s)
+    online_sync_s = [
+        ep.estimated_max_duration_s
+        for ep in monolith.endpoints
+        if ep.protocol == "http" and not ep.out_of_band_ops
+    ]
+    max_sync_s = max(online_sync_s or [0.0])
 
     if entry.entry_kind == "appsync_graphql" and not has_graphql:
         v.append("[B2/B3] 单体原始对外契约并非 GraphQL，按 H3 禁止将入口改为 AppSync")
@@ -142,7 +148,7 @@ def evaluate_entry_topology(
         if has_socketio:
             v.append("[H3/B3] 存在 Socket.IO/粘性 WebSocket 协议，API Gateway 不支持，必须选 ALB 在前")
         if max_sync_s > 30.0:
-            v.append(f"[B3] 存在 > 30s 同步 HTTP 请求 ({max_sync_s}s)，超出 API Gateway 集成超时上限")
+            v.append(f"[B3] 存在 > 30s 线上同步 HTTP 请求 ({max_sync_s}s)，超出 API Gateway 集成超时上限")
 
     if entry.entry_kind == "alb_front":
         for uid, opt in chosen_options.items():

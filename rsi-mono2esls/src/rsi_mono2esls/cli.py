@@ -106,6 +106,7 @@ def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
     spec_path = ws / "storage" / "baseline_spec.json"
     spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else BaselineSpec()
     tables = json.loads(Path(args.tables_json).read_text(encoding="utf-8")) if args.tables_json else []
+    sys_pkgs = [p.strip() for p in (args.system_packages or "").split(",") if p.strip()]
     res = generate_baseline_cdk_project(
         ws / "baseline_infra",
         spec,
@@ -115,6 +116,14 @@ def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
         health_path=args.health_path,
         start_cmd=args.start_cmd,
         runtime=args.runtime,
+        runtime_version=args.runtime_version,
+        use_venv=args.use_venv,
+        system_packages=sys_pkgs,
+        pre_start_cmd=args.pre_start_cmd,
+        postgres_mode=args.postgres_mode,
+        db_name=args.db_name,
+        db_username=args.db_user,
+        db_engine_version=args.db_engine_version,
         monolith_dir=args.monolith_dir,
         cw_namespace=args.cw_namespace,
         dynamodb_tables=tables,
@@ -158,6 +167,7 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         region=args.region,
         duration_s=args.duration_s,
         adaptive=args.adaptive,
+        min_samples_per_category=args.min_samples if args.min_samples > 0 else None,
         canary_specs=canary_specs,
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
@@ -205,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="V5-OPT-7: Maximum number of D-arch architecture variants to test (0=skip D-arch, 1=top-1 variant, default from defaults.yaml)",
     )
+    p_run.add_argument(
+        "--allow-h5-db-replacement",
+        action="store_true",
+        help="V7-OPT-2: Enable target-optimal track allowing scale-to-zero DB replacement evaluation in Stage B/C",
+    )
 
     p_status = sub.add_parser("status", help="Show task board status")
     p_status.add_argument("--ws", required=True)
@@ -241,6 +256,14 @@ def main(argv: list[str] | None = None) -> int:
     p_bcdk.add_argument("--health-path", default="/health")
     p_bcdk.add_argument("--start-cmd", default="python3 run.py")
     p_bcdk.add_argument("--runtime", default="python", choices=("python", "nodejs"))
+    p_bcdk.add_argument("--runtime-version", default="", help="Optional AL2023 runtime version (e.g. 22 for Node.js, 3.12 or 3.13 for Python)")
+    p_bcdk.add_argument("--use-venv", action="store_true", help="Create /opt/monolith/.venv for Python baselines")
+    p_bcdk.add_argument("--system-packages", default="", help="Comma-separated extra dnf packages (e.g. libcurl-devel,gcc)")
+    p_bcdk.add_argument("--pre-start-cmd", default="", help="Optional command executed after deps install & DB env load (e.g. migrations)")
+    p_bcdk.add_argument("--postgres-mode", default="none", choices=("none", "rds", "aurora"), help="Provision single-AZ managed PostgreSQL (Q1.7/H1)")
+    p_bcdk.add_argument("--db-name", default="appdb")
+    p_bcdk.add_argument("--db-user", default="appadmin")
+    p_bcdk.add_argument("--db-engine-version", default="16.4")
     p_bcdk.add_argument("--monolith-dir", default="")
     p_bcdk.add_argument("--cw-namespace", default="RSI/Baseline")
     p_bcdk.add_argument("--tables-json", default="")
@@ -253,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
     p_sweep.add_argument("--adaptive", action="store_true")
+    p_sweep.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
     p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
     p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
     p_sweep.add_argument("--asg-name", default="", help="V3-OPT-5: Auto-collect 1m ASG CPUUtilization for each load point window")
@@ -281,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         fast_eval=args.fast_eval,
         parallel_c1_units=args.parallel_c1,
         max_arch_variants=args.max_arch_variants,
+        allow_h5_db_replacement=args.allow_h5_db_replacement,
     )
     dispatcher = Dispatcher(
         ws=args.ws,

@@ -383,3 +383,94 @@ def test_v6_opt_2_d_arch_ranking_elevates_perf_bottleneck_when_cost_is_ok() -> N
     top = details[0]
     assert top["perf_weight"] == 1.4
     assert top["perf_attr_score"] > 5.0
+
+
+def test_worker_denied_commands_block_bulk_kill_python(tmp_path) -> None:
+    import fnmatch
+
+    from rsi_mono2esls.coord.workers import WorkerJob, worker_settings
+
+    job = WorkerJob(
+        task_id="E_INIT_v1",
+        attempt=1,
+        role="rsi-benchmarker",
+        ws=tmp_path,
+        coord_dir=tmp_path / "coord",
+        system_prompt="sys",
+        prompt="go",
+        scope=("eval/**",),
+        max_turns=10,
+        timeout_s=60.0,
+    )
+    denied = worker_settings(job, [])["permission"]["denied_commands"]
+
+    blocked = [
+        'Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force',
+        'Get-Process -Name python | kill -Force',
+        'Stop-Process -Name python -Force',
+        'taskkill /F /IM python.exe',
+        'taskkill /f /im oh.exe',
+        'pkill -f python',
+    ]
+    for cmd in blocked:
+        assert any(fnmatch.fnmatch(cmd, pat) for pat in denied), f"Expected blocked: {cmd}"
+
+    allowed = [
+        'Stop-Process -Id 12345 -Force',
+        'Stop-Process -Id 12345 -Force; python run.py',
+        'taskkill /PID 12345 /F',
+        'Get-Process python | Select-Object Id,StartTime',
+    ]
+    for cmd in allowed:
+        assert not any(fnmatch.fnmatch(cmd, pat) for pat in denied), f"Expected allowed: {cmd}"
+
+
+def test_v6_opt_4_and_bench_driver_canary_refresh_and_exact_burst_merge(tmp_path) -> None:
+    from pathlib import Path
+    from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
+    from rsi_mono2esls.aws_ops.in_region_loadgen import merge_shard_category_metrics
+    from rsi_mono2esls.coord.template import load_template
+
+    # 1. Nested merge preserves samples_ms when preserve_samples=True (no fallback_max_shard on BURST)
+    s1 = {"categories": {"c1": {"count": 10, "p50_ms": 10, "p95_ms": 20, "p99_ms": 30, "samples_ms": [float(i) for i in range(1, 11)]}}}
+    s2 = {"categories": {"c1": {"count": 10, "p50_ms": 50, "p95_ms": 90, "p99_ms": 100, "samples_ms": [float(i) for i in range(91, 101)]}}}
+    m1 = merge_shard_category_metrics([s1], ["c1"], 10.0, preserve_samples=True)
+    m2 = merge_shard_category_metrics([s2], ["c1"], 10.0, preserve_samples=True)
+    assert "samples_ms" in m1["c1"] and "samples_ms" in m2["c1"]
+    final_m = merge_shard_category_metrics([{"categories": m1}, {"categories": m2}], ["c1"], 20.0, preserve_samples=False)
+    assert final_m["c1"]["aggregation"] == "exact_merged_samples"
+    assert "samples_ms" not in final_m["c1"]
+
+    # 2. run_bench_sweep supports tuple render_hook (scenarios, canary_specs) & burst_canary_duration_s
+    seen_canary_calls: list[tuple[str, int, float]] = []
+
+    def _render(lbl: str, rps: float, dur: float):
+        return ([{"category_id": "c1", "weight": 1.0}], [{"canary_id": f"can-{lbl}"}])
+
+    def _canary_runner(base_url: str, specs: list, dur: float):
+        seen_canary_calls.append((specs[0]["canary_id"], len(specs), dur))
+        return {"by_category": {}, "q2_canary_requests_total": 2}
+
+    def _load_runner(lbl: str, rps: float, dur: float, sc: list):
+        return {"total_sent": 40, "elapsed_s": dur, "categories": {"c1": {"count": 40, "p50_ms": 10, "p95_ms": 20, "p99_ms": 30, "error_rate": 0.0}}}
+
+    run_bench_sweep(
+        run_tag="t",
+        base_url="http://example.test",
+        points=[("L4", 10.0), ("BURST", 20.0)],
+        scenarios=[{"category_id": "c1", "weight": 1.0}],
+        out_dir=tmp_path / "sweep",
+        duration_s=60.0,
+        burst_canary_duration_s=150.0,
+        render_hook=_render,
+        canary_runner=_canary_runner,
+        load_runner=_load_runner,
+    )
+    assert seen_canary_calls == [("can-L4", 1, 60.0), ("can-BURST", 1, 150.0)]
+
+    # 3. V6-OPT-4: hybrid_ae.yaml allows loadtest/rendered/** in A4 / E_INIT_v0 / D_LOCAL_v0 / E_FULL
+    tpl = load_template("hybrid_ae")
+    by_id = {t.id: t for t in tpl.tasks}
+    for tid in ("A4", "E_INIT_v0", "D_LOCAL_v0", "E_FULL"):
+        assert "loadtest/rendered/**" in by_id[tid].scope, f"Missing loadtest/rendered/** in {tid}"
+

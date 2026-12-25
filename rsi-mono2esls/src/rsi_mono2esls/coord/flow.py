@@ -47,6 +47,7 @@ class HybridMigrationFlow:
         fast_eval: bool = False,
         parallel_c1_units: bool = False,
         max_arch_variants: int | None = None,
+        allow_h5_db_replacement: bool = False,
         defaults: dict[str, Any] | None = None,
         hooks: dict[str, Callable[..., Any]] | None = None,
     ):
@@ -55,6 +56,7 @@ class HybridMigrationFlow:
         self.fast_eval = fast_eval
         self.parallel_c1_units = parallel_c1_units
         self.max_arch_variants = max_arch_variants
+        self.allow_h5_db_replacement = allow_h5_db_replacement
         self.defaults = defaults or load_defaults()
         # Optional driver hooks for offline unit/integration tests
         self.hooks = hooks or {}
@@ -1020,6 +1022,7 @@ class HybridMigrationFlow:
                         "storage/c3_functional_gate.json",
                         f"storage/variants/{vid}/**",
                         "tests/functional/**",
+                        "ledger/**",
                         f"storage/stage_reports/C3_{vid}.json",
                     ),
                     check=("check_c3_functional",),
@@ -1033,7 +1036,7 @@ class HybridMigrationFlow:
                     stage="E_INIT",
                     variant=vid,
                     deps=(f"C3_{vid}",),
-                    scope=(f"eval/variants/{vid}-init.json", f"storage/stage_reports/E_INIT_{vid}.json"),
+                    scope=(f"eval/variants/{vid}-init.json", "loadtest/rendered/**", f"storage/stage_reports/E_INIT_{vid}.json"),
                     check=(f"check_{vid}_init",),
                     on_stale="rerun",
                 ),
@@ -1050,6 +1053,7 @@ class HybridMigrationFlow:
                         "storage/c3_functional_gate.json",
                         f"storage/variants/{vid}/**",
                         f"eval/variants/{vid}-*.json",
+                        "loadtest/rendered/**",
                         "ledger/**",
                         f"storage/stage_reports/D_LOCAL_{vid}.json",
                     ),
@@ -1623,9 +1627,12 @@ class HybridMigrationFlow:
             dispatcher.wait_for_upstream("A4", "a4_memory_headroom")
             return True
 
-        # 3. C3 functional gate failure -> <= 3 local fixes to C1_v*, else B4 rollback (v0) or isolate variant (vk)
+        # 3. V6-OPT-3: C3 rollback to C1 -> C2 -> C3 ONLY when check_c3_functional itself failed
+        #    (write_scope / finished_in_time / missing submit_task retry C3 in place without wasting upstream C1/C2!)
         if spec.stage == "C3":
-            return self._handle_c3_failure(spec, results, dispatcher)
+            if any(not r.ok and r.name == "check_c3_functional" for r in results):
+                return self._handle_c3_failure(spec, results, dispatcher)
+            return False
 
         return False
 

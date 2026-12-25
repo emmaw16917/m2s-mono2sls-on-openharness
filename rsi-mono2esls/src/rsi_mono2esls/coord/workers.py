@@ -244,6 +244,21 @@ def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
         "*Get-ChildItem*-Recurse*runs*",
         "*dir /s*rsi-mono2esls*",
         "*dir /s*runs*",
+        # Never allow workers to bulk-kill python/oh processes (kills the parent coordinator!).
+        "*Get-Process*python*|*Stop-Process*",
+        "*Get-Process*python*|*kill*",
+        "*Get-Process*python*|*spps*",
+        "*Get-Process*oh*|*Stop-Process*",
+        "*Stop-Process*-Name*python*",
+        "*Stop-Process*-Name*oh*",
+        "*Stop-Process*python.exe*",
+        "*spps*-Name*python*",
+        "*taskkill*/im*python*",
+        "*taskkill*/im*oh*",
+        "*wmic*python*delete*",
+        "*wmic*python*terminate*",
+        "*pkill*python*",
+        "*killall*python*",
     ]
     if not job.read_coord:
         path_rules.insert(0, {"pattern": f"{ws}/coord/*", "allow": False})

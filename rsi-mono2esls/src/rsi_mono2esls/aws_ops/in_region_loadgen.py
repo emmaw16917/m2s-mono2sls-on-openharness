@@ -286,12 +286,20 @@ def _percentile(sorted_vals: list[float], q: float) -> float:
     return float(sorted_vals[idx])
 
 
+def _cap_samples(vals: list[float], max_n: int) -> list[float]:
+    if len(vals) <= max_n:
+        return vals
+    step = len(vals) / float(max_n)
+    return [vals[int(i * step)] for i in range(max_n)]
+
+
 def merge_shard_category_metrics(
     shard_results: list[dict[str, Any]],
     category_ids: list[str],
     elapsed_s: float,
     *,
     min_samples_for_p99: int | None = None,
+    preserve_samples: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """D-OPT-3: Merge per-shard latency samples to compute true global p50/p95/p99 (instead of max(shard p99))."""
     seen: list[str] = []
@@ -394,6 +402,12 @@ def merge_shard_category_metrics(
 
         if min_samples_for_p99 is not None:
             entry["insufficient_samples"] = cnt < min_samples_for_p99
+        if preserve_samples and all_samples:
+            entry["samples_ms"] = _cap_samples(all_samples, 50000)
+            if warm_samples:
+                entry["warm_samples_ms"] = _cap_samples(warm_samples, 40000)
+            if cold_samples:
+                entry["cold_samples_ms"] = _cap_samples(cold_samples, 10000)
         merged_cats[cid] = entry
 
     return merged_cats
@@ -418,6 +432,7 @@ def run_in_region_open_loop_load(
     region: str = "us-east-1",
     *,
     min_samples_for_p99: int | None = None,
+    include_samples: bool = False,
 ) -> dict[str, Any]:
     """Drive an open-loop constant-arrival-rate load point from inside `us-east-1`.
 
@@ -469,7 +484,11 @@ def run_in_region_open_loop_load(
     total_sent = sum(int(r.get("total_sent", 0)) for r in shard_results)
     elapsed_s = max(float(r.get("elapsed_s", duration_s)) for r in shard_results)
     merged_cats = merge_shard_category_metrics(
-        shard_results, cat_ids, elapsed_s, min_samples_for_p99=min_samples_for_p99
+        shard_results,
+        cat_ids,
+        elapsed_s,
+        min_samples_for_p99=min_samples_for_p99,
+        preserve_samples=include_samples,
     )
 
     return {
@@ -510,7 +529,9 @@ def run_adaptive_steady_load(
     Hard-stops at `max_duration_s`, marking still-undersampled categories `insufficient_samples=True`.
     """
     runner = window_runner or (
-        lambda rps, dur: run_in_region_open_loop_load(run_tag, base_url, rps, dur, scenarios, region=region)
+        lambda rps, dur: run_in_region_open_loop_load(
+            run_tag, base_url, rps, dur, scenarios, region=region, include_samples=True
+        )
     )
     cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
 
@@ -598,7 +619,9 @@ def run_event_driven_burst_load(
 ) -> dict[str, Any]:
     """A-OPT-5: Event-driven BURST state machine (pre-steady -> peak until scaled+stable -> cooldown until baseline)."""
     runner = window_runner or (
-        lambda rps, dur: run_in_region_open_loop_load(run_tag, base_url, rps, dur, scenarios, region=region)
+        lambda rps, dur: run_in_region_open_loop_load(
+            run_tag, base_url, rps, dur, scenarios, region=region, include_samples=True
+        )
     )
     cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
 

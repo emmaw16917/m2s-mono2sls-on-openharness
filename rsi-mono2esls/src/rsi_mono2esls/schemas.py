@@ -49,6 +49,7 @@ class ApiEndpointSpec(BaseModel):
     protocol: Literal["http", "websocket", "socketio", "sse", "graphql"] = "http"
     auth_required: bool = True
     estimated_max_duration_s: float = 5.0
+    out_of_band_ops: bool = False  # V7-OPT-1: True for offline seed/admin/batch routes excluded from online mix
 
 
 class DatabaseProfile(BaseModel):

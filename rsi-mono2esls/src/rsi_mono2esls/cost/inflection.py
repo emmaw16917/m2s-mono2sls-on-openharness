@@ -388,6 +388,37 @@ def select_fair_winner_and_ablation(
         else None
     )
 
+    # V7-OPT-3: Multi-regime disclosure (prevent single-point fixture skew from hiding lowest-F_n feasible variant)
+    multi_regime_summary: dict[str, dict[str, Any]] = {}
+    f_n_vals: dict[str, float] = {}
+    for vid, tr in sorted(tuned_reports.items()):
+        fn_hr = tr.fixed_hourly_cost_usd
+        if fn_hr is None and isinstance(tr.component_attribution, dict):
+            raw_fn = tr.component_attribution.get("fixed_hourly_cost_usd")
+            if isinstance(raw_fn, (int, float)):
+                fn_hr = float(raw_fn)
+        if fn_hr is not None:
+            f_n_vals[vid] = round(float(fn_hr), 6)
+        multi_regime_summary[vid] = {
+            "fixed_hourly_cost_usd": round(float(fn_hr), 6) if fn_hr is not None else None,
+            "target_unit_outcome_cost_usd": round(tr.target_unit_outcome_cost_usd, 9),
+            "monthly_fixed_floor_usd": round(float(fn_hr) * 730.0, 2) if fn_hr is not None else None,
+            "c3_passed": tr.c3_passed,
+            "all_slo_passed": tr.all_slo_passed,
+            "weighted_slo_pass_ratio": round(slo_stats[vid][0], 4),
+        }
+    lowest_fn_variant = min(f_n_vals, key=lambda k: f_n_vals[k]) if f_n_vals else None
+    fn_spread_warning: str | None = None
+    if len(f_n_vals) >= 2 and lowest_fn_variant is not None:
+        lo_fn = f_n_vals[lowest_fn_variant]
+        hi_fn = max(f_n_vals.values())
+        if lowest_fn_variant != best.variant_id and (hi_fn - lo_fn) >= 0.05:
+            fn_spread_warning = (
+                f"[V7-OPT-3] 固定费地板显著差异：{lowest_fn_variant} (F_n=${lo_fn:.4f}/h) 低于胜出者 "
+                f"{best.variant_id} (F_n=${f_n_vals.get(best.variant_id, hi_fn):.4f}/h)；"
+                "单点评估易受热点夹具偏斜影响，建议保留最低 F_n 可行变体至 E_FULL 对照突发/低占空比工况。"
+            )
+
     return {
         "winner_variant_id": best.variant_id,
         "comparison_basis": "post_d_local_tuned_vs_tuned",
@@ -400,6 +431,9 @@ def select_fair_winner_and_ablation(
         "marginal_compliance_warning": marginal_warning,
         "window_hygiene_consistent": window_hygiene_consistent,
         "window_hygiene_warning": window_hygiene_warning,
+        "lowest_f_n_variant": lowest_fn_variant,
+        "multi_regime_summary": multi_regime_summary,
+        "f_n_spread_warning": fn_spread_warning,
         "o7_l3_counterfactual": {
             "num_variants_compared": len(tuned_reports),
             "feasible_variants": sorted(r.variant_id for r in feasible),

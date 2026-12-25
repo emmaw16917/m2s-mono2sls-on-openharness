@@ -11,11 +11,135 @@ from rsi_mono2esls.schemas import (
     BaselineSpec,
     CalibrationReport,
     CostStructurePreview,
+    DArchCandidateSpec,
     DecompositionPlan,
     MigrationPlan,
     MonolithProfile,
     WorkloadProfile,
 )
+
+# B-OPT-3: Explicit REST API v1-only hard requirements (HS256 Authorizer TTL / custom 401-403 envelope do NOT qualify)
+REST_ONLY_REQUIREMENT_KEYWORDS = (
+    "aws waf",
+    "wafv2",
+    "waf ",
+    "usage plan",
+    "usage_plan",
+    "api key plan",
+    "vtl",
+    "mapping template",
+    "response cache",
+    "response_cache",
+    "gwcache",
+    "private api",
+    "private_api",
+    "request validator",
+    "json schema validation",
+    "schema_validation",
+)
+
+
+def has_rest_only_requirement(plan: MigrationPlan, monolith: MonolithProfile | None = None) -> tuple[bool, list[str]]:
+    """Return (has_req, matched_keywords) for REST API-only hard requirements (B-OPT-3)."""
+    haystack_parts = [plan.entry.rationale or ""]
+    for cr in plan.conflict_resolutions or []:
+        if isinstance(cr, dict):
+            haystack_parts.append(str(cr))
+    if monolith is not None and getattr(monolith, "auth_mechanism", "") == "api_key":
+        # Note: API key auth alone is still doable via Lambda Authorizer on HTTP API unless usage plans/quotas are required
+        pass
+    hay = " ".join(haystack_parts).lower()
+    matched = [kw.strip() for kw in REST_ONLY_REQUIREMENT_KEYWORDS if kw in hay]
+    # Deduplicate preserving order
+    uniq = list(dict.fromkeys(matched))
+    return (len(uniq) > 0, uniq)
+
+
+def ensure_http_fallback_candidate(plan: MigrationPlan) -> tuple[bool, str]:
+    """B-OPT-3: Idempotently inject DA-ENTRY-HTTP-AUTO when REST API lacks a REST-only requirement."""
+    if plan.entry.entry_kind != "apigw_rest_front":
+        return False, ""
+    for cand in plan.d_arch_candidates:
+        rs = cand.replacement_summary or {}
+        if rs.get("entry_kind") == "apigw_http_front" or "http_front" in cand.variant_id.lower() or "http-jwt" in cand.variant_id.lower() or "entry-http" in cand.variant_id.lower():
+            return False, cand.variant_id
+    auto_id = "DA-ENTRY-HTTP-AUTO"
+    plan.d_arch_candidates.append(
+        DArchCandidateSpec(
+            variant_id=auto_id,
+            axis="compute_interaction_entry",
+            description=(
+                "B-OPT-3 自动保底候选：将 apigw_rest_front ($3.5/M) 替换为 apigw_http_front ($1.0/M) + "
+                "embedded_jwt_verifier，消除 3.5x 网关价差（依据 SEED-ENTRY-01, SEED-ENTRY-02）。"
+            ),
+            target_units=[],
+            replacement_summary={"entry_kind": "apigw_http_front", "auth_carrier": "embedded_jwt_verifier"},
+            source_reason="b4_soft_conflict",
+            seed_ids=["SEED-ENTRY-01", "SEED-ENTRY-02"],
+            priority=2,
+            expected_f_n_delta_hourly_usd=0.0,
+        )
+    )
+    return True, auto_id
+
+
+def ensure_scale_to_zero_db_candidate(
+    monolith: MonolithProfile,
+    plan: MigrationPlan,
+    cost_preview: CostStructurePreview,
+) -> tuple[bool, str]:
+    """V7-OPT-2: Idempotently inject a scale-to-zero DB D-arch candidate when Q1.7 DB does not scale to zero."""
+    if cost_preview.data_layer_scales_to_zero:
+        return False, ""
+    if monolith.database.uses_stored_procs_or_triggers:
+        return False, ""
+    for cand in plan.d_arch_candidates:
+        if cand.axis == "h5_data_layer":
+            return False, cand.variant_id
+
+    engine = (monolith.database.engine_family or "").lower()
+    if engine == "mongodb":
+        auto_id = "DA-H5-DDB-AUTO"
+        target_db = "dynamodb_on_demand"
+        desc = (
+            "V7-OPT-2 自动保底候选：DocumentDB 常驻固定费不缩零，评估按量付费 DynamoDB On-Demand 替换"
+            "（依据 SEED-DATA-14, SEED-DATA-03）。"
+        )
+        seeds = ["SEED-DATA-14", "SEED-DATA-03"]
+    elif engine in ("postgresql", "mysql"):
+        if not monolith.database.extensions and not monolith.database.cross_table_transactions:
+            auto_id = "DA-H5-DDB-AUTO"
+            target_db = "dynamodb_on_demand"
+            desc = (
+                "V7-OPT-2 自动保底候选：关系型主库无扩展与跨表事务阻断，评估 DynamoDB On-Demand 或可缩零数据层"
+                "（依据 SEED-DATA-14, SEED-DATA-15）。"
+            )
+            seeds = ["SEED-DATA-14", "SEED-DATA-15"]
+        else:
+            auto_id = "DA-H5-ASV2-AUTO"
+            target_db = "aurora_serverless_v2"
+            desc = (
+                "V7-OPT-2 自动保底候选：保留原 SQL 引擎语义并将常开固定规格库替换为 Aurora Serverless v2"
+                "（依据 SEED-DATA-15, SEED-DATA-01）。"
+            )
+            seeds = ["SEED-DATA-15", "SEED-DATA-01"]
+    else:
+        return False, ""
+
+    plan.d_arch_candidates.append(
+        DArchCandidateSpec(
+            variant_id=auto_id,
+            axis="h5_data_layer",
+            description=desc,
+            target_units=sorted(plan.selected_units.keys()),
+            replacement_summary={"proposed_db_replacement": target_db},
+            source_reason="h5_data_candidate",
+            seed_ids=seeds,
+            priority=2,
+            expected_f_n_delta_hourly_usd=round(-cost_preview.f_n_hourly_usd * 0.5, 4) if cost_preview.f_n_hourly_usd > 0 else 0.0,
+        )
+    )
+    return True, auto_id
 
 
 @dataclass
@@ -343,6 +467,39 @@ def validate_b4_global_consistency(
     retained_units = [uid for uid, opt in plan.selected_units.items() if not opt.extract]
     if retained_units and plan.entry.entry_kind == "web_function_direct":
         hard.append(f"[B4-Conflict-5] 存在留存单体单位 {retained_units}，入口不能选 web_function_direct")
+
+    # B-OPT-3: REST API vs HTTP API (3.5x price gap) soft warning + idempotent HTTP fallback candidate
+    if plan.entry.entry_kind == "apigw_rest_front":
+        has_rest_req, matched_kws = has_rest_only_requirement(plan, monolith)
+        if not has_rest_req:
+            injected, cid = ensure_http_fallback_candidate(plan)
+            msg = (
+                "[B-OPT-3] 入口选择了 apigw_rest_front（$3.5/M，为 HTTP API $1.0/M 的 3.5 倍），"
+                "但未声明 REST 独有硬刚需（WAF/Usage Plan/VTL/Response Cache/Private API/Schema 校验）；"
+                "仅 HS256 Authorizer TTL 或自定义 401/403 文案不构成刚需。"
+            )
+            if injected:
+                msg += f" 已自动保底注入候选 {cid}。"
+            soft.append(msg)
+
+    # V7-OPT-1: Out-of-band long routes (>30s seed/admin/batch) should not lock online traffic onto ALB
+    oob_long_routes = [
+        f"{ep.method} {ep.path} ({ep.estimated_max_duration_s}s)"
+        for ep in monolith.endpoints
+        if ep.protocol == "http" and ep.out_of_band_ops and ep.estimated_max_duration_s > 30.0
+    ]
+    if oob_long_routes and plan.entry.entry_kind == "alb_front":
+        soft.append(
+            f"[V7-OPT-1] 检测到 {len(oob_long_routes)} 条离线/运维长路由 >30s（{oob_long_routes[:5]}），"
+            "线上入口无需因运维路由被锁死在 ALB；可在 D-arch 评估 HTTP API 承接线上流量 + 运维路由独立承载。"
+        )
+
+    # V7-OPT-2: Ensure a scale-to-zero DB D-arch candidate exists when data layer has fixed hourly cost
+    db_injected, db_cid = ensure_scale_to_zero_db_candidate(monolith, plan, cost_preview)
+    if db_injected:
+        soft.append(
+            f"[V7-OPT-2] 数据层当前不随占空比缩零，已自动幂等注入可缩零 DB D-arch 候选 {db_cid} 供 V6-OPT-2 评估。"
+        )
 
     return B4ValidationResult(
         passed=not hard,
