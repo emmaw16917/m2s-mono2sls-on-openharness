@@ -1,9 +1,132 @@
-"""Seed data snapshot resetter before each formal load point (A2 / Q1.2 / E3)."""
+"""Seed data snapshot resetter before each formal load point (A2 / Q1.2 / E3 / V8-OPT-3).
+
+Ships reusable helpers so A2 never hand-writes slow 1-row-at-a-time DynamoDB deletes or
+hardcodes DynamoDB-only assumptions on PostgreSQL applications:
+  - ``batch_delete_dynamodb_table``: true 25-item ``batch_write_item`` deletes with UnprocessedItems retry
+  - ``reset_postgres_via_sql``: ``TRUNCATE ... RESTART IDENTITY CASCADE`` + optional seed SQL reload
+  - Standard env contract for heterogeneous artifacts: ``RSI_TABLE_MAP_JSON``, ``RSI_DATABASE_URL``
+"""
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
+
+
+def batch_delete_dynamodb_table(
+    table_name: str,
+    key_names: list[str],
+    *,
+    region: str = "us-east-1",
+    boto_session: Any | None = None,
+    dynamodb_client: Any | None = None,
+    max_retries: int = 8,
+) -> int:
+    """V8-OPT-3: Delete all items in ``table_name`` using 25-item ``batch_write_item`` batches."""
+    if dynamodb_client is None:
+        import boto3
+
+        sess = boto_session or boto3.Session(region_name=region)
+        ddb = sess.client("dynamodb")
+    else:
+        ddb = dynamodb_client
+
+    proj_expr = ", ".join(f"#k{i}" for i in range(len(key_names)))
+    expr_names = {f"#k{i}": k for i, k in enumerate(key_names)}
+
+    deleted = 0
+    pending: list[dict[str, Any]] = []
+    scan_kwargs: dict[str, Any] = {
+        "TableName": table_name,
+        "ProjectionExpression": proj_expr,
+        "ExpressionAttributeNames": expr_names,
+    }
+
+    def _flush(reqs: list[dict[str, Any]]) -> int:
+        if not reqs:
+            return 0
+        unprocessed = {table_name: reqs}
+        attempt = 0
+        while unprocessed.get(table_name):
+            resp = ddb.batch_write_item(RequestItems=unprocessed)
+            unprocessed = resp.get("UnprocessedItems") or {}
+            if unprocessed.get(table_name):
+                attempt += 1
+                if attempt > max_retries:
+                    raise RuntimeError(
+                        f"batch_delete_dynamodb_table({table_name}) exceeded max_retries with "
+                        f"{len(unprocessed[table_name])} unprocessed items"
+                    )
+                time.sleep(min(2.0, 0.05 * (2 ** attempt)))
+        return len(reqs)
+
+    while True:
+        resp = ddb.scan(**scan_kwargs)
+        for item in resp.get("Items") or []:
+            key = {k: item[k] for k in key_names if k in item}
+            if len(key) == len(key_names):
+                pending.append({"DeleteRequest": {"Key": key}})
+                if len(pending) == 25:
+                    deleted += _flush(pending)
+                    pending = []
+        last_key = resp.get("LastEvaluatedKey")
+        if not last_key:
+            break
+        scan_kwargs["ExclusiveStartKey"] = last_key
+
+    if pending:
+        deleted += _flush(pending)
+    return deleted
+
+
+def reset_postgres_via_sql(
+    database_url: str,
+    tables_to_truncate: list[str],
+    *,
+    seed_sql_path: Path | None = None,
+    runner: Any | None = None,
+) -> dict[str, Any]:
+    """V8-OPT-3: Reset PostgreSQL seed state via TRUNCATE ... RESTART IDENTITY CASCADE + optional seed SQL."""
+    safe_tables = [t.strip() for t in tables_to_truncate if t and t.strip()]
+    if not safe_tables:
+        return {"ok": False, "error": "tables_to_truncate is empty"}
+    for t in safe_tables:
+        if not all(ch.isalnum() or ch in ("_", ".") for ch in t):
+            raise ValueError(f"Unsafe table identifier: {t!r}")
+
+    quoted = ", ".join(safe_tables)
+    sql = f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE;"
+    cmd = ["psql", database_url, "-v", "ON_ERROR_STOP=1", "-c", sql]
+    exec_fn = runner or subprocess.run
+    proc = exec_fn(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    if proc.returncode != 0:
+        return {"ok": False, "error": (proc.stderr or proc.stdout).strip(), "step": "truncate"}
+
+    if seed_sql_path and seed_sql_path.is_file():
+        seed_cmd = ["psql", database_url, "-v", "ON_ERROR_STOP=1", "-f", str(seed_sql_path)]
+        sproc = exec_fn(seed_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        if sproc.returncode != 0:
+            return {"ok": False, "error": (sproc.stderr or sproc.stdout).strip(), "step": "seed"}
+
+    return {"ok": True, "truncated_tables": safe_tables, "seed_reloaded": bool(seed_sql_path and seed_sql_path.is_file())}
+
+
+def resolve_table_name(logical_name: str, table_prefix: str = "", table_map: dict[str, str] | None = None) -> str:
+    """V8-OPT-3: Resolve heterogeneous artifact table name via explicit map, RSI_TABLE_MAP_JSON, or prefix."""
+    if table_map and logical_name in table_map:
+        return table_map[logical_name]
+    raw_env = os.environ.get("RSI_TABLE_MAP_JSON", "").strip()
+    if raw_env:
+        try:
+            env_map = json.loads(raw_env)
+            if isinstance(env_map, dict) and logical_name in env_map:
+                return str(env_map[logical_name])
+        except Exception:
+            pass
+    return f"{table_prefix}{logical_name}" if table_prefix else logical_name
 
 
 def reset_seed_state(

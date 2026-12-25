@@ -492,8 +492,41 @@ def run_async_canary_probe(
             )
         by_category[cid] = cat_entry
 
-    return {
+    # V8-OPT-1: Detect shared bounded-view polling eviction risk (e.g. two canaries competing for Top-20 slots)
+    bounded_view_warnings: list[str] = []
+    rps_by_poll_target: dict[str, list[AsyncCanarySpec]] = {}
+    for sp in specs:
+        if "{id}" not in sp.poll_path_template and "{order_id}" not in sp.poll_path_template:
+            rps_by_poll_target.setdefault(sp.poll_path_template, []).append(sp)
+    for target, group in rps_by_poll_target.items():
+        combined_rps = sum(sp.canary_rps for sp in group)
+        cap_vals = [sp.bounded_view_capacity for sp in group if sp.bounded_view_capacity is not None]
+        if len(group) >= 2 and combined_rps > 0.5:
+            bounded_view_warnings.append(
+                f"[V8-OPT-1] {len(group)} 条 Canary 共享同一非点查轮询视图 '{target}'，合计速率 {combined_rps:.2f} rps > 0.5 rps，"
+                "存在互挤出 Top-K / 有界列表导致假超时的风险；请降至 <= 0.5 rps 或改用按 ID 点查。"
+            )
+        if cap_vals:
+            min_cap = min(cap_vals)
+            # Conservative eviction check: combined_rps * observed_or_10s >= 0.5 * capacity
+            est_lat = max(
+                (
+                    (by_canary.get(sp.canary_id, {}).get("async_completion_p99_s") or 10.0)
+                    for sp in group
+                ),
+                default=10.0,
+            )
+            if combined_rps * est_lat >= 0.5 * min_cap:
+                bounded_view_warnings.append(
+                    f"[V8-OPT-1] 视图 '{target}' 容量={min_cap}，combined_rps ({combined_rps:.2f}) × p99 ({est_lat:.2f}s) "
+                    f"= {combined_rps * est_lat:.1f} >= 0.5×容量，可能触发探针互相挤出。"
+                )
+
+    out: dict[str, Any] = {
         "by_category": by_category,
         "by_canary": by_canary,
         "q2_canary_requests_total": total_q2_reqs,
     }
+    if bounded_view_warnings:
+        out["bounded_view_warnings"] = bounded_view_warnings
+    return out

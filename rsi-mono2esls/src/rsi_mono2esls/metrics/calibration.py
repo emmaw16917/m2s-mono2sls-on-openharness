@@ -101,6 +101,7 @@ def derive_category_slos(
     bg_d = float(cfg["background"]["delta_ms"])
     k_async = float(cfg["async_equivalence"]["k_async"])
     d_async = float(cfg["async_equivalence"]["delta_async_s"])
+    fallback_async = float(cfg["async_equivalence"].get("fallback_async_s", 10.0))
 
     entries: list[CategorySloEntry] = []
     for cat in workload.categories:
@@ -109,7 +110,11 @@ def derive_category_slos(
         allowed_ms = max(k * ref_ms, ref_ms + delta)
 
         ref_a = (ref_async_by_cat or {}).get(cat.category_id)
-        allowed_a = max(k_async * ref_a, d_async) if (cat.is_async and ref_a is not None) else None
+        if cat.is_async:
+            # V8-OPT-5: Never leave max_allowed_async_s=None for async categories (prevents 55s pass-through)
+            allowed_a = max(k_async * ref_a, d_async) if ref_a is not None else max(d_async, fallback_async)
+        else:
+            allowed_a = None
         entries.append(
             CategorySloEntry(
                 category_id=cat.category_id,

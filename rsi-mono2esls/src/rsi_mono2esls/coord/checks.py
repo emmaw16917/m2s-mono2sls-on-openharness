@@ -91,7 +91,16 @@ def check_a2_workload(ws: Path) -> CheckResult:
         return res
     if not obj.frozen:
         return CheckResult("check_a2_workload", False, "workload mix not frozen", relay="A2 完成后必须将 workload_profile.frozen 设为 true。")
-    return CheckResult("check_a2_workload", True, f"workload_profile ok ({len(obj.categories)} categories)")
+    # V8-OPT-5: Sanity-check business_flows[].outcomes_per_request_mix against category weights
+    cat_weights = {c.category_id: c.weight for c in obj.categories}
+    skewed_flows: list[str] = []
+    for fl in obj.business_flows:
+        if fl.request_categories:
+            w_sum = sum(cat_weights.get(cid, 0.0) for cid in fl.request_categories)
+            if w_sum > 0 and fl.outcomes_per_request_mix > w_sum * 1.5 and fl.outcomes_per_request_mix <= 1.0:
+                skewed_flows.append(f"{fl.flow_id}(mix={fl.outcomes_per_request_mix}, w_sum={w_sum:.3f})")
+    note = f" [warn outcomes_mix: {', '.join(skewed_flows)}]" if skewed_flows else ""
+    return CheckResult("check_a2_workload", True, f"workload_profile ok ({len(obj.categories)} categories){note}")
 
 
 def check_a3_baseline(ws: Path) -> CheckResult:
@@ -131,6 +140,38 @@ def check_a4_calibration(ws: Path) -> CheckResult:
     missing = sorted(required_pts - set(obj.load_points_rps))
     if missing:
         return CheckResult("check_a4_calibration", False, f"missing load points {missing}", relay=f"缺少负载点：{missing}")
+    # V8-OPT-5: Ensure no is_async=True category has max_allowed_async_s=None
+    null_async: list[str] = []
+    for pt_name, rows in obj.steady_slos_by_point.items():
+        for row in rows:
+            if row.is_async and row.max_allowed_async_s is None:
+                null_async.append(f"{pt_name}:{row.category_id}")
+    for row in obj.burst_slos_anchored_l4:
+        if row.is_async and row.max_allowed_async_s is None:
+            null_async.append(f"BURST:{row.category_id}")
+    if null_async:
+        return CheckResult(
+            "check_a4_calibration",
+            False,
+            f"[V8-OPT-5] async SLO cap missing: {null_async[:5]}",
+            relay=f"以下异步类别缺少 max_allowed_async_s 硬上限（严禁为 null）：{null_async[:10]}；请用 fit_calibration_tool 重新生成。",
+        )
+    # V8-OPT-5: When eval/masg_baseline/ has archived point dirs, enforce full point coverage
+    masg_dir = ws / "eval" / "masg_baseline"
+    if masg_dir.is_dir():
+        archived_pts = {
+            p.name for p in masg_dir.iterdir() if p.is_dir() and (p / "point.json").is_file()
+        }
+        if archived_pts:
+            full_pts = {"L0", "L1", "L2", "L3", "L4", "L5", "L6_15x", "BURST"}
+            missing_arch = sorted(full_pts - archived_pts)
+            if missing_arch:
+                return CheckResult(
+                    "check_a4_calibration",
+                    False,
+                    f"[V8-OPT-5] incomplete masg_baseline archives: missing {missing_arch}",
+                    relay=f"eval/masg_baseline/ 已归档 {sorted(archived_pts)}，但缺少必需基线点 {missing_arch}；请补测完整后再结束 A4。",
+                )
     return CheckResult("check_a4_calibration", True, f"R_max={obj.r_max_rps} rps, bottleneck={obj.bottleneck_resource}")
 
 

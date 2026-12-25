@@ -138,6 +138,14 @@ class AsyncCanarySpec(BaseModel):
         ge=1,
         description="Optional cap on total triggers fired for this canary within a single load window.",
     )
+    bounded_view_capacity: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "V8-OPT-1: Optional capacity of a shared bounded list/Top-K poll target (e.g. 20 for Top-20 bestseller). "
+            "Prefer point lookup by extracted ID; if polling a bounded view, keep total canary_rps <= 0.5."
+        ),
+    )
 
     @model_validator(mode="after")
     def _validate_poll_expectations(self) -> "AsyncCanarySpec":

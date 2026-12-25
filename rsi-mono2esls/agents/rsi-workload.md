@@ -10,8 +10,10 @@ model: inherit
 2. **冻结业务请求类别、混合比与异步 Canary 契约（Q3.2 / V2-OPT-2 / V6-OPT-1）**：一级分类为业务请求本身（非简单读写），权重之和严格等于 `1.0`，按优先级（官方套件 → 同类公开基准 → 核心业务流合成；Track B 固定用 `synthesized_core_flow`）确定后设 `frozen: true`，全程不可更改；对所有异步边在 `async_canary_specs` 中声明单跳 C4 合规轮询契约（供高载背景下 1–2 rps 并发实测 `async_completion_p50/p95/p99_s`）：
    - 自建实体的边（如 `POST /api/orders`）用 `extract_id_path` 提取新建 ID 并在 `poll_path_template` 中使用 `{id}`；
    - **一次性/破坏性状态跃迁边**（如 `complete` / `fail` / `start` / `PUT` / `DELETE`）严禁把单个静态 `{order_id}` 反复重放几十次，必须在点前渲染脚本中预置对应数量的独立夹具写入 `trigger_pool`（如 `[{"order_id": "..."}, ...]`），`run_async_canary_probe` 会按次消费且上限封顶于 `len(trigger_pool)`；
+   - **有界列表/Top-K 保护（V8-OPT-1）**：优先按提取 ID 点查而非共享 Top-K 榜单；若必须轮询共享有界视图，须填写 `bounded_view_capacity` 且同一视图下所有 Canary 合计 `canary_rps <= 0.5`。
    - `expect_json_equals`、`expect_json_contains_id`、`expect_numeric_delta` 三者严格互斥；启用 `expect_json_contains_id: true` 时必须提供非空 `extract_id_path`（或在 `trigger_pool` 中提供 `id`/`order_id`）。
-3. **业务结果单位与参考流量形态（Q3.3 / Q3.5 / O8）**：定义核心业务流的完成单位及扇出关系，标注常见部署参考流量形态（`steady` 或 `bursty`）。
-4. **种子数据快照与点前重置（H6 / Q1.2）**：在 `WS/seed_data/` 准备可复现种子数据与重置脚本。
-5. **开环压测场景模板（Q1.2 / Q3.2）**：在 `WS/loadtest/` 生成多场景开环压测配置并按 `category` 打 tag（速率留给 A4 标定后注入）。
-6. 产出 `WS/storage/workload_profile.json`（严格符合 `WorkloadProfile` schema），写阶段报告并调用 `mcp__rsi-server__submit_task`。
+3. **业务结果单位与参考流量形态（Q3.3 / Q3.5 / O8）**：定义核心业务流的完成单位及扇出关系（核对 `outcomes_per_request_mix` 与对应请求类别权重和量级一致），标注常见部署参考流量形态（`steady` 或 `bursty`）。
+4. **种子数据快照与点前重置（H6 / Q1.2 / V8-OPT-3）**：在 `WS/seed_data/` 准备可复现种子数据与重置脚本，优先复用 `rsi_mono2esls.aws_ops.snapshot_reset` 内置的 DynamoDB 25 条批删（`batch_delete_dynamodb_table`）与 PostgreSQL `TRUNCATE ... RESTART IDENTITY CASCADE`（`reset_postgres_via_sql`），并通过 `RSI_TABLE_MAP_JSON` / `RSI_DATABASE_URL` 兼容异构产物。
+5. **开环压测场景模板与动态夹具池（Q1.2 / Q3.2 / V8-OPT-2）**：在 `WS/loadtest/` 生成多场景开环压测配置与 `prepare_point.py`，**严禁硬编码小上限**（如 128/240/28），一次性夹具池按 `ceil(target_rps * weight * duration_s * 1.2)` 动态扩池，读/搜工作集覆盖完整种子目录。
+6. **跨方法认证/响应解壳（V8-OPT-4）**：`WS/tests/functional/` 须抽离 `auth_adapter`（支持 `custom_jwt | cognito | api_key | session`）与 `envelope_adapter`（支持 `listLocation` / `objectLocation`），禁止在 `L-Core` 用例硬编码登录端点。
+7. 产出 `WS/storage/workload_profile.json`（严格符合 `WorkloadProfile` schema），写阶段报告并调用 `mcp__rsi-server__submit_task`。

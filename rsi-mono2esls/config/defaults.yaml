@@ -45,6 +45,7 @@ slo:
     t_func_s: 60.0                     # C4 功能等价低负载绝对上限 T_func
     k_async: 2.0
     delta_async_s: 5.0                 # T_new <= max(2.0 * T_ref, 5.0s)
+    fallback_async_s: 10.0             # V8-OPT-5: ref_async_s 缺失时硬兜底上限，严禁 max_allowed_async_s 为 null
 
 burst_waveform:
   baseline_point: "L2"
