@@ -101,3 +101,26 @@ billing_profiles:
   burst_daily:
     hours_per_month: 730.0
     monolith_active_hours: 90.0        # 每天短时高峰 + ASG 扩容/缩容尾巴等效时长
+
+coord_optimization:
+  warm_resume: true                    # V9-OPT-2: 同任务/同变体短链热会话复用（跨隔离边界强制冷会话）
+  resume_max_hops: 3                   # 连续复用上限，防止长对话上下文退化
+  resume_max_input_tokens: 120000      # 上轮 input_tokens 超过阈值时切回干净冷会话 + 紧凑摘要
+  submit_preflight: true               # V9-OPT-3: submit_task 内置 1s 确定性预检（失败当场返回，不退出会话）
+  default_idle_timeout_min: 35.0
+  stage_idle_timeout_min:              # V9-OPT-3: 按阶段收紧静默卡死看门狗阈值
+    A1: 15.0
+    B1: 15.0
+    B2: 15.0
+    B3: 15.0
+    B4: 15.0
+    C3: 15.0
+    A2: 25.0
+    C1: 25.0
+    D_LOCAL: 25.0
+    E5: 25.0
+    A3: 35.0
+    A4: 35.0
+    C2: 35.0
+    E_INIT: 35.0
+    E_FULL: 35.0

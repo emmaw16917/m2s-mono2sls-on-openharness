@@ -132,6 +132,19 @@ def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
     return EXIT_DONE
 
 
+def _cmd_freeze_eval_suite(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.eval_suite import export_eval_suite
+
+    manifest = export_eval_suite(
+        ws=Path(args.ws),
+        out_dir=Path(args.out),
+        suite_id=args.suite_id or None,
+        skip_checks=args.skip_checks,
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return EXIT_DONE
+
+
 def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
     from rsi_mono2esls.schemas import CalibrationReport
@@ -220,6 +233,22 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="V7-OPT-2: Enable target-optimal track allowing scale-to-zero DB replacement evaluation in Stage B/C",
     )
+    p_run.add_argument(
+        "--eval-suite",
+        default="",
+        help="V9-OPT-1: Import a frozen Stage A evaluation suite directory and skip A1..A4",
+    )
+    p_run.add_argument(
+        "--no-warm-resume",
+        action="store_true",
+        help="V9-OPT-2: Disable scoped warm session resume (force cold session for every attempt)",
+    )
+
+    p_freeze = sub.add_parser("freeze-eval-suite", help="V9-OPT-1: Export a validated Stage A workspace as a frozen reusable eval suite")
+    p_freeze.add_argument("--ws", required=True)
+    p_freeze.add_argument("--out", required=True)
+    p_freeze.add_argument("--suite-id", default="")
+    p_freeze.add_argument("--skip-checks", action="store_true")
 
     p_status = sub.add_parser("status", help="Show task board status")
     p_status.add_argument("--ws", required=True)
@@ -298,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_generate_baseline_cdk(args)
     if args.cmd == "bench-sweep":
         return _cmd_bench_sweep(args)
+    if args.cmd == "freeze-eval-suite":
+        return _cmd_freeze_eval_suite(args)
 
     flow = HybridMigrationFlow(
         mode=args.mode,
@@ -317,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
         handler=not args.no_handler,
         stop_after=args.stop_after,
         no_official_tests=args.no_official_tests,
+        eval_suite_dir=args.eval_suite or None,
+        warm_resume=not args.no_warm_resume,
     )
     return dispatcher.run()
 

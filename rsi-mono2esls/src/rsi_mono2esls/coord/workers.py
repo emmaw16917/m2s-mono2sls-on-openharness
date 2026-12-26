@@ -38,6 +38,8 @@ class WorkerJob:
     read_coord: bool = False
     deny_read: tuple[str, ...] = ()
     deny_commands: tuple[str, ...] = ()
+    resume_session_id: str | None = None
+    resume_domain: str | None = None
 
     @property
     def run_dir(self) -> Path:
@@ -220,6 +222,63 @@ def build_rsi_mcp_server_entry(job: WorkerJob) -> dict[str, Any]:
     }
 
 
+def extract_stream_telemetry(run_dir: Path) -> dict[str, Any]:
+    """Extract session_id (when emitted by CLI), last input token usage, and last summary text from stream.jsonl."""
+    path = Path(run_dir) / "stream.jsonl"
+    session_id: str | None = None
+    last_input_tokens = 0
+    last_summary = ""
+    if not path.is_file():
+        return {"session_id": None, "last_input_tokens": 0, "last_summary": ""}
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                sid = ev.get("session_id")
+                if isinstance(sid, str) and sid.strip():
+                    session_id = sid.strip()
+                if ev.get("type") == "assistant_complete":
+                    usage = ev.get("usage") or {}
+                    inp = int(usage.get("input_tokens") or 0)
+                    if inp > 0:
+                        last_input_tokens = inp
+                    txt = str(ev.get("text") or "").strip()
+                    if txt:
+                        last_summary = txt
+    except OSError:
+        pass
+    return {
+        "session_id": session_id,
+        "last_input_tokens": last_input_tokens,
+        "last_summary": last_summary[:800],
+    }
+
+
+def _scope_writable_patterns(ws: str, scope: tuple[str, ...]) -> list[str]:
+    """Emit both native and forward-slash writable_paths variants for reliable Windows matching."""
+    ws_fwd = ws.replace("\\", "/")
+    patterns: list[str] = []
+    seen: set[str] = set()
+    for raw_pat in scope:
+        norm = raw_pat.replace("**", "*").replace("\\", "/")
+        for base in (ws, ws_fwd):
+            sep = "/" if base == ws_fwd else os.sep
+            root = base.rstrip("/\\")
+            joined = f"{root}{sep}{norm.replace('/', sep)}"
+            if joined not in seen:
+                seen.add(joined)
+                patterns.append(joined)
+    return patterns
+
+
 def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
     ws = str(job.ws)
     home = str(Path.home())
@@ -266,16 +325,13 @@ def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
     for cmd_pat in job.deny_commands:
         if cmd_pat not in denied_commands:
             denied_commands.append(cmd_pat)
-    writable = (
-        [f"{ws}/{pattern.replace('**', '*')}" for pattern in job.scope]
-        + [
-            f"{tmp}/*",
-            f"{home}/AppData/Local/*",
-            f"{home}/AppData/Roaming/*",
-            f"{home}/.cdk/*",
-            f"{home}/.npm/*",
-        ]
-    )
+    writable = _scope_writable_patterns(ws, job.scope) + [
+        f"{tmp}/*",
+        f"{home}/AppData/Local/*",
+        f"{home}/AppData/Roaming/*",
+        f"{home}/.cdk/*",
+        f"{home}/.npm/*",
+    ]
     return {
         "system_prompt": job.system_prompt,
         "mcp_servers": {name: None for name in other_servers},
@@ -342,6 +398,8 @@ class OhLauncher:
             "--cwd",
             str(worker_cwd),
         ]
+        if job.resume_session_id:
+            argv.extend(["--resume", job.resume_session_id])
         return _popen(argv, job, {"PYTHONUTF8": "1"}, worker_cwd)
 
 
@@ -355,4 +413,9 @@ class CommandLauncher:
     def start(self, job: WorkerJob) -> WorkerHandle:
         job.run_dir.mkdir(parents=True, exist_ok=True)
         (job.run_dir / "prompt.md").write_text(job.prompt, encoding="utf-8")
-        return _popen([*self.argv, str(job.run_dir)], job, job.env(), self.cwd or job.ws)
+        env = job.env()
+        if job.resume_session_id:
+            env["RSI_RESUME_SESSION_ID"] = job.resume_session_id
+        if job.resume_domain:
+            env["RSI_RESUME_DOMAIN"] = job.resume_domain
+        return _popen([*self.argv, str(job.run_dir)], job, env, self.cwd or job.ws)

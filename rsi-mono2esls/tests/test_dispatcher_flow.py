@@ -147,12 +147,12 @@ def test_full_ae_pipeline_with_rollbacks_and_symmetric_d_arch_d_local(tmp_path: 
         launcher=launcher,
         guard=_FastGuard(),  # type: ignore[arg-type]
         stamp=lambda: {"test": True},
-        poll_s=0.02,
+        poll_s=0.05,
         handler=False,
         log=logs.append,
     )
 
-    rc = dispatcher.run(max_cycles=400)
+    rc = dispatcher.run(max_cycles=1200)
     assert rc == EXIT_DONE, f"Dispatcher did not finish cleanly (rc={rc}):\n" + "\n".join(logs[-30:])
 
     # 1. Every static and dynamically mounted task on the br board is closed

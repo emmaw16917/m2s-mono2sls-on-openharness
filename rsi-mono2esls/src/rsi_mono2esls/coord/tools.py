@@ -62,7 +62,105 @@ def _submit(status: str, **fields: Any) -> dict[str, Any]:
     }
 
 
-def submit_task(summary: str, notes: str = "") -> dict[str, Any]:
+def _check_json_bom_in_scope(ws: Path, task_id: str) -> list[str]:
+    """Quickly detect UTF-8 BOM in JSON files tied to this task's stage report / known artifacts."""
+    bad: list[str] = []
+    candidates: list[Path] = [ws / "storage" / "stage_reports" / f"{task_id}.json"]
+    task_json_map = {
+        "A1": ("storage/monolith_profile.json",),
+        "A2": ("storage/workload_profile.json",),
+        "A3": ("storage/baseline_spec.json",),
+        "A4": ("storage/calibration_report.json",),
+        "B1": ("storage/b1_units.json",),
+        "B2": ("storage/b2_recommendations.json",),
+        "B3": ("storage/b3_entry.json",),
+        "B4": ("storage/migration_plan.json",),
+    }
+    for rel in task_json_map.get(task_id, ()):
+        candidates.append(ws / rel)
+    for fp in candidates:
+        if fp.is_file():
+            try:
+                if fp.read_bytes().startswith(b"\xef\xbb\xbf"):
+                    bad.append(str(fp.relative_to(ws)).replace("\\", "/"))
+            except OSError:
+                pass
+    return bad
+
+
+def _task_check_names(task_id: str) -> list[str]:
+    """Map well-known task IDs to their deterministic done-check names for submit-time preflight."""
+    mapping = {
+        "A1": ["check_a1_profile"],
+        "A2": ["check_a2_workload"],
+        "A3": ["check_a3_baseline"],
+        "A4": ["check_a4_calibration"],
+        "B1": ["check_b1_units"],
+        "B2": ["check_b2_recommendations"],
+        "B3": ["check_b3_entry"],
+        "B4": ["check_b4_migration_plan"],
+    }
+    if task_id in mapping:
+        return mapping[task_id]
+    if task_id.startswith("C1_"):
+        return ["check_c1_monorepo"]
+    if task_id.startswith("C2_"):
+        return ["check_c2_cdk"]
+    if task_id.startswith("C3_"):
+        return ["check_c3_functional"]
+    if task_id.startswith("E_INIT_"):
+        return [f"check_{task_id.removeprefix('E_INIT_')}_init"]
+    if task_id.startswith("D_LOCAL_"):
+        return [f"check_{task_id.removeprefix('D_LOCAL_')}_tuned"]
+    if task_id == "E_FULL":
+        return ["check_e_full"]
+    if task_id == "E5":
+        return ["check_e5_report"]
+    return []
+
+
+def preflight_submission(ws: Path, task_id: str) -> list[dict[str, str]]:
+    """V9-OPT-3: Run fast deterministic checks inside submit_task so workers fix issues in-session."""
+    from rsi_mono2esls.coord.checks import CHECKS, resolve_check
+
+    issues: list[dict[str, str]] = []
+    bom_files = _check_json_bom_in_scope(ws, task_id)
+    if bom_files:
+        issues.append({
+            "check": "utf8_no_bom",
+            "summary": f"UTF-8 BOM detected in {bom_files}",
+            "fix": "Rewrite those JSON files as UTF-8 without BOM before calling submit_task again.",
+        })
+    for name in _task_check_names(task_id):
+        try:
+            checker = resolve_check(name, CHECKS)
+            res = checker(ws)
+        except KeyError:
+            continue
+        except Exception as exc:
+            issues.append({"check": name, "summary": f"check error: {exc}", "fix": "Verify artifact schema and JSON syntax."})
+            continue
+        if not res.ok:
+            issues.append({"check": res.name, "summary": res.summary, "fix": res.relay or res.summary})
+    return issues
+
+
+def submit_task(summary: str, notes: str = "", *, preflight: bool = True) -> dict[str, Any]:
+    coord, task, attempt, role, variant = _env()
+    ws_env = os.environ.get("RSI_WORKSPACE")
+    if preflight and ws_env and role != HANDLER_ROLE and os.environ.get("RSI_DISABLE_SUBMIT_PREFLIGHT") != "1":
+        ws_path = Path(ws_env).resolve()
+        if ws_path.is_dir():
+            issues = preflight_submission(ws_path, task)
+            if issues:
+                return {
+                    "ok": False,
+                    "preflight_failed": True,
+                    "task": task,
+                    "attempt": attempt,
+                    "issues": issues,
+                    "next": "Fix the preflight issues above in this session and call submit_task again.",
+                }
     return _submit("done", summary=summary, notes=notes)
 
 
