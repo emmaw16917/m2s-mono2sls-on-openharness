@@ -40,6 +40,12 @@ DEFAULT_APP_PROFILES: dict[str, dict[str, str]] = {
             "total traffic), and user authentication/session requests (~1-4%)."
         ),
         "outcome_unit": "per completed and settled order",
+        "baseline_spec": (
+            "1x EC2 m7g.large (2 vCPU, 8 GiB, Graviton3 ARM64, AL2023) in primary AZ us-east-1a "
+            "behind an internal/internet-facing HTTP ALB (no TLS/CloudFront), Auto Scaling Group "
+            "(min=1, target tracking CPU 70%), using Amazon DynamoDB On-Demand (PAY_PER_REQUEST) "
+            "with no HA standby or NAT gateway."
+        ),
     },
     "bookstore": {
         "monolith": str(REPO_ROOT / "Mono2Sls-artifacts" / "mono_benchmark" / "bookstore"),
@@ -51,6 +57,11 @@ DEFAULT_APP_PROFILES: dict[str, dict[str, str]] = {
             "and user authentication/session requests (~3%)."
         ),
         "outcome_unit": "per completed checkout order",
+        "baseline_spec": (
+            "1x EC2 m7g.large (2 vCPU, 8 GiB, Graviton3 ARM64, AL2023) in primary AZ us-east-1a "
+            "behind an HTTP ALB (no TLS/CloudFront), Auto Scaling Group (min=1, target tracking CPU 70%), "
+            "using Amazon DynamoDB On-Demand (PAY_PER_REQUEST) with no HA standby or NAT gateway."
+        ),
     },
     "acmeair": {
         "monolith": str(REPO_ROOT / "Mono2Sls-artifacts" / "mono_benchmark" / "acmeair"),
@@ -60,6 +71,33 @@ DEFAULT_APP_PROFILES: dict[str, dict[str, str]] = {
             "paired with login/session management, flight booking creation/cancellation, and profile updates."
         ),
         "outcome_unit": "per completed flight booking",
+        "baseline_spec": (
+            "1x EC2 m7g.large (2 vCPU, 8 GiB, Graviton3 ARM64, AL2023) in primary AZ us-east-1a "
+            "behind an HTTP ALB (no TLS/CloudFront), Auto Scaling Group (min=1, target tracking CPU 70%), "
+            "using single-instance Amazon DocumentDB db.r6g.large (primary AZ, no failover replica) "
+            "with no NAT gateway."
+        ),
+    },
+    "linkding": {
+        "monolith": str(REPO_ROOT / "temp" / "candidates" / "linkding"),
+        "traffic_pattern": (
+            "Bursty personal/small-team link knowledge-base workload (long idle/low-traffic periods "
+            "punctuated by sudden spikes). Read-heavy (~72% reads / ~28% writes): paginated library browsing "
+            "and tag panel listing (~20%), long-tail keyword/tag search with #tag/!exclude/sort filters (~18%), "
+            "link capture with tag creation and asynchronous background processing (~15%), bookmark metadata/tag "
+            "edits across PATCH/PUT/HTML views (~10%), archive/unarchive state transitions and bulk actions (~8%), "
+            "public sharing and RSS/Atom feed reads (~8%), saved-search bundle curation (~7%), snapshot/asset "
+            "metadata browsing (~6%), bookmark/bundle pruning deletes (~4%), and client/profile bootstrap (~4%). "
+            "Both authenticated REST API (token/bearer) and session+CSRF HTML views are exercised, along with "
+            "anonymous access to public shared views and feeds. External web scraping/Chromium snapshots are "
+            "disabled so latency and cost reflect the application, queue, and database tiers."
+        ),
+        "outcome_unit": "per curated, retrievable, and shareable bookmark",
+        "baseline_spec": (
+            "1x EC2 m7g.large (2 vCPU, 8 GiB, Graviton3 ARM64, AL2023) in primary AZ us-east-1a "
+            "behind an HTTP ALB (no TLS/CloudFront), pinned at 1 instance (local SQLite + huey worker "
+            "on node, no HA standby, no NAT gateway, no automated backups)."
+        ),
     },
 }
 
@@ -219,6 +257,7 @@ def render_prompt(
     max_deploy_rounds: int,
     traffic_pattern: str,
     outcome_unit: str,
+    baseline_spec: str = "",
 ) -> str:
     tpl_name = "agent_base.md" if method == "agent-base" else "agent_perf.md"
     text = (PROMPTS_DIR / tpl_name).read_text(encoding="utf-8")
@@ -233,6 +272,7 @@ def render_prompt(
         "{{MAX_DEPLOY_ROUNDS}}": str(max_deploy_rounds),
         "{{TRAFFIC_PATTERN_DESC}}": traffic_pattern,
         "{{OUTCOME_UNIT_DESC}}": outcome_unit,
+        "{{BASELINE_SPEC_DESC}}": baseline_spec,
     }
     for k, v in replacements.items():
         text = text.replace(k, v)
@@ -288,6 +328,7 @@ def setup_isolated_baseline(
     max_turns: int = 250,
     traffic_pattern: str | None = None,
     outcome_unit: str | None = None,
+    baseline_spec: str | None = None,
     python_exe: str | None = None,
 ) -> dict[str, Any]:
     if method not in ("agent-base", "agent-perf"):
@@ -345,6 +386,10 @@ def setup_isolated_baseline(
         "Bursty production workload with read-heavy queries and transactional write workflows.",
     )
     ou = outcome_unit or defaults.get("outcome_unit", "per completed business transaction")
+    bs = baseline_spec or defaults.get(
+        "baseline_spec",
+        "Single-node EC2 m7g.large (2 vCPU, 8 GiB, Graviton3 ARM64) in a single primary AZ behind an HTTP ALB (no TLS/CloudFront, no HA standby, no NAT gateway).",
+    )
     prompt_text = render_prompt(
         method,
         app_id=app_id,
@@ -357,6 +402,7 @@ def setup_isolated_baseline(
         max_deploy_rounds=max_deploy_rounds,
         traffic_pattern=tp,
         outcome_unit=ou,
+        baseline_spec=bs,
     )
     prompt_path = harness_dir / "prompt.md"
     prompt_path.write_text(prompt_text, encoding="utf-8")
@@ -398,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-hours", type=float, default=4.0)
     ap.add_argument("--max-deploy-rounds", type=int, default=5)
     ap.add_argument("--max-turns", type=int, default=250)
+    ap.add_argument("--baseline-spec", default="", help="Override reference monolith baseline spec description (for agent-perf parity contract)")
     ap.add_argument("--python", dest="python_exe", default="", help="Optional clean venv python.exe (without rsi-mono2esls installed)")
     args = ap.parse_args(argv)
 
@@ -417,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
             max_hours=args.max_hours,
             max_deploy_rounds=args.max_deploy_rounds,
             max_turns=args.max_turns,
+            baseline_spec=args.baseline_spec or None,
             python_exe=args.python_exe or None,
         )
         results.append(res)

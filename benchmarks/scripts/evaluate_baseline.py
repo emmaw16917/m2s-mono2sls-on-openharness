@@ -70,12 +70,15 @@ def run_functional_gate(
     """Run the frozen reference run's black-box functional suite against `base_url`."""
     func_dir = ref_run / "tests" / "functional"
     runner_py = func_dir / "run_functional.py"
+    runner_tests_py = func_dir / "run_tests.py"
     runner_cjs = func_dir / "run.cjs"
     t0 = time.time()
     env = {**os.environ, "BASE_URL": base_url.rstrip("/"), "PYTHONUTF8": "1"}
 
     if runner_py.is_file():
         cmd = [sys.executable, str(runner_py), "--base-url", base_url.rstrip("/")]
+    elif runner_tests_py.is_file():
+        cmd = [sys.executable, str(runner_tests_py), "--base-url", base_url.rstrip("/")]
     elif runner_cjs.is_file():
         cmd = ["node", str(runner_cjs), "--base-url", base_url.rstrip("/")]
     elif func_dir.is_dir():
@@ -87,6 +90,7 @@ def run_functional_gate(
             "error": f"No functional test suite found under {func_dir}",
             "passed_count": 0,
             "failed_count": 0,
+            "skipped_count": 0,
             "total_count": 0,
             "duration_s": 0.0,
         }
@@ -105,13 +109,22 @@ def run_functional_gate(
     (out_dir / "functional_stdout.log").write_text(proc.stdout, encoding="utf-8")
     (out_dir / "functional_stderr.log").write_text(proc.stderr, encoding="utf-8")
 
-    # Best-effort parse pass/fail counts from stdout JSON or runner/pytest summary lines
-    passed_cnt, failed_cnt, total_cnt = 0, 0, 0
+    # Best-effort parse pass/fail/skip counts from stdout JSON or runner/pytest summary lines
+    passed_cnt, failed_cnt, skipped_cnt, total_cnt = 0, 0, 0, 0
     tiers: dict[str, dict[str, int]] = {}
     combined = proc.stdout + "\n" + proc.stderr
+    m_tests_py = re.search(
+        r"(\d+)\s+PASS\s*/\s*(\d+)\s+FAIL\s*/\s*(\d+)\s+SKIP\s+of\s+(\d+)",
+        combined,
+    )
     m_ratio = re.search(r"(\d+)\s*/\s*(\d+)\s*(?:PASS|passed|pass)", combined, re.I)
     m_pf = re.search(r"(\d+)\s+passed(?:,\s*(\d+)\s+failed)?", combined, re.I)
-    if m_ratio:
+    if m_tests_py:
+        passed_cnt = int(m_tests_py.group(1))
+        failed_cnt = int(m_tests_py.group(2))
+        skipped_cnt = int(m_tests_py.group(3))
+        total_cnt = int(m_tests_py.group(4))
+    elif m_ratio:
         passed_cnt, total_cnt = int(m_ratio.group(1)), int(m_ratio.group(2))
         failed_cnt = max(0, total_cnt - passed_cnt)
     elif m_pf:
@@ -125,6 +138,11 @@ def run_functional_gate(
             "fail": int(m_tier.group(3)),
             "skip": int(m_tier.group(4)),
         }
+    if not tiers and m_tests_py:
+        mark_map = {"+": "pass", "!": "fail", "x": "fail", "-": "skip"}
+        for m_case in re.finditer(r"^\[([+!\-x])\]\s+(L-(?:Core|Sec|Strict))\s+", combined, re.M):
+            bucket = tiers.setdefault(m_case.group(2), {"pass": 0, "fail": 0, "skip": 0})
+            bucket[mark_map[m_case.group(1)]] += 1
 
     result = {
         "executed": True,
@@ -133,6 +151,7 @@ def run_functional_gate(
         "passed": proc.returncode == 0,
         "passed_count": passed_cnt,
         "failed_count": failed_cnt,
+        "skipped_count": skipped_cnt,
         "total_count": total_cnt,
         "pass_rate": round(passed_cnt / total_cnt, 4) if total_cnt > 0 else (1.0 if proc.returncode == 0 else 0.0),
         "tiers": tiers,

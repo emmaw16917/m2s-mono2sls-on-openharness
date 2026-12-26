@@ -14,8 +14,9 @@ from evaluate_baseline import (  # noqa: E402
     estimate_topology_fixed_floor_hourly_usd,
     evaluate_deployment,
     render_eval_markdown,
+    run_functional_gate,
 )
-from setup_baseline import setup_isolated_baseline  # noqa: E402
+from setup_baseline import DEFAULT_APP_PROFILES, setup_isolated_baseline  # noqa: E402
 
 
 def test_setup_isolated_baseline_enforces_strict_isolation_and_renders_prompts(tmp_path: Path) -> None:
@@ -52,7 +53,11 @@ def test_setup_isolated_baseline_enforces_strict_isolation_and_renders_prompts(t
     assert "{{" not in base_prompt and "}}" not in base_prompt
     assert "{{" not in perf_prompt and "}}" not in perf_prompt
     assert "Expected Workload Profile" not in base_prompt
+    assert "Reference Baseline & Parity Contract" not in base_prompt
     assert "Expected Workload Profile" in perf_prompt
+    assert "Reference Baseline & Parity Contract" in perf_prompt
+    assert "m7g.large" in perf_prompt
+    assert "Multi-AZ HA failover replicas" in perf_prompt
     assert "Bursty e-commerce workload" in perf_prompt
 
     # 3. Settings enforce ZERO MCP servers and block rsi-mono2esls + Mono2Sls-artifacts + sibling run
@@ -147,3 +152,55 @@ def test_evaluator_fixed_floor_dry_run_and_comparison_table(tmp_path: Path) -> N
     )
     assert len(cmp["rows"]) == 2
     assert (tmp_path / "cmp" / "comparison_table.md").is_file()
+
+
+def test_linkding_profile_and_run_tests_py_gate(tmp_path: Path) -> None:
+    assert "linkding" in DEFAULT_APP_PROFILES
+    assert "5.014" not in DEFAULT_APP_PROFILES["linkding"]["traffic_pattern"]
+
+    fake_mono = tmp_path / "linkding_mono"
+    fake_mono.mkdir()
+    (fake_mono / "manage.py").write_text("# stub\n", encoding="utf-8")
+    m_perf = setup_isolated_baseline(
+        method="agent-perf",
+        app_id="linkding",
+        dest_root=tmp_path / "isolated",
+        monolith_src=fake_mono,
+    )
+    prompt = Path(m_perf["prompt_path"]).read_text(encoding="utf-8")
+    assert "{{" not in prompt and "}}" not in prompt
+    assert "Reference Baseline & Parity Contract" in prompt
+    assert "local SQLite + huey worker" in prompt
+    assert "link knowledge-base workload" in prompt
+    assert "per curated, retrievable, and shareable bookmark" in prompt
+
+    # Simulate a ref run that ships tests/functional/run_tests.py
+    ref_run = tmp_path / "ref_run"
+    func_dir = ref_run / "tests" / "functional"
+    func_dir.mkdir(parents=True)
+    (func_dir / "run_tests.py").write_text(
+        "\n".join(
+            [
+                "print('[+] L-Core   CORE-01-health ok')",
+                "print('[+] L-Sec    SEC-01-anon ok')",
+                "print('[-] L-Strict STRICT-22-admin skipped')",
+                "print('---- 2 PASS / 0 FAIL / 1 SKIP of 3 in 1.2s ----')",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    gate = run_functional_gate(ref_run, "http://127.0.0.1:8000", out_dir)
+    assert gate["executed"] is True
+    assert gate["passed"] is True
+    assert gate["passed_count"] == 2
+    assert gate["failed_count"] == 0
+    assert gate["skipped_count"] == 1
+    assert gate["total_count"] == 3
+    assert gate["tiers"] == {
+        "L-Core": {"pass": 1, "fail": 0, "skip": 0},
+        "L-Sec": {"pass": 1, "fail": 0, "skip": 0},
+        "L-Strict": {"pass": 0, "fail": 0, "skip": 1},
+    }
