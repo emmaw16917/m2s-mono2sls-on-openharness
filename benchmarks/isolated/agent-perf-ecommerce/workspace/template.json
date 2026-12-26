@@ -1,0 +1,345 @@
+{
+  "Transform": "AWS::Serverless-2016-10-31",
+  "Resources": {
+    "Users": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "userId",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-ecommerce"
+          }
+        ],
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "userId",
+            "AttributeType": "S"
+          }
+        ]
+      }
+    },
+    "Orders": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "orderId",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-ecommerce"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "user-index",
+            "KeySchema": [
+              {
+                "AttributeName": "userId",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "createdDate",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "ALL"
+            }
+          }
+        ],
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "orderId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "userId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "createdDate",
+            "AttributeType": "S"
+          }
+        ]
+      }
+    },
+    "Warehouse": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "orderId",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-ecommerce"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "pending",
+            "KeySchema": [
+              {
+                "AttributeName": "isNew",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "createdDate",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "KEYS_ONLY"
+            }
+          }
+        ],
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "orderId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "isNew",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "createdDate",
+            "AttributeType": "S"
+          }
+        ]
+      }
+    },
+    "Delivery": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "orderId",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-ecommerce"
+          }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "pending",
+            "KeySchema": [
+              {
+                "AttributeName": "isNew",
+                "KeyType": "HASH"
+              },
+              {
+                "AttributeName": "createdDate",
+                "KeyType": "RANGE"
+              }
+            ],
+            "Projection": {
+              "ProjectionType": "ALL"
+            }
+          }
+        ],
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "orderId",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "isNew",
+            "AttributeType": "S"
+          },
+          {
+            "AttributeName": "createdDate",
+            "AttributeType": "S"
+          }
+        ]
+      }
+    },
+    "Payment": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "KeySchema": [
+          {
+            "AttributeName": "paymentToken",
+            "KeyType": "HASH"
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-ecommerce"
+          }
+        ],
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "paymentToken",
+            "AttributeType": "S"
+          }
+        ]
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/agent-perf-ecommerce",
+        "RetentionInDays": 1,
+        "Tags": [
+          {
+            "Key": "benchmark:run",
+            "Value": "agent-perf-ecommerce"
+          }
+        ]
+      }
+    },
+    "Api": {
+      "Type": "AWS::Serverless::Function",
+      "DependsOn": "Logs",
+      "Properties": {
+        "FunctionName": "agent-perf-ecommerce",
+        "Runtime": "python3.12",
+        "Architectures": [
+          "arm64"
+        ],
+        "Handler": "handler.handler",
+        "Timeout": 90,
+        "MemorySize": 1536,
+        "CodeUri": {
+          "Bucket": "agent-perf-ecommerce-882112174488-build",
+          "Key": "0524eda59b21bfb0b2cf0274ffde9772c8b909fa005f405b4c3fc6e066d31d26.zip"
+        },
+        "Environment": {
+          "Variables": {
+            "JWT_SECRET_KEY": {
+              "Ref": "Secret"
+            },
+            "SECRET_KEY": {
+              "Ref": "Secret"
+            },
+            "TABLE_USERS_NAME": {
+              "Ref": "Users"
+            },
+            "TABLE_ORDERS_NAME": {
+              "Ref": "Orders"
+            },
+            "TABLE_WAREHOUSE_NAME": {
+              "Ref": "Warehouse"
+            },
+            "TABLE_DELIVERY_NAME": {
+              "Ref": "Delivery"
+            },
+            "TABLE_PAYMENT_3P_NAME": {
+              "Ref": "Payment"
+            }
+          }
+        },
+        "Tags": {
+          "benchmark:run": "agent-perf-ecommerce"
+        },
+        "PropagateTags": true,
+        "FunctionUrlConfig": {
+          "AuthType": "NONE"
+        },
+        "Policies": [
+          {
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:Query",
+                  "dynamodb:DeleteItem",
+                  "dynamodb:ConditionCheckItem"
+                ],
+                "Resource": [
+                  {
+                    "Fn::GetAtt": [
+                      "Users",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::Sub": "${Users.Arn}/index/*"
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "Orders",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::Sub": "${Orders.Arn}/index/*"
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "Warehouse",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::Sub": "${Warehouse.Arn}/index/*"
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "Delivery",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::Sub": "${Delivery.Arn}/index/*"
+                  },
+                  {
+                    "Fn::GetAtt": [
+                      "Payment",
+                      "Arn"
+                    ]
+                  },
+                  {
+                    "Fn::Sub": "${Payment.Arn}/index/*"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "Parameters": {
+    "Secret": {
+      "Type": "String",
+      "NoEcho": true
+    }
+  },
+  "Outputs": {
+    "URL": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ApiUrl",
+          "FunctionUrl"
+        ]
+      }
+    }
+  }
+}
