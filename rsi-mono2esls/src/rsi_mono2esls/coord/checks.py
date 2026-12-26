@@ -136,6 +136,18 @@ def check_a4_calibration(ws: Path) -> CheckResult:
             detail={"memory_headroom_violated": True, "min_headroom": obj.min_observed_memory_headroom},
             relay=f"压测期间最小内存余量仅 {obj.min_observed_memory_headroom:.1%} (< 20%，违反 Q1.3)，需退回 A3 升档规格重标。",
         )
+    if obj.early_wall_detected:
+        return CheckResult(
+            "check_a4_calibration",
+            False,
+            f"[V10-STAGE-A] premature SLO wall ({obj.bottleneck_resource})",
+            detail={"early_wall_detected": True, "reason": obj.early_wall_reason},
+            relay=(
+                f"检测到低利用率早撞墙（非硬件瓶颈）：{obj.early_wall_reason} "
+                "请先执行 App Server 并发度预扫（plan_concurrency_sweep_tool）调优 workers/threads/连接池，"
+                "再用 next_rmax_probe_tool 重新二分标定真实 R_max 后才能冻结。"
+            ),
+        )
     required_pts = {"L0", "L1", "L2", "L3", "L4", "L5"}
     missing = sorted(required_pts - set(obj.load_points_rps))
     if missing:

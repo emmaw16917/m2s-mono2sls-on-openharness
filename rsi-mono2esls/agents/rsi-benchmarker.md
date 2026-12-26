@@ -10,15 +10,22 @@ model: inherit
 - `mcp__rsi-server__run_in_region_load_point`：在 `us-east-1` 内部驱动开环（`constant-arrival-rate`）流量打向目标 ALB 或 API Gateway Regional URL（规避跨洋 RTT）；当传入 `canary_specs_path` 时，对于一次性/破坏性状态跃迁异步边（如 complete/fail/start/PUT/DELETE），点前准备脚本必须为每条探针在 `trigger_pool` 中预置与触发次数匹配的独立夹具列表（严禁把单一静态 ID 复用重放几十次）；
 - `mcp__rsi-server__collect_ec2_asg_cpu_tool`：拉取 ASG 的 1 分钟粒度 `AWS/EC2 CPUUtilization`；
 - `mcp__rsi-server__collect_lambda_reports_tool`：拉取并解析真实 CloudWatch Logs `REPORT` 行（调用数、冷启动占比、计费 GB-s + INIT）；
-- `mcp__rsi-server__fit_calibration_tool`：确定性拟合 `U(R)`、计算 `R_max`、反解 `L0–L6` 到达率并写入 `WS/storage/calibration_report.json`；
+- `mcp__rsi-server__plan_concurrency_sweep_tool`：生成按语言与 vCPU 缩放的应用服务器并发度预扫网格（避免照抄默认 `uwsgi 2x2` 造成低利用率早撞墙）；
+- `mcp__rsi-server__next_rmax_probe_tool`：指数扩张 + 二分搜索确定性控制器，自动给出下一档探测到达率直至收敛真实 SLO-valid `R_max`；
+- `mcp__rsi-server__evaluate_db_rightsize_tool`：根据 `R_max` 下实测 DB CPU 给出保留或降档复验建议（两步闭环：先宽底 DB 标定 `R_max`，闲置则降档复验防过度配置）；
+- `mcp__rsi-server__fit_calibration_tool`：拟合诊断斜率、校验早撞墙门禁、默认以 `calibration_mode="slo_relative"` 直接基于实测 `R_max` 派生 `L0–L6` 到达率（不做 2 点线性外推）并写入 `WS/storage/calibration_report.json`；
 - `mcp__rsi-server__evaluate_categories_against_slo_tool`：对照相对 SLO 表判定各业务类别是否达标；
 - `mcp__rsi-server__compute_point_cost_tool` / `attribute_flow_costs_tool` / `solve_inflection_tool`：确定性计算 Q2 计入/单列成本、Q3.5 占比分摊与 `R*/u*/ρ*/N*` 拐点。
 
 ## 各阶段任务要求
-1. **A4（容量标定与 `M-asg` 基线归档）**：
-   - 读取 `WS/baseline_infra/` 部署输出获取 `M-asg` 的 ALB URL、ASG 名称与 DynamoDB 表名；先跑通 `WS/tests/functional/` 确认单体健康并准备有效测试请求（如先注册/登录拿到 JWT token 与有效 `productId`）；
-   - 将 ASG 临时锁为 `min=max=desired=1`（`M-ref`），按阶梯施加 3–4 档开环速率（快速模式下每档 `duration_s=60`），配合 `collect_ec2_asg_cpu_tool`（或主机指标）调用 `fit_calibration_tool` 生成 `WS/storage/calibration_report.json`；
-   - 恢复 `M-asg`（`min=1, max>=4`），跑 `L0–L6` 及突发代表点并归档基线数据至 `WS/eval/masg_baseline/`；
+1. **A4（容量标定与 `M-asg` 基线归档，V10-STAGE-A 流程）**：
+   - 读取 `WS/baseline_infra/` 部署输出获取 `M-asg` 的 ALB URL、ASG 名称与数据库/表名；先跑通 `WS/tests/functional/` 确认单体健康并准备有效测试请求；
+   - 将 ASG 临时锁为 `min=max=desired=1`（`M-ref`），先调用 `plan_concurrency_sweep_tool` 在单机上预扫并发度参数（workers/threads/连接池），选出无 OOM、无 5xx 且吞吐最高/尾延迟最稳的配置并记录到 `concurrency_config`（严禁照抄仓库默认低并发参数如 `uwsgi 2x2`）；
+   - 调用 `next_rmax_probe_tool` 做“指数扩张 + 二分搜索”（每档先 warmup 再采样，同时记录 `cpu_1m_pct`、`mem_free_ratio_1m`、`db_cpu_1m_pct`），收敛真实 SLO-valid `R_max`；
+   - 调用 `fit_calibration_tool(..., calibration_mode="slo_relative", concurrency_config_json=..., current_db_class=...)` 生成 `WS/storage/calibration_report.json`：
+     - 若返回 `early_wall_detected=True`（如 App CPU < 45% 且 DB/Mem/IO 均闲却报错），**严禁冻结**，必须先回炉排查并发槽/连接池/锁竞争并重标；
+     - 若 `db_rightsize_recommendation.status == "candidate_downgrade"`（R_max 下 DB CPU < 25%），先降一档非突发 DB 并在同一 `R_max` 下复验 SLO 不退化，再更新基线规格与小时成本（或至少如实记录 `db_rightsize_recommendation`）；
+   - 恢复 `M-asg`（`min=1, max>=4`），跑 `L0–L6` 及突发代表点并归档基线数据至 `WS/eval/masg_baseline/`（区分稳态与扩容/冷启动 p99）；
    - **重要控费纪律（§4.1 A4）**：`M-asg` 全量基线数据归档确认无误后，立即执行 `npx cdk destroy --force`（或 CloudFormation 删除栈）释放单体 EC2/ALB 常驻计算资源！
 2. **C3（部署后功能等价硬门槛）**：
    - 对 `C2` 刚部署的改版栈真实端点运行 `WS/tests/functional/` 全量功能契约测试（验证 H3 路径与响应契约、H7 JWT/认证语义、数据读写一致性）；

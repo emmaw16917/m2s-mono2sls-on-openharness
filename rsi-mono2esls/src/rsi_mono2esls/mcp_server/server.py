@@ -38,7 +38,13 @@ from rsi_mono2esls.engine.b4_validator import validate_b4_global_consistency
 from rsi_mono2esls.engine.hard_gate import evaluate_entry_topology, evaluate_unit_candidate
 from rsi_mono2esls.engine.o6_ledger import O6Ledger
 from rsi_mono2esls.engine.seeds import SeedRegistry
-from rsi_mono2esls.metrics.calibration import StepObservation, fit_calibration
+from rsi_mono2esls.metrics.calibration import (
+    StepObservation,
+    evaluate_db_rightsize,
+    fit_calibration,
+    next_rmax_probe_rps,
+    recommend_concurrency_grid,
+)
 from rsi_mono2esls.metrics.k6_parser import evaluate_k6_categories
 from rsi_mono2esls.schemas import (
     BaselineSpec,
@@ -408,16 +414,51 @@ def collect_lambda_reports_tool(
 
 
 @mcp.tool()
+def plan_concurrency_sweep_tool(language: str, vcpu: int = 2) -> str:
+    """V10-STAGE-A: Return a deterministic app-server concurrency grid for A4 pre-sweep tuning."""
+    return json.dumps(recommend_concurrency_grid(language, int(vcpu)), ensure_ascii=False)
+
+
+@mcp.tool()
+def next_rmax_probe_tool(
+    observations_json: str,
+    start_rps: float = 10.0,
+    growth_factor: float = 2.0,
+    max_bisect_steps: int = 4,
+    tol_ratio: float = 0.08,
+) -> str:
+    """V10-STAGE-A: Exponential expansion + binary search step controller for SLO-valid R_max."""
+    obs = json.loads(observations_json or "[]")
+    res = next_rmax_probe_rps(
+        obs,
+        start_rps=float(start_rps),
+        growth_factor=float(growth_factor),
+        max_bisect_steps=int(max_bisect_steps),
+        tol_ratio=float(tol_ratio),
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def evaluate_db_rightsize_tool(current_db_class: str, db_cpu_at_rmax_pct: float) -> str:
+    """V10-STAGE-A: Recommend whether to keep or downgrade-and-reverify the baseline DB class after R_max."""
+    return json.dumps(evaluate_db_rightsize(current_db_class, float(db_cpu_at_rmax_pct)), ensure_ascii=False)
+
+
+@mcp.tool()
 def fit_calibration_tool(
     steps_json: str,
     monolith_hourly_fixed_cost_usd: float,
     masg_p99_by_point_json: str = "{}",
     masg_async_by_point_json: str = "{}",
+    calibration_mode: str = "slo_relative",
+    concurrency_config_json: str = "{}",
+    current_db_class: str = "",
 ) -> str:
     """Fit U(R), solve R_max, derive L0-L6 rates and steady+burst SLOs, and save WS/storage/calibration_report.json.
 
     `steps_json` is a JSON list of objects with fields:
-    `{target_rps, achieved_rps, cpu_1m_pct, mem_free_ratio_1m, error_rate, category_p99_ms}`.
+    `{target_rps, achieved_rps, cpu_1m_pct, mem_free_ratio_1m, db_cpu_1m_pct, error_rate, category_p99_ms}`.
     """
     ws = _ws()
     wl = WorkloadProfile.model_validate_json((ws / "storage" / "workload_profile.json").read_text(encoding="utf-8"))
@@ -429,6 +470,9 @@ def fit_calibration_tool(
         monolith_hourly_fixed_cost_usd=float(monolith_hourly_fixed_cost_usd),
         masg_p99_by_point=json.loads(masg_p99_by_point_json or "{}"),
         masg_async_by_point=json.loads(masg_async_by_point_json or "{}"),
+        calibration_mode=calibration_mode,
+        concurrency_config=json.loads(concurrency_config_json or "{}"),
+        current_db_class=current_db_class,
     )
     coord_tools.write_json_atomic(ws / "storage" / "calibration_report.json", rep.model_dump())
     return json.dumps(rep.model_dump(), ensure_ascii=False)

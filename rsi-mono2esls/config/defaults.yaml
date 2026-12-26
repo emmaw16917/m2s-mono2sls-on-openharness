@@ -10,17 +10,29 @@ sizing:
   forbidden_families: ["t2", "t3", "t3a", "t4g"]
 
 calibration:
+  rmax_search_mode: "slo_relative"     # V10-STAGE-A: "slo_relative" (anchor L0..L5 to measured R_max) or legacy "utilization_fit"
   rmax_error_rate_max: 0.001           # 错误率 < 0.1%
   rmax_p99_mult_max: 3.0               # 核心类别 p99 <= 3 * L1_p99
   rmax_throughput_ratio_min: 0.95      # 实测吞吐 >= 0.95 * 目标 R
+  min_valid_bottleneck_util_pct: 45.0  # V10-STAGE-A: 若早撞墙且 App CPU < 45% 且 DB/Mem/Disk/Net 均闲，判定为并发/锁瓶颈
+  db_rightsize_idle_cpu_pct: 25.0      # V10-STAGE-A: R_max 下 DB CPU < 25% 则触发一档非突发 DB 缩档复验
+  db_rightsize_busy_cpu_pct: 65.0      # V10-STAGE-A: R_max 下 DB CPU >= 65% 视为 DB 瓶颈
+  db_class_ladder: ["db.r6g.large", "db.m6g.large"]  # 非突发 Graviton 缩档梯队（价格表已有项）
   steady_window_min: 10                # 每级稳态窗口 >= 10 min
   sample_granularity_min: 1            # 1 min 粒度采样（C7）
   warmup_trim_min: 2                   # 去预热段分钟数
   cooldown_trim_min: 1                 # 去收尾段分钟数
   util_mean_tol_pp: 5.0                # 均值落在目标 ± 5 个百分点内
   util_peak_tol_pp: 15.0               # 1 min 峰值 <= 目标 + 15 个百分点
+  slo_relative_load_fractions:
+    L0: 0.0                            # V10-STAGE-A: 无流量 / 极少流量
+    L1: 0.10                           # 低载 (0.10 * R_max)
+    L2: 0.40                           # 中低载 (0.40 * R_max)
+    L3: 0.65                           # 中载 (0.65 * R_max)
+    L4: 0.85                           # 高稳态 (0.85 * R_max)
+    L5: 1.00                           # 单机 SLO 满载 (1.00 * R_max)
   load_points:
-    L0: 0.0                            # 无流量或极少流量
+    L0: 0.0                            # legacy utilization_fit 百分比档位
     L1: 5.0
     L2: 20.0
     L3: 50.0

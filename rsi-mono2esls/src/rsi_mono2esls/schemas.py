@@ -216,6 +216,8 @@ class BaselineSpec(BaseModel):
     asg_min_capacity: int = 1
     asg_target_utilization_pct: float = 70.0
     app_log_level: str = "INFO"
+    app_concurrency_config: dict[str, Any] = Field(default_factory=dict)
+    db_rightsize_status: Literal["initial", "verified_right_sized", "db_bound", "unchanged"] = "initial"
 
 
 class CategorySloEntry(BaseModel):
@@ -233,7 +235,9 @@ class CategorySloEntry(BaseModel):
 class CalibrationReport(BaseModel):
     """A4 deliverable: storage/calibration_report.json."""
 
-    bottleneck_resource: Literal["cpu", "disk_io", "network_io", "memory", "database_truncated"] = "cpu"
+    bottleneck_resource: Literal[
+        "cpu", "disk_io", "network_io", "memory", "database_truncated", "concurrency_or_lock_capped"
+    ] = "cpu"
     memory_headroom_ok: bool = True
     min_observed_memory_headroom: float = 0.45
     db_saturated_early: bool = False
@@ -247,6 +251,15 @@ class CalibrationReport(BaseModel):
     monolith_hourly_fixed_cost_usd: float
     monolith_per_request_var_cost_usd: float = 0.0
     degraded_anchor_overrides: dict[str, Any] = Field(default_factory=dict)
+    # V10-STAGE-A optional diagnostic & provenance fields (backward compatible defaults)
+    calibration_mode: Literal["slo_relative", "utilization_fit"] = "utilization_fit"
+    concurrency_config: dict[str, Any] = Field(default_factory=dict)
+    bottleneck_util_at_rmax_pct: float | None = None
+    db_cpu_at_rmax_pct: float | None = None
+    early_wall_detected: bool = False
+    early_wall_reason: str = ""
+    db_rightsize_recommendation: dict[str, Any] = Field(default_factory=dict)
+    load_point_derivation: str = ""
 
 
 # --------------------------------------------------------------------------- Stage B

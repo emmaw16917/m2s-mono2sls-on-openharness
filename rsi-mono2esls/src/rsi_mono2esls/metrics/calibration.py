@@ -130,6 +130,229 @@ def derive_category_slos(
     return entries
 
 
+def recommend_concurrency_grid(language: str, vcpu: int = 2) -> list[dict[str, Any]]:
+    """V10-STAGE-A: Deterministic app-server concurrency sweep grid (avoids default e.g. uWSGI 2x2 ceilings)."""
+    lang = (language or "").strip().lower()
+    cores = max(1, int(vcpu))
+    if lang == "python":
+        proc_opts = sorted({cores, 2 * cores, 2 * cores + 1})
+        thread_opts = [1, 2, 4]
+        return [
+            {
+                "processes": p,
+                "threads": t,
+                "total_slots": p * t,
+                "uwsgi_args": f"--processes {p} --threads {t} --enable-threads",
+                "gunicorn_args": f"--worker-class gthread --workers {p} --threads {t}",
+            }
+            for p in proc_opts
+            for t in thread_opts
+        ]
+    if lang in ("nodejs", "node", "javascript", "typescript"):
+        worker_opts = sorted({1, cores, max(2, 2 * cores)})
+        return [{"workers": w, "total_slots": w, "env": {"UV_THREADPOOL_SIZE": str(max(4, 2 * cores))}} for w in worker_opts]
+    if lang in ("java", "kotlin"):
+        return [{"threads": t, "total_slots": t, "env": {"SERVER_TOMCAT_THREADS_MAX": str(t)}} for t in (32, 64, 128, 200)]
+    if lang == "go":
+        opts = sorted({cores, 2 * cores})
+        return [{"gomaxprocs": g, "total_slots": g, "env": {"GOMAXPROCS": str(g)}} for g in opts]
+    return [{"workers": w, "total_slots": w} for w in sorted({cores, 2 * cores})]
+
+
+def next_rmax_probe_rps(
+    observations: list[dict[str, Any]],
+    *,
+    start_rps: float = 10.0,
+    growth_factor: float = 2.0,
+    max_bisect_steps: int = 4,
+    tol_ratio: float = 0.08,
+    max_rps_cap: float = 5000.0,
+) -> dict[str, Any]:
+    """V10-STAGE-A: Exponential expansion + binary search controller for SLO-valid R_max.
+
+    Each item in ``observations`` must have ``{"target_rps": float, "achieved_rps": float, "slo_valid": bool}``.
+    Returns ``{"done": bool, "next_rps": float | None, "phase": str, "low_rps": float | None,
+    "high_rps": float | None, "r_max_rps": float | None, "reason": str}``.
+    """
+    if not observations:
+        return {
+            "done": False,
+            "next_rps": round(float(start_rps), 3),
+            "phase": "expand",
+            "low_rps": None,
+            "high_rps": None,
+            "r_max_rps": None,
+            "reason": "no observations yet; start exponential probe",
+        }
+    obs = sorted(observations, key=lambda r: float(r["target_rps"]))
+    valids = [r for r in obs if bool(r.get("slo_valid"))]
+    invalids = [r for r in obs if not bool(r.get("slo_valid"))]
+
+    if not invalids:
+        highest = float(valids[-1]["target_rps"])
+        nxt = min(float(max_rps_cap), highest * float(growth_factor))
+        if nxt <= highest * 1.01:
+            return {
+                "done": True,
+                "next_rps": None,
+                "phase": "converged",
+                "low_rps": round(float(valids[-1]["achieved_rps"]), 3),
+                "high_rps": None,
+                "r_max_rps": round(float(valids[-1]["achieved_rps"]), 3),
+                "reason": f"reached max_rps_cap={max_rps_cap} without SLO failure",
+            }
+        return {
+            "done": False,
+            "next_rps": round(nxt, 3),
+            "phase": "expand",
+            "low_rps": round(highest, 3),
+            "high_rps": None,
+            "r_max_rps": round(float(valids[-1]["achieved_rps"]), 3),
+            "reason": "all steps valid; expand exponentially to bracket SLO wall",
+        }
+
+    low_obs = max((r for r in valids if float(r["target_rps"]) < float(invalids[0]["target_rps"])), key=lambda r: float(r["target_rps"]), default=None)
+    if low_obs is None:
+        first_bad = float(invalids[0]["target_rps"])
+        nxt = max(0.5, first_bad / float(growth_factor))
+        if first_bad <= 1.0:
+            return {
+                "done": True,
+                "next_rps": None,
+                "phase": "converged",
+                "low_rps": None,
+                "high_rps": round(first_bad, 3),
+                "r_max_rps": round(float(invalids[0]["achieved_rps"]), 3),
+                "reason": "even minimum probe rate violated SLO",
+            }
+        return {
+            "done": False,
+            "next_rps": round(nxt, 3),
+            "phase": "backoff",
+            "low_rps": None,
+            "high_rps": round(first_bad, 3),
+            "r_max_rps": None,
+            "reason": "initial probe failed; backing off to establish valid lower bound",
+        }
+
+    hi_obs = min((r for r in invalids if float(r["target_rps"]) > float(low_obs["target_rps"])), key=lambda r: float(r["target_rps"]))
+    lo_t = float(low_obs["target_rps"])
+    hi_t = float(hi_obs["target_rps"])
+    bisect_done = sum(1 for r in obs if lo_t <= float(r["target_rps"]) <= hi_t) - 2
+    gap_ratio = (hi_t - lo_t) / max(lo_t, 1e-9)
+
+    if gap_ratio <= float(tol_ratio) or bisect_done >= int(max_bisect_steps):
+        return {
+            "done": True,
+            "next_rps": None,
+            "phase": "converged",
+            "low_rps": round(lo_t, 3),
+            "high_rps": round(hi_t, 3),
+            "r_max_rps": round(float(low_obs["achieved_rps"]), 3),
+            "reason": f"bracketed [{lo_t:.2f}, {hi_t:.2f}] (gap={gap_ratio:.1%})",
+        }
+    mid = round(0.5 * (lo_t + hi_t), 3)
+    return {
+        "done": False,
+        "next_rps": mid,
+        "phase": "bisect",
+        "low_rps": round(lo_t, 3),
+        "high_rps": round(hi_t, 3),
+        "r_max_rps": round(float(low_obs["achieved_rps"]), 3),
+        "reason": f"bisecting [{lo_t:.2f}, {hi_t:.2f}] (gap={gap_ratio:.1%})",
+    }
+
+
+def diagnose_early_wall(
+    failing_step: StepObservation,
+    *,
+    min_util_pct: float = 45.0,
+    db_busy_pct: float = 65.0,
+    mem_free_min: float = 0.20,
+    warmup_min: int = 2,
+    cooldown_min: int = 1,
+) -> dict[str, Any]:
+    """V10-STAGE-A: Detect premature SLO failure while CPU, DB, memory, disk, and net are all underutilized.
+
+    Catches classic strawman baseline failures such as linkding's default uWSGI 2x2 hitting 0.198% error at 31% CPU.
+    """
+    cpu_peak = summarize_1m_utilization(failing_step.cpu_1m_pct, warmup_min, cooldown_min)["max"]
+    mem_min = min(trim_steady_series(failing_step.mem_free_ratio_1m, warmup_min, cooldown_min))
+    db_peak = summarize_1m_utilization(failing_step.db_cpu_1m_pct, warmup_min, cooldown_min)["max"] if failing_step.db_cpu_1m_pct else 0.0
+    disk_peak = summarize_1m_utilization(failing_step.disk_io_1m_pct, warmup_min, cooldown_min)["max"] if failing_step.disk_io_1m_pct else 0.0
+    net_peak = summarize_1m_utilization(failing_step.net_io_1m_pct, warmup_min, cooldown_min)["max"] if failing_step.net_io_1m_pct else 0.0
+
+    resource_saturated = (
+        cpu_peak >= min_util_pct
+        or db_peak >= db_busy_pct
+        or disk_peak >= 80.0
+        or net_peak >= 80.0
+        or mem_min < mem_free_min
+    )
+    detected = not resource_saturated
+    reason = ""
+    if detected:
+        reason = (
+            f"SLO wall hit at {failing_step.target_rps:.1f} rps (err={failing_step.error_rate:.3%}) while "
+            f"App CPU peak={cpu_peak:.1f}% (<{min_util_pct:.0f}%), DB CPU peak={db_peak:.1f}% (<{db_busy_pct:.0f}%), "
+            f"mem_free={mem_min:.1%}. Likely concurrency/worker/thread/connection-pool or lock bottleneck."
+        )
+    return {
+        "early_wall_detected": detected,
+        "cpu_peak_pct": round(cpu_peak, 2),
+        "db_cpu_peak_pct": round(db_peak, 2),
+        "disk_io_peak_pct": round(disk_peak, 2),
+        "net_io_peak_pct": round(net_peak, 2),
+        "min_mem_free_ratio": round(mem_min, 4),
+        "reason": reason,
+    }
+
+
+def evaluate_db_rightsize(
+    current_db_class: str,
+    db_cpu_at_rmax_pct: float,
+    *,
+    ladder: list[str] | None = None,
+    idle_threshold_pct: float = 25.0,
+    busy_threshold_pct: float = 65.0,
+) -> dict[str, Any]:
+    """V10-STAGE-A: Two-step wide-DB calibrate -> downgrade check (avoids overprovisioned DB baselines)."""
+    cls = (current_db_class or "").strip()
+    seq = ladder or ["db.r6g.large", "db.m6g.large"]
+    if db_cpu_at_rmax_pct >= busy_threshold_pct:
+        return {
+            "action": "keep_or_upsize",
+            "status": "db_bound",
+            "current_db_class": cls,
+            "recommended_db_class": cls,
+            "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
+            "reason": f"DB CPU {db_cpu_at_rmax_pct:.1f}% >= {busy_threshold_pct:.0f}% at R_max; DB is genuinely needed.",
+        }
+    if db_cpu_at_rmax_pct < idle_threshold_pct and cls in seq:
+        idx = seq.index(cls)
+        if idx + 1 < len(seq):
+            nxt = seq[idx + 1]
+            return {
+                "action": "downgrade_and_reverify",
+                "status": "candidate_downgrade",
+                "current_db_class": cls,
+                "recommended_db_class": nxt,
+                "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
+                "reason": (
+                    f"DB CPU {db_cpu_at_rmax_pct:.1f}% < {idle_threshold_pct:.0f}% at R_max; "
+                    f"step down to {nxt} and re-verify SLO at R_max to avoid overprovisioned baseline cost."
+                ),
+            }
+    return {
+        "action": "keep",
+        "status": "at_floor" if cls in seq and seq.index(cls) == len(seq) - 1 else "healthy",
+        "current_db_class": cls,
+        "recommended_db_class": cls,
+        "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
+        "reason": f"DB CPU {db_cpu_at_rmax_pct:.1f}% is in healthy/floor range for {cls}.",
+    }
+
+
 def fit_calibration(
     steps: list[StepObservation],
     workload: WorkloadProfile,
@@ -137,13 +360,26 @@ def fit_calibration(
     masg_p99_by_point: dict[str, dict[str, float]] | None = None,
     masg_async_by_point: dict[str, dict[str, float]] | None = None,
     defaults: dict[str, Any] | None = None,
+    *,
+    calibration_mode: str | None = None,
+    concurrency_config: dict[str, Any] | None = None,
+    current_db_class: str = "",
 ) -> CalibrationReport:
-    """Fit U(R), determine R_max, invert load points L0-L6, and generate steady + burst SLOs."""
+    """Fit U(R), determine R_max, derive load points L0-L6, and generate steady + burst SLOs.
+
+    V10-STAGE-A: Supports ``calibration_mode="slo_relative"`` (anchors L0..L5 directly to measured
+    SLO-valid ``r_max`` without linear extrapolation beyond measured data), plus early-wall diagnosis
+    and DB right-size recommendation. Defaults to ``"utilization_fit"`` when omitted for backward
+    compatibility with existing callers/tests.
+    """
     cfg = defaults or load_defaults()
     cal_cfg = cfg["calibration"]
     min_mem_headroom = float(cfg["sizing"]["min_memory_headroom"])
     warmup = int(cal_cfg["warmup_trim_min"])
     cooldown = int(cal_cfg["cooldown_trim_min"])
+    mode = (calibration_mode or "utilization_fit").strip().lower()
+    if mode not in ("slo_relative", "utilization_fit"):
+        raise ValueError(f"Unsupported calibration_mode={calibration_mode!r}")
 
     ordered_steps = sorted(steps, key=lambda s: s.target_rps)
     if len(ordered_steps) < 2:
@@ -189,8 +425,10 @@ def fit_calibration(
     base_p99 = low_step.category_p99_ms or {cid: 50.0 for cid in core_cats}
 
     valid_steps: list[StepObservation] = []
+    first_failing_step: StepObservation | None = None
     for s in ordered_steps:
         if db_early and s.db_cpu_1m_pct and summarize_1m_utilization(s.db_cpu_1m_pct, warmup, cooldown)["mean"] >= 90.0:
+            first_failing_step = s
             break
         err_ok = s.error_rate < err_limit
         tp_ok = s.target_rps <= 0 or (s.achieved_rps >= tp_ratio * s.target_rps)
@@ -199,14 +437,48 @@ def fit_calibration(
         if err_ok and tp_ok and lat_ok:
             valid_steps.append(s)
         else:
+            first_failing_step = s
             break
 
     if not valid_steps:
         valid_steps = [ordered_steps[0]]
 
-    r_max = valid_steps[-1].achieved_rps
+    rmax_step = valid_steps[-1]
+    r_max = rmax_step.achieved_rps
+    util_at_rmax = round(_util_of(rmax_step), 2)
+    db_cpu_at_rmax = (
+        round(summarize_1m_utilization(rmax_step.db_cpu_1m_pct, warmup, cooldown)["mean"], 2)
+        if rmax_step.db_cpu_1m_pct
+        else None
+    )
 
-    # Fit U(R) on pre-saturation steps (utilization <= 92%)
+    early_wall_detected = False
+    early_wall_reason = ""
+    if first_failing_step is not None and not db_early and bottleneck == "cpu":
+        ew = diagnose_early_wall(
+            first_failing_step,
+            min_util_pct=float(cal_cfg.get("min_valid_bottleneck_util_pct", 45.0)),
+            db_busy_pct=float(cal_cfg.get("db_rightsize_busy_cpu_pct", 65.0)),
+            mem_free_min=min_mem_headroom,
+            warmup_min=warmup,
+            cooldown_min=cooldown,
+        )
+        if ew["early_wall_detected"]:
+            early_wall_detected = True
+            early_wall_reason = ew["reason"]
+            bottleneck = "concurrency_or_lock_capped"
+
+    db_rightsize_rec: dict[str, Any] = {}
+    if current_db_class and db_cpu_at_rmax is not None:
+        db_rightsize_rec = evaluate_db_rightsize(
+            current_db_class,
+            db_cpu_at_rmax,
+            ladder=list(cal_cfg.get("db_class_ladder", ["db.r6g.large", "db.m6g.large"])),
+            idle_threshold_pct=float(cal_cfg.get("db_rightsize_idle_cpu_pct", 25.0)),
+            busy_threshold_pct=float(cal_cfg.get("db_rightsize_busy_cpu_pct", 65.0)),
+        )
+
+    # Fit U(R) on pre-saturation steps (utilization <= 92%) for diagnostic slope/intercept
     fit_candidates = [s for s in valid_steps if _util_of(s) <= 92.0]
     if len(fit_candidates) < 2:
         fit_candidates = ordered_steps[:2]
@@ -216,15 +488,26 @@ def fit_calibration(
     if slope <= 1e-9:
         slope = max(ys[-1] - ys[0], 1.0) / max(xs[-1] - xs[0], 1.0)
 
-    # 4. Invert R_i = U^-1(u_i) for L0..L5 and L6 multipliers
+    # 4. Derive L0..L5 and L6 multipliers (slo_relative avoids linear extrapolation beyond measured data!)
     load_points_rps: dict[str, float] = {}
-    for label, target_u in cal_cfg["load_points"].items():
-        u = float(target_u)
-        if u <= 0.0:
-            load_points_rps[label] = 0.0
-        else:
-            r_val = max(0.1, (u - intercept) / slope)
-            load_points_rps[label] = round(r_val, 3)
+    if mode == "slo_relative":
+        fracs = cal_cfg.get(
+            "slo_relative_load_fractions",
+            {"L0": 0.0, "L1": 0.10, "L2": 0.40, "L3": 0.65, "L4": 0.85, "L5": 1.00},
+        )
+        for label, frac in fracs.items():
+            f = float(frac)
+            load_points_rps[label] = 0.0 if f <= 0.0 else round(max(0.1, f * r_max), 3)
+        derivation = "slo_relative: L0..L5 derived directly as fractions of measured SLO-valid R_max (no linear extrapolation)"
+    else:
+        for label, target_u in cal_cfg["load_points"].items():
+            u = float(target_u)
+            if u <= 0.0:
+                load_points_rps[label] = 0.0
+            else:
+                r_val = max(0.1, (u - intercept) / slope)
+                load_points_rps[label] = round(r_val, 3)
+        derivation = "utilization_fit: L0..L5 inverted from OLS U(R) fit"
 
     for label, mult in cal_cfg["overload_multipliers"].items():
         load_points_rps[label] = round(float(mult) * r_max, 3)
@@ -283,6 +566,14 @@ def fit_calibration(
         burst_slos_anchored_l4=burst_slos,
         monolith_hourly_fixed_cost_usd=round(monolith_hourly_fixed_cost_usd, 6),
         degraded_anchor_overrides=degraded_overrides,
+        calibration_mode=mode,  # type: ignore[arg-type]
+        concurrency_config=dict(concurrency_config or {}),
+        bottleneck_util_at_rmax_pct=util_at_rmax,
+        db_cpu_at_rmax_pct=db_cpu_at_rmax,
+        early_wall_detected=early_wall_detected,
+        early_wall_reason=early_wall_reason,
+        db_rightsize_recommendation=db_rightsize_rec,
+        load_point_derivation=derivation,
     )
 
 
