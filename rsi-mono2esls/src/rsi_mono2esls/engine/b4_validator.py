@@ -106,8 +106,9 @@ def ensure_scale_to_zero_db_candidate(
             "（依据 SEED-DATA-14, SEED-DATA-03）。"
         )
         seeds = ["SEED-DATA-14", "SEED-DATA-03"]
-    elif engine in ("postgresql", "mysql"):
-        if not monolith.database.extensions and not monolith.database.cross_table_transactions:
+    elif engine in ("postgresql", "mysql", "sqlite"):
+        # Note: SQLite monoliths deployed on managed RDS/Aurora PostgreSQL under Q1.7 share the same PG replacement rules
+        if engine != "sqlite" and not monolith.database.extensions and not monolith.database.cross_table_transactions:
             auto_id = "DA-H5-DDB-AUTO"
             target_db = "dynamodb_on_demand"
             desc = (
@@ -137,6 +138,59 @@ def ensure_scale_to_zero_db_candidate(
             seed_ids=seeds,
             priority=2,
             expected_f_n_delta_hourly_usd=round(-cost_preview.f_n_hourly_usd * 0.5, 4) if cost_preview.f_n_hourly_usd > 0 else 0.0,
+        )
+    )
+    return True, auto_id
+
+
+def ensure_service_coalescing_candidate(
+    monolith: MonolithProfile,
+    plan: MigrationPlan,
+    cost_preview: CostStructurePreview,
+    prices: dict[str, Any] | None = None,
+) -> tuple[bool, str]:
+    """V10-OPT-1: Idempotently inject DA-COALESCE-FARGATE-AUTO when >=2 separate Fargate floors inflate F_n."""
+    fargate_units = {
+        uid: opt
+        for uid, opt in plan.selected_units.items()
+        if opt.extract and opt.compute in ("ecs_fargate", "ecs_express")
+    }
+    if len(fargate_units) < 2:
+        return False, ""
+    distinct_groups = {
+        (opt.service_group.strip() if opt.service_group and opt.service_group.strip() else uid)
+        for uid, opt in fargate_units.items()
+    }
+    if len(distinct_groups) < 2:
+        return False, ""
+    for cand in plan.d_arch_candidates:
+        cid_l = cand.variant_id.lower()
+        if "coalesce" in cid_l or "merge" in cid_l or "sidecar" in cid_l:
+            return False, cand.variant_id
+    p = prices or load_prices()
+    task_hr = float(p["fargate"]["arm64_vcpu_per_hour"]) * 1.0 + float(p["fargate"]["arm64_gb_per_hour"]) * 2.0
+    delta_hr = round(-(len(distinct_groups) - 1) * task_hr, 4)
+    auto_id = "DA-COALESCE-FARGATE-AUTO"
+    plan.d_arch_candidates.append(
+        DArchCandidateSpec(
+            variant_id=auto_id,
+            axis="compute_interaction_entry",
+            description=(
+                f"V10-OPT-1 服务组凝聚自动保底候选：将 {len(distinct_groups)} 个同运行时（{monolith.language}）"
+                "独立 Fargate 服务凝聚进 1 个共享 service_group='core-api'（轻量后台 worker 作为同任务 sidecar），"
+                f"保留原有模块边界但消除 {len(distinct_groups) - 1} 份冗余容器常驻地板"
+                f"（预计 ΔF_n≈${delta_hr:.4f}/h；依据 SEED-DECOMP-01, SEED-COMP-21）。"
+            ),
+            target_units=sorted(fargate_units.keys()),
+            replacement_summary={
+                "service_group": "core-api",
+                "coalesced_units": sorted(fargate_units.keys()),
+                "worker_mode": "sidecar",
+            },
+            source_reason="b4_soft_conflict",
+            seed_ids=["SEED-DECOMP-01", "SEED-COMP-21"],
+            priority=1,
+            expected_f_n_delta_hourly_usd=delta_hr,
         )
     )
     return True, auto_id
@@ -249,9 +303,14 @@ def estimate_first_order_cost(
     if has_retained_monolith:
         f_n += ec2_hr  # Q1.6 same sizing rule, min=1
 
-    for opt in plan.selected_units.values():
+    billed_fargate_groups: set[str] = set()
+    for uid, opt in plan.selected_units.items():
         if opt.extract and opt.compute in ("ecs_fargate", "ecs_express"):
-            f_n += float(p["fargate"]["arm64_vcpu_per_hour"]) * 1.0 + float(p["fargate"]["arm64_gb_per_hour"]) * 2.0
+            # V10-OPT-1: Coalesced units sharing service_group incur 1 Fargate task floor instead of N
+            group_key = opt.service_group.strip() if opt.service_group and opt.service_group.strip() else uid
+            if group_key not in billed_fargate_groups:
+                billed_fargate_groups.add(group_key)
+                f_n += float(p["fargate"]["arm64_vcpu_per_hour"]) * 1.0 + float(p["fargate"]["arm64_gb_per_hour"]) * 2.0
         elif opt.extract and opt.compute == "ec2":
             f_n += ec2_hr
 
@@ -493,6 +552,22 @@ def validate_b4_global_consistency(
             f"[V7-OPT-1] 检测到 {len(oob_long_routes)} 条离线/运维长路由 >30s（{oob_long_routes[:5]}），"
             "线上入口无需因运维路由被锁死在 ALB；可在 D-arch 评估 HTTP API 承接线上流量 + 运维路由独立承载。"
         )
+
+    # V10-OPT-1: Detect uncoalesced Fargate over-splitting and inject service coalescing candidate
+    coal_injected, coal_cid = ensure_service_coalescing_candidate(monolith, plan, cost_preview)
+    distinct_fg = {
+        (opt.service_group.strip() if opt.service_group and opt.service_group.strip() else uid)
+        for uid, opt in plan.selected_units.items()
+        if opt.extract and opt.compute in ("ecs_fargate", "ecs_express")
+    }
+    if len(distinct_fg) >= 3:
+        msg = (
+            f"[V10-COALESCE] 检测到 {len(distinct_fg)} 个未凝聚的独立 Fargate 常驻地板；"
+            "建议同运行时/同主库的 online-api 共享 service_group（worker 可作 sidecar），避免 N 倍固定成本。"
+        )
+        if coal_injected:
+            msg += f" 已自动保底注入候选 {coal_cid}。"
+        soft.append(msg)
 
     # V7-OPT-2: Ensure a scale-to-zero DB D-arch candidate exists when data layer has fixed hourly cost
     db_injected, db_cid = ensure_scale_to_zero_db_candidate(monolith, plan, cost_preview)

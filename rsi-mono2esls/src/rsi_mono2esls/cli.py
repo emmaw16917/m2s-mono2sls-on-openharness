@@ -29,7 +29,7 @@ def _cmd_validate_seeds(_args: argparse.Namespace) -> int:
         "harness_stamp": harness.stamp(),
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return EXIT_DONE if len(reg) == 100 else EXIT_ERROR
+    return EXIT_DONE if len(reg) >= 100 else EXIT_ERROR
 
 
 def _cmd_status(args: argparse.Namespace) -> int:

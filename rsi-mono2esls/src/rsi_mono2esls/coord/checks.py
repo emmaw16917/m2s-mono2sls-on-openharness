@@ -387,17 +387,85 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "check_e5_final": check_e5_final,
 }
 
+def make_variant_c1_check(variant: str) -> Callable[[Path], CheckResult]:
+    def _chk(ws: Path) -> CheckResult:
+        repo = ws / "output" / f"repo-{variant}"
+        if not repo.is_dir():
+            repo = ws / "output" / "repo"
+        required = [repo / "services", repo / "shared", repo / "infra"]
+        missing = [p.name for p in required if not p.is_dir()]
+        if missing:
+            return CheckResult(
+                f"check_c1_{variant}",
+                False,
+                f"monorepo {repo.name} missing directories {missing}",
+                relay=f"WS/output/{repo.name}/ 缺少标准 Monorepo 目录：{missing}（要求含 services/, shared/, infra/）。",
+            )
+        return CheckResult(f"check_c1_{variant}", True, f"{repo.name} layout present")
+
+    return _chk
+
+
+def make_variant_c2_check(variant: str) -> Callable[[Path], CheckResult]:
+    def _chk(ws: Path) -> CheckResult:
+        compliance = _read_json(ws / "storage" / "variants" / variant / "cdk_compliance.json")
+        if compliance is None:
+            compliance = _read_json(ws / "storage" / "cdk_compliance.json")
+        if not isinstance(compliance, dict) or not compliance.get("passed"):
+            issues = (compliance or {}).get("violations") or [f"未找到通过的 storage/variants/{variant}/cdk_compliance.json"]
+            return CheckResult(
+                f"check_c2_{variant}",
+                False,
+                f"CDK static compliance failed ({variant})",
+                relay=f"C2 ({variant}) CDK 静态合规校验未通过（H1/Q1.6/Q1.7）：\n" + "\n".join(str(x) for x in issues),
+            )
+        return CheckResult(f"check_c2_{variant}", True, f"CDK static compliance & deployment verified ({variant})")
+
+    return _chk
+
+
+def make_variant_c3_check(variant: str) -> Callable[[Path], CheckResult]:
+    def _chk(ws: Path) -> CheckResult:
+        gate = _read_json(ws / "storage" / "variants" / variant / "c3_functional_gate.json")
+        if gate is None:
+            gate = _read_json(ws / "storage" / "c3_functional_gate.json")
+        if not isinstance(gate, dict) or not gate.get("passed"):
+            fails = (gate or {}).get("failures") or [f"未找到通过的 storage/variants/{variant}/c3_functional_gate.json"]
+            return CheckResult(
+                f"check_c3_{variant}",
+                False,
+                f"C3 functional gate failed ({variant})",
+                detail=gate if isinstance(gate, dict) else {},
+                relay=f"C3 ({variant}) 部署后功能等价门禁未通过：\n" + "\n".join(str(x) for x in fails),
+            )
+        return CheckResult(f"check_c3_{variant}", True, f"C3 functional gate passed ({variant})")
+
+    return _chk
+
+
 _DYNAMIC_VARIANT_DIAG_RE = re.compile(r"^check_(.+)_(init|tuned)$")
+_DYNAMIC_VARIANT_C1_RE = re.compile(r"^check_c1_(.+)$")
+_DYNAMIC_VARIANT_C2_RE = re.compile(r"^check_c2_(.+)$")
+_DYNAMIC_VARIANT_C3_RE = re.compile(r"^check_c3_(.+)$")
 
 
 def resolve_check(
     name: str,
     registry: dict[str, Callable[[Path], CheckResult]] | None = None,
 ) -> Callable[[Path], CheckResult]:
-    """Resolve static checks and dynamic D-arch variant diagnostic checks (e.g. check_DA-*_init)."""
+    """Resolve static checks and dynamic D-arch variant checks (c1/c2/c3/init/tuned)."""
     reg = registry if registry is not None else CHECKS
     if name in reg:
         return reg[name]
+    m_c1 = _DYNAMIC_VARIANT_C1_RE.match(name)
+    if m_c1 and m_c1.group(1) != "monorepo":
+        return make_variant_c1_check(m_c1.group(1))
+    m_c2 = _DYNAMIC_VARIANT_C2_RE.match(name)
+    if m_c2 and m_c2.group(1) != "cdk":
+        return make_variant_c2_check(m_c2.group(1))
+    m_c3 = _DYNAMIC_VARIANT_C3_RE.match(name)
+    if m_c3 and m_c3.group(1) != "functional":
+        return make_variant_c3_check(m_c3.group(1))
     m = _DYNAMIC_VARIANT_DIAG_RE.match(name)
     if m:
         return make_variant_diag_check(m.group(1), m.group(2))

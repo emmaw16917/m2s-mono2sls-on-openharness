@@ -15,5 +15,5 @@ model: inherit
 3. **业务结果单位与参考流量形态（Q3.3 / Q3.5 / O8）**：定义核心业务流的完成单位及扇出关系（核对 `outcomes_per_request_mix` 与对应请求类别权重和量级一致），标注常见部署参考流量形态（`steady` 或 `bursty`）。
 4. **种子数据快照与点前重置（H6 / Q1.2 / V8-OPT-3）**：在 `WS/seed_data/` 准备可复现种子数据与重置脚本，优先复用 `rsi_mono2esls.aws_ops.snapshot_reset` 内置的 DynamoDB 25 条批删（`batch_delete_dynamodb_table`）与 PostgreSQL `TRUNCATE ... RESTART IDENTITY CASCADE`（`reset_postgres_via_sql`），并通过 `RSI_TABLE_MAP_JSON` / `RSI_DATABASE_URL` 兼容异构产物。
 5. **开环压测场景模板与动态夹具池（Q1.2 / Q3.2 / V8-OPT-2）**：在 `WS/loadtest/` 生成多场景开环压测配置与 `prepare_point.py`，**严禁硬编码小上限**（如 128/240/28），一次性夹具池按 `ceil(target_rps * weight * duration_s * 1.2)` 动态扩池，读/搜工作集覆盖完整种子目录。
-6. **跨方法认证/响应解壳（V8-OPT-4）**：`WS/tests/functional/` 须抽离 `auth_adapter`（支持 `custom_jwt | cognito | api_key | session`）与 `envelope_adapter`（支持 `listLocation` / `objectLocation`），禁止在 `L-Core` 用例硬编码登录端点。
+6. **跨方法认证/响应解壳与只读套件输出隔离（V8-OPT-4 / V9-OPT-4）**：`WS/tests/functional/` 须抽离 `auth_adapter`（支持 `custom_jwt | cognito | api_key | session`）与 `envelope_adapter`（支持 `listLocation` / `objectLocation`），禁止在 `L-Core` 用例硬编码登录端点；`run_tests.py` 的 `--json-out` / `--coverage-out` 默认值必须指向系统临时目录或 `eval/tmp/`，严禁默认覆写 `WS/tests/functional/` 下的 `report.json` 或 `endpoint_coverage.json`（避免下游 `A4`/`C3` 越界回滚）。
 7. 产出 `WS/storage/workload_profile.json`（严格符合 `WorkloadProfile` schema），写阶段报告并调用 `mcp__rsi-server__submit_task`。

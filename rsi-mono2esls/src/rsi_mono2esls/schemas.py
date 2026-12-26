@@ -296,6 +296,14 @@ class UnitOptionCandidate(BaseModel):
     rds_proxy: bool = False
     storage: Literal["s3", "efs", "lambda_tmp", "ebs", "none"] = "none"
     externalized_state_store: Literal["primary_db", "elasticache", "dynamodb_state", "none"] = "none"
+    service_group: str | None = Field(
+        default=None,
+        description=(
+            "V10-OPT-1: Optional shared deployment/runtime service group (e.g. 'core-api'). "
+            "Same-runtime/same-DB Fargate units sharing a service_group deploy as 1 container service "
+            "(optional sidecar worker) and incur 1 Fargate task floor instead of N."
+        ),
+    )
     tier: TierLabel = "preferred"
     rank: int = 1
     seed_ids: list[str] = Field(default_factory=list)

@@ -971,16 +971,29 @@ class HybridMigrationFlow:
             return CheckResult("d_arch_decide", True, f"all D-arch candidates skipped as zero-isolation: {skipped_zero_iso}")
         existing = set(dispatcher.board.tasks().keys())
         mounted: list[str] = []
+        parallel_isolated = bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
         prev_dep = spec.id
+        chosen_ids = {c.variant_id for c in chosen}
 
         for cand in chosen:
             vid = cand.variant_id
             if f"C1_{vid}" in existing:
                 mounted.append(vid)
-                prev_dep = f"TEARDOWN_{vid}"
+                if not parallel_isolated:
+                    prev_dep = f"TEARDOWN_{vid}"
                 continue
 
             write_json_atomic(dispatcher.ws / "storage" / "variants" / f"{vid}_spec.json", cand.model_dump())
+            repo_glob = f"output/repo-{vid}/**" if parallel_isolated else "output/repo/**"
+            # V10-OPT-3: Independent variants run in parallel inside isolated output/repo-<vid>/
+            if parallel_isolated:
+                dep_id = (
+                    f"TEARDOWN_{cand.depends_on_variant}"
+                    if cand.depends_on_variant and cand.depends_on_variant in chosen_ids
+                    else spec.id
+                )
+            else:
+                dep_id = prev_dep
 
             chain = [
                 TaskSpec(
@@ -989,10 +1002,12 @@ class HybridMigrationFlow:
                     role="rsi-developer",
                     stage="C1",
                     variant=vid,
-                    deps=(prev_dep,),
-                    scope=("output/repo/**", f"storage/stage_reports/C1_{vid}.json"),
-                    check=("check_c1_monorepo",),
+                    deps=(dep_id,),
+                    scope=(repo_glob, f"storage/stage_reports/C1_{vid}.json"),
+                    check=(f"check_c1_{vid}" if parallel_isolated else "check_c1_monorepo",),
                     on_stale="rerun",
+                    max_turns=220,
+                    timeout_min=90,
                 ),
                 TaskSpec(
                     id=f"C2_{vid}",
@@ -1002,12 +1017,16 @@ class HybridMigrationFlow:
                     variant=vid,
                     deps=(f"C1_{vid}",),
                     scope=(
-                        "output/repo/**",
+                        repo_glob,
+                        f"storage/variants/{vid}/**",
+                        f"storage/stage_reports/C2_{vid}.json",
+                    ) if parallel_isolated else (
+                        repo_glob,
                         "storage/cdk_compliance.json",
                         f"storage/variants/{vid}/**",
                         f"storage/stage_reports/C2_{vid}.json",
                     ),
-                    check=("check_c2_cdk",),
+                    check=(f"check_c2_{vid}" if parallel_isolated else "check_c2_cdk",),
                     on_stale="rerun",
                 ),
                 TaskSpec(
@@ -1019,13 +1038,17 @@ class HybridMigrationFlow:
                     variant=vid,
                     deps=(f"C2_{vid}",),
                     scope=(
+                        f"storage/variants/{vid}/**",
+                        "ledger/**",
+                        f"storage/stage_reports/C3_{vid}.json",
+                    ) if parallel_isolated else (
                         "storage/c3_functional_gate.json",
                         f"storage/variants/{vid}/**",
                         "tests/functional/**",
                         "ledger/**",
                         f"storage/stage_reports/C3_{vid}.json",
                     ),
-                    check=("check_c3_functional",),
+                    check=(f"check_c3_{vid}" if parallel_isolated else "check_c3_functional",),
                     on_stale="rerun",
                 ),
                 TaskSpec(
@@ -1048,7 +1071,14 @@ class HybridMigrationFlow:
                     variant=vid,
                     deps=(f"E_INIT_{vid}",),
                     scope=(
-                        "output/repo/**",
+                        repo_glob,
+                        f"storage/variants/{vid}/**",
+                        f"eval/variants/{vid}-*.json",
+                        "loadtest/rendered/**",
+                        "ledger/**",
+                        f"storage/stage_reports/D_LOCAL_{vid}.json",
+                    ) if parallel_isolated else (
+                        repo_glob,
                         "storage/cdk_compliance.json",
                         "storage/c3_functional_gate.json",
                         f"storage/variants/{vid}/**",
@@ -1074,7 +1104,8 @@ class HybridMigrationFlow:
             for t_spec in chain:
                 dispatcher.board.add_task(t_spec.to_json(), t_spec.deps)
             dispatcher.board.add_dep("SELECT_WINNER", f"TEARDOWN_{vid}")
-            prev_dep = f"TEARDOWN_{vid}"
+            if not parallel_isolated:
+                prev_dep = f"TEARDOWN_{vid}"
             mounted.append(vid)
 
         reasons = [
@@ -1265,14 +1296,31 @@ class HybridMigrationFlow:
                             "storage/stage_reports/C1_v0_shared.json",
                         ),
                         check=(),
-                        max_turns=120,
-                        timeout_min=60,
+                        max_turns=180,
+                        timeout_min=90,
                     )
                     dispatcher.board.add_task(shared_spec.to_json(), shared_spec.deps)
-                    unit_task_ids: list[str] = []
+                    # V10-OPT-1: Coalesce C1 parallel unit tasks by service_group when assigned
+                    grouped: dict[str, list[str]] = {}
                     for uid in sorted(extracted_uids):
-                        safe_uid = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in uid)
-                        tid = f"C1_v0_u_{safe_uid}"
+                        opt = selected_units.get(uid) or {}
+                        grp = str(opt.get("service_group") or "").strip() if isinstance(opt, dict) else ""
+                        gkey = grp or uid
+                        grouped.setdefault(gkey, []).append(uid)
+                    unit_task_ids: list[str] = []
+                    for gkey in sorted(grouped):
+                        uids = grouped[gkey]
+                        safe_key = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in gkey)
+                        tid = f"C1_v0_u_{safe_key}"
+                        scope_items: list[str] = []
+                        for uid in uids:
+                            safe_uid = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in uid)
+                            scope_items.append(f"output/repo/services/{uid}/**")
+                            scope_items.append(f"output/repo/tests/test_{safe_uid}*")
+                        if gkey != uids[0] or len(uids) > 1:
+                            scope_items.append(f"output/repo/services/{gkey}/**")
+                            scope_items.append(f"output/repo/tests/test_{safe_key}*")
+                        scope_items.append(f"storage/stage_reports/{tid}.json")
                         u_spec = TaskSpec(
                             id=tid,
                             runner="agent",
@@ -1280,14 +1328,10 @@ class HybridMigrationFlow:
                             stage="C1_UNIT",
                             variant="v0",
                             deps=("C1_v0_shared",),
-                            scope=(
-                                f"output/repo/services/{uid}/**",
-                                f"output/repo/tests/test_{safe_uid}*",
-                                f"storage/stage_reports/{tid}.json",
-                            ),
+                            scope=tuple(dict.fromkeys(scope_items)),
                             check=(),
-                            max_turns=100,
-                            timeout_min=60,
+                            max_turns=220,
+                            timeout_min=90,
                         )
                         dispatcher.board.add_task(u_spec.to_json(), u_spec.deps)
                         dispatcher.board.add_dep("C1_v0", tid)
@@ -1308,6 +1352,49 @@ class HybridMigrationFlow:
                     self._d_local_state_path(dispatcher.coord, variant),
                     {"variant": variant, "round": 0, "no_gain_streak": 0, "best_snapshot": snap, "converged": False},
                 )
+                # V10-OPT-2: Structural Early Branching — skip wasteful D_LOCAL_v0 when F_n >= F_m
+                early_enabled = bool((self.defaults.get("stage_d_controls") or {}).get("early_d_arch_on_structural_floor", True))
+                if variant == "v0" and early_enabled and "D_LOCAL_v0" in dispatcher.board.tasks():
+                    cal_raw = _read_json(dispatcher.ws / "storage" / "calibration_report.json") or {}
+                    init_raw = _read_json(init_file) or {}
+                    plan_raw = _read_json(dispatcher.ws / "storage" / "migration_plan.json") or {}
+                    f_m = float(cal_raw.get("monolith_hourly_fixed_cost_usd") or 0.0)
+                    f_n_init = float(init_raw.get("fixed_hourly_cost_usd") or init_raw.get("fixed_cost_hourly_usd") or 0.0)
+                    f_n_prev = float(((plan_raw.get("cost_preview") or {}).get("f_n_hourly_usd")) or 0.0)
+                    has_d_arch = bool(plan_raw.get("d_arch_candidates"))
+                    if has_d_arch and f_m > 0 and max(f_n_init, f_n_prev) >= f_m:
+                        if dispatcher.board.status("D_LOCAL_v0") == "open":
+                            if isinstance(init_raw, dict):
+                                tuned_obj = dict(init_raw)
+                                tuned_obj["stage_tag"] = "tuned"
+                                write_json_atomic(tuned_file, tuned_obj)
+                            write_json_atomic(
+                                dispatcher.ws / "storage" / "stage_reports" / "D_LOCAL_v0.json",
+                                {
+                                    "task_id": "D_LOCAL_v0",
+                                    "stage": "D_LOCAL",
+                                    "variant": "v0",
+                                    "status": "skipped_early_branch",
+                                    "reason": f"V10-OPT-2 structural fixed floor F_n ({max(f_n_init, f_n_prev):.4f}/h) >= F_m ({f_m:.4f}/h); D_LOCAL cannot remove structural DB/Fargate/NAT floors -> jumping straight to D_ARCH_DECIDE",
+                                },
+                            )
+                            write_json_atomic(
+                                self._d_local_state_path(dispatcher.coord, variant),
+                                {"variant": variant, "round": 0, "no_gain_streak": 0, "best_snapshot": snap, "converged": True, "skipped_early_branch": True},
+                            )
+                            from rsi_mono2esls.coord.policy import DISPATCHER_ACTOR
+
+                            dispatcher.board.claim("D_LOCAL_v0", DISPATCHER_ACTOR)
+                            dispatcher.board.set_status("D_LOCAL_v0", "checking")
+                            dispatcher.board.report_gate("D_LOCAL_v0", True)
+                            dispatcher.board.close("D_LOCAL_v0", comment="V10-OPT-2 structural early branch to D_ARCH_DECIDE")
+                            dispatcher.events.append(
+                                "structural_early_branch",
+                                variant="v0",
+                                f_n_hourly_usd=round(max(f_n_init, f_n_prev), 4),
+                                f_m_hourly_usd=round(f_m, 4),
+                                skipped_task="D_LOCAL_v0",
+                            )
 
     def extra_checks(self, spec: TaskSpec, dispatcher: "Dispatcher") -> list[CheckResult]:
         if spec.stage != "D_LOCAL":
@@ -1334,7 +1421,12 @@ class HybridMigrationFlow:
             # D-OPT-1: Deterministic deploy + Env readback + C3 + 1-window diag hook
             verify_res = self.hooks["run_d_local_verify"](dispatcher.ws, variant, r_num, spec)
             if isinstance(verify_res, dict) and not verify_res.get("ok", True):
-                dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=("output/",))
+                rollback_prefix = (
+                    f"output/repo-{variant}/"
+                    if variant != "v0" and bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
+                    else "output/"
+                )
+                dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=(rollback_prefix,))
                 state["no_gain_streak"] = int(state["no_gain_streak"]) + 1
                 state["round"] = r_num
                 write_json_atomic(state_path, state)
@@ -1568,7 +1660,12 @@ class HybridMigrationFlow:
                 f"{f_n_drift_warning}{marginal_note}"
             )
         else:
-            dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=("output/",))
+            rollback_prefix = (
+                f"output/repo-{variant}/"
+                if variant != "v0" and bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
+                else "output/"
+            )
+            dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=(rollback_prefix,))
             shutil.copyfile(best_path, tuned_path)
             state["no_gain_streak"] = int(state["no_gain_streak"]) + 1
             verdict_msg = (
