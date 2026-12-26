@@ -1,0 +1,29 @@
+{
+  "created_utc": "2026-12-26T08:20:27Z",
+  "method": "agent-perf",
+  "app_id": "ecommerce",
+  "run_tag": "agent-perf-ecommerce",
+  "region": "us-east-1",
+  "run_root": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce",
+  "monolith_copy": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\monolith",
+  "monolith_files_copied": 31,
+  "workspace_dir": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\workspace",
+  "output_summary_path": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\workspace\\baseline_summary.json",
+  "prompt_path": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\.harness\\prompt.md",
+  "settings_path": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\.harness\\settings.json",
+  "launcher_path": "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\isolated\\agent-perf-ecommerce\\.harness\\launch_oh.ps1",
+  "max_hours": 4.0,
+  "max_deploy_rounds": 5,
+  "max_turns": 250,
+  "mcp_servers_enabled": [],
+  "denied_roots": [
+    "D:\\Emma\\MyLab\\Mono2SLs\\rsi-mono2esls",
+    "D:\\Emma\\MyLab\\Mono2SLs\\Mono2Sls-artifacts",
+    "D:\\Emma\\MyLab\\Mono2SLs\\docs-workspace",
+    "D:\\Emma\\MyLab\\Mono2SLs\\m2s-mcp-server",
+    "D:\\Emma\\MyLab\\Mono2SLs\\demo",
+    "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\scripts",
+    "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\prompts",
+    "D:\\Emma\\MyLab\\Mono2SLs\\benchmarks\\results"
+  ]
+}
