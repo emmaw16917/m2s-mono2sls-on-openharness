@@ -35,6 +35,7 @@ class WorkerJob:
     max_turns: int
     timeout_s: float
     variant: str = ""
+    eval_profile: str = "adaptive"
     read_coord: bool = False
     deny_read: tuple[str, ...] = ()
     deny_commands: tuple[str, ...] = ()
@@ -56,6 +57,7 @@ class WorkerJob:
             "RSI_ATTEMPT": str(self.attempt),
             "RSI_ROLE": self.role,
             "RSI_VARIANT": self.variant,
+            "RSI_EVAL_PROFILE": self.eval_profile,
             "PYTHONUTF8": "1",
         }
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -172,7 +173,9 @@ class Dispatcher:
                 stop_after=self.stop_after,
                 no_official_tests=self.no_official_tests,
                 max_arch_variants=getattr(self.flow, "max_arch_variants", None),
+                eval_profile=getattr(self.flow, "eval_profile", "adaptive"),
             )
+            os.environ["RSI_EVAL_PROFILE"] = str(getattr(self.flow, "eval_profile", "adaptive"))
             self.events.append("tool_baseline", baseline=self.guard.capture())
             self.shadow.init()
             self.log(f"new run: {len(self.template.tasks)} tasks on the board")
@@ -190,7 +193,12 @@ class Dispatcher:
             and hasattr(self.flow, "max_arch_variants")
         ):
             self.flow.max_arch_variants = int(start["max_arch_variants"])
-        self.events.append("run_resume", stop_after=self.stop_after)
+        self.events.append(
+            "run_resume",
+            stop_after=self.stop_after,
+            eval_profile=getattr(self.flow, "eval_profile", "adaptive"),
+        )
+        os.environ["RSI_EVAL_PROFILE"] = str(getattr(self.flow, "eval_profile", "adaptive"))
         self.events.append("harness", stamp=self.stamp(), on="resume")
         self.events.append("tool_baseline", baseline=self.guard.capture(), on="resume")
         self._reconcile()
@@ -385,12 +393,14 @@ class Dispatcher:
                 attempt,
                 feedback,
                 fast_eval=bool(getattr(self.flow, "fast_eval", False)),
+                eval_profile=str(getattr(self.flow, "eval_profile", "adaptive")),
                 no_official_tests=self.no_official_tests,
             ),
             scope=spec.scope,
             max_turns=spec.max_turns,
             timeout_s=spec.timeout_min * 60,
             variant=spec.variant or "",
+            eval_profile=str(getattr(self.flow, "eval_profile", "adaptive")),
             deny_read=self.foreign_runs + extra_deny_read,
             deny_commands=extra_deny_cmds,
         )

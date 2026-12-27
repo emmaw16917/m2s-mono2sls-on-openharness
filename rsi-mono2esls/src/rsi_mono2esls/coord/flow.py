@@ -45,6 +45,7 @@ class HybridMigrationFlow:
         mode: str = "benchmark",
         target_scenario: str | None = None,
         fast_eval: bool = False,
+        eval_profile: str | None = None,
         parallel_c1_units: bool = False,
         max_arch_variants: int | None = None,
         allow_h5_db_replacement: bool = False,
@@ -53,7 +54,10 @@ class HybridMigrationFlow:
     ):
         self.mode = mode  # "benchmark" | "user"
         self.target_scenario = target_scenario
-        self.fast_eval = fast_eval
+        self.eval_profile = eval_profile or ("fast" if fast_eval else "adaptive")
+        if self.eval_profile not in ("adaptive", "fast", "paper"):
+            raise ValueError(f"Unsupported eval_profile={self.eval_profile!r}")
+        self.fast_eval = bool(fast_eval or self.eval_profile == "fast")
         self.parallel_c1_units = parallel_c1_units
         self.max_arch_variants = max_arch_variants
         self.allow_h5_db_replacement = allow_h5_db_replacement

@@ -132,6 +132,41 @@ def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
     return EXIT_DONE
 
 
+def _resolve_sweep_protocol(args: argparse.Namespace) -> dict[str, Any]:
+    """V10.2: Resolve bench-sweep protocol with adaptive default and hard RSI_EVAL_PROFILE lock."""
+    import os
+
+    env_profile = (os.environ.get("RSI_EVAL_PROFILE") or "").strip().lower()
+    locked = env_profile in ("adaptive", "paper", "fast")
+    profile = env_profile if locked else "adaptive"
+
+    adaptive = not bool(getattr(args, "no_adaptive", False))
+    skip_warmup = int(getattr(args, "skip_warmup_slices", 1))
+    min_healthy_l6 = int(getattr(args, "min_healthy_l6", 2))
+    min_samples = int(getattr(args, "min_samples", 30))
+
+    if locked and profile in ("adaptive", "paper"):
+        if not adaptive:
+            raise SystemExit(f"Cannot pass --no-adaptive: evaluation protocol is locked to RSI_EVAL_PROFILE={profile}.")
+        skip_warmup = max(1, skip_warmup)
+        min_healthy_l6 = max(2, min_healthy_l6)
+        if profile == "paper":
+            min_samples = max(200, min_samples)
+    elif locked and profile == "fast":
+        adaptive = bool(getattr(args, "adaptive", False))
+        skip_warmup = max(0, int(getattr(args, "skip_warmup_slices", 0)))
+        min_healthy_l6 = max(0, int(getattr(args, "min_healthy_l6", 0)))
+
+    return {
+        "profile": profile,
+        "locked": locked,
+        "adaptive": adaptive,
+        "skip_warmup_slices": skip_warmup,
+        "min_healthy_l6": min_healthy_l6,
+        "min_samples": min_samples,
+    }
+
+
 def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
     from rsi_mono2esls.schemas import CalibrationReport
@@ -157,7 +192,14 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         raw_c = json.loads(Path(args.canary_specs).read_text(encoding="utf-8"))
         canary_specs = raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
 
-    min_healthy_l6 = int(getattr(args, "min_healthy_l6", 0) or 0)
+    proto = _resolve_sweep_protocol(args)
+    print(
+        f"[eval_protocol] profile={proto['profile']} locked={proto['locked']} "
+        f"adaptive={proto['adaptive']} skip_warmup_slices={proto['skip_warmup_slices']} "
+        f"min_healthy_l6={proto['min_healthy_l6']} min_samples={proto['min_samples']}",
+        flush=True,
+    )
+    min_healthy_l6 = proto["min_healthy_l6"]
     min_healthy_map = {"L6_15x": min_healthy_l6, "L6_20x": min_healthy_l6} if min_healthy_l6 > 0 else None
 
     res = run_bench_sweep(
@@ -169,11 +211,11 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         calibration=cal,
         region=args.region,
         duration_s=args.duration_s,
-        adaptive=args.adaptive,
-        skip_warmup_slices=int(getattr(args, "skip_warmup_slices", 0) or 0),
+        adaptive=proto["adaptive"],
+        skip_warmup_slices=proto["skip_warmup_slices"],
         min_healthy_by_point=min_healthy_map,
         scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 360.0)),
-        min_samples_per_category=args.min_samples if args.min_samples > 0 else None,
+        min_samples_per_category=proto["min_samples"] if proto["min_samples"] > 0 else None,
         canary_specs=canary_specs,
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
@@ -203,7 +245,13 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument(
         "--fast-eval",
         action="store_true",
-        help="Use 45-60s live AWS open-loop windows per load point instead of >=10 min paper benchmark windows",
+        help="Shortcut for --eval-profile fast (45-60s fixed live AWS open-loop windows per load point)",
+    )
+    p_run.add_argument(
+        "--eval-profile",
+        choices=("adaptive", "fast", "paper"),
+        default=None,
+        help="V10.2: Lock evaluation protocol externally (default: 'adaptive', or 'fast' when --fast-eval is passed)",
     )
     p_run.add_argument(
         "--parallel-c1",
@@ -281,9 +329,10 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--out-dir", required=True)
     p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
-    p_sweep.add_argument("--adaptive", action="store_true")
-    p_sweep.add_argument("--skip-warmup-slices", type=int, default=0, help="V10.1-STAGE-A: Discard N initial 60s warmup slices in adaptive mode")
-    p_sweep.add_argument("--min-healthy-l6", type=int, default=0, help="V10.1-STAGE-A: Wait until ASG/ALB has >= N healthy instances before measuring L6_15x/L6_20x")
+    p_sweep.add_argument("--adaptive", action="store_true", default=True, help="Default enabled (V10.2): adaptive p99 convergence + warmup")
+    p_sweep.add_argument("--no-adaptive", action="store_true", help="Opt out of adaptive mode (rejected when RSI_EVAL_PROFILE locks adaptive/paper)")
+    p_sweep.add_argument("--skip-warmup-slices", type=int, default=1, help="V10.2: Discard N initial 60s warmup slices in adaptive mode (default: 1)")
+    p_sweep.add_argument("--min-healthy-l6", type=int, default=2, help="V10.2: Wait until ASG/ALB has >= N healthy instances before measuring L6_15x/L6_20x (default: 2)")
     p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=360.0, help="Max seconds to wait for ASG scale-out readiness")
     p_sweep.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
     p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
@@ -308,10 +357,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "bench-sweep":
         return _cmd_bench_sweep(args)
 
+    resolved_profile = args.eval_profile or ("fast" if args.fast_eval else "adaptive")
     flow = HybridMigrationFlow(
         mode=args.mode,
         target_scenario=args.scenario,
-        fast_eval=args.fast_eval,
+        fast_eval=bool(args.fast_eval or resolved_profile == "fast"),
+        eval_profile=resolved_profile,
         parallel_c1_units=args.parallel_c1,
         max_arch_variants=args.max_arch_variants,
         allow_h5_db_replacement=args.allow_h5_db_replacement,

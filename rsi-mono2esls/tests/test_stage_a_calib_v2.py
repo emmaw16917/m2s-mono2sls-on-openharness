@@ -250,3 +250,45 @@ def test_wait_for_asg_healthy_and_skip_warmup_forwarding() -> None:
     assert waited == [("fake-asg", 2)]
     assert seen_warmup == [1]
     assert pt["asg_scale_readiness"]["ok"] is True
+
+
+def test_eval_profile_protocol_lock_and_a4_gate(tmp_path: Path, monkeypatch) -> None:
+    import argparse
+
+    import pytest
+
+    from rsi_mono2esls.cli import _resolve_sweep_protocol
+
+    # Default (unlocked): adaptive=True, skip_warmup=1, min_healthy_l6=2
+    monkeypatch.delenv("RSI_EVAL_PROFILE", raising=False)
+    ns = argparse.Namespace(adaptive=True, no_adaptive=False, skip_warmup_slices=1, min_healthy_l6=2, min_samples=30)
+    p_def = _resolve_sweep_protocol(ns)
+    assert p_def["adaptive"] is True and p_def["skip_warmup_slices"] == 1 and p_def["min_healthy_l6"] == 2
+
+    # Locked adaptive rejects --no-adaptive
+    monkeypatch.setenv("RSI_EVAL_PROFILE", "adaptive")
+    ns_bad = argparse.Namespace(adaptive=True, no_adaptive=True, skip_warmup_slices=0, min_healthy_l6=0, min_samples=30)
+    with pytest.raises(SystemExit):
+        _resolve_sweep_protocol(ns_bad)
+
+    # Locked paper raises min_samples floor to 200
+    monkeypatch.setenv("RSI_EVAL_PROFILE", "paper")
+    p_paper = _resolve_sweep_protocol(ns)
+    assert p_paper["min_samples"] == 200 and p_paper["adaptive"] is True
+
+    # check_a4_calibration rejects non-adaptive L1..L5 under RSI_EVAL_PROFILE=adaptive
+    monkeypatch.setenv("RSI_EVAL_PROFILE", "adaptive")
+    wl = _workload()
+    steps = [
+        StepObservation(target_rps=20.0, achieved_rps=20.0, cpu_1m_pct=[18.0] * 12, mem_free_ratio_1m=[0.75] * 12),
+        StepObservation(target_rps=80.0, achieved_rps=80.0, cpu_1m_pct=[68.0] * 12, mem_free_ratio_1m=[0.65] * 12),
+    ]
+    rep = fit_calibration(steps, wl, monolith_hourly_fixed_cost_usd=0.28, calibration_mode="slo_relative")
+    (tmp_path / "storage").mkdir()
+    (tmp_path / "storage" / "calibration_report.json").write_text(json.dumps(rep.model_dump()), encoding="utf-8")
+    for lbl in ("L0", "L1", "L2", "L3", "L4", "L5", "L6_15x", "BURST"):
+        d = tmp_path / "eval" / "masg_baseline" / lbl
+        d.mkdir(parents=True)
+        (d / "point.json").write_text(json.dumps({"load": {"mode": "fixed_window"}}), encoding="utf-8")
+    chk = check_a4_calibration(tmp_path)
+    assert chk.ok is False and "adaptive_steady" in chk.relay

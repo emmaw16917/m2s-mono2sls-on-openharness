@@ -211,6 +211,48 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                     f"[V8-OPT-5] incomplete masg_baseline archives: missing {missing_arch}",
                     relay=f"eval/masg_baseline/ 已归档 {sorted(archived_pts)}，但缺少必需基线点 {missing_arch}；请补测完整后再结束 A4。",
                 )
+            # V10.2: When RSI_EVAL_PROFILE locks adaptive/paper, verify archived points actually followed it
+            import os as _os
+
+            locked_prof = (_os.environ.get("RSI_EVAL_PROFILE") or "").strip().lower()
+            if locked_prof in ("adaptive", "paper"):
+                bad_mode: list[str] = []
+                for pt_lbl in ("L1", "L2", "L3", "L4", "L5"):
+                    pf = masg_dir / pt_lbl / "point.json"
+                    if pf.is_file():
+                        try:
+                            pdata = json.loads(pf.read_text(encoding="utf-8"))
+                            mode = ((pdata.get("load") or {}).get("mode") or "")
+                            if mode != "adaptive_steady":
+                                bad_mode.append(f"{pt_lbl}(mode={mode or 'missing'})")
+                        except Exception:
+                            bad_mode.append(f"{pt_lbl}(unreadable)")
+                if bad_mode:
+                    return CheckResult(
+                        "check_a4_calibration",
+                        False,
+                        f"[V10.2] eval protocol violation under RSI_EVAL_PROFILE={locked_prof}: {bad_mode}",
+                        relay=(
+                            f"外部已锁定 --eval-profile {locked_prof}，但以下稳态点未使用 adaptive_steady 模式：{bad_mode}。"
+                            "请直接用 `python -m rsi_mono2esls bench-sweep ...` 重跑（禁止传 --no-adaptive 或手写定长脚本替代）。"
+                        ),
+                    )
+                l6_pf = masg_dir / "L6_15x" / "point.json"
+                if l6_pf.is_file():
+                    try:
+                        l6_data = json.loads(l6_pf.read_text(encoding="utf-8"))
+                        if "asg_scale_readiness" not in l6_data:
+                            return CheckResult(
+                                "check_a4_calibration",
+                                False,
+                                "[V10.2] L6_15x missing asg_scale_readiness metadata",
+                                relay=(
+                                    f"外部已锁定 --eval-profile {locked_prof}，但 L6_15x/point.json 缺少 `asg_scale_readiness` 扩容等待记录。"
+                                    "请通过 `bench-sweep` 重测 L6_15x（自动等待 >=2 台健康实例）。"
+                                ),
+                            )
+                    except Exception:
+                        pass
     return CheckResult("check_a4_calibration", True, f"R_max={obj.r_max_rps} rps, bottleneck={obj.bottleneck_resource}")
 
 
