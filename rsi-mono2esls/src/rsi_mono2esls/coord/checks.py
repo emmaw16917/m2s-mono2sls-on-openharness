@@ -85,12 +85,54 @@ def check_a1_profile(ws: Path) -> CheckResult:
     return CheckResult("check_a1_profile", True, f"monolith_profile ok ({len(obj.endpoints)} endpoints)")
 
 
+def _effective_async_eval_mode(ws: Path) -> str:
+    """V10.2: Read externally locked async_eval_mode from coord/run_config.json or suite_manifest.json."""
+    for rel in ("coord/run_config.json", "suite_manifest.json"):
+        raw = _read_json(ws / rel)
+        if isinstance(raw, dict):
+            mode = str(raw.get("async_eval_mode") or "").strip().lower()
+            if mode in ("full_async", "sync_only"):
+                return mode
+    return "full_async"
+
+
 def check_a2_workload(ws: Path) -> CheckResult:
     obj, res = _validate_model(ws / "storage" / "workload_profile.json", WorkloadProfile, "check_a2_workload")
     if not res.ok:
         return res
     if not obj.frozen:
         return CheckResult("check_a2_workload", False, "workload mix not frozen", relay="A2 完成后必须将 workload_profile.frozen 设为 true。")
+    # V10.2: Under full_async, any workload with is_async categories must include at least one internal deterministic canary
+    async_mode = _effective_async_eval_mode(ws)
+    has_async_cats = any(c.is_async for c in obj.categories)
+    if async_mode == "full_async" and has_async_cats:
+        internal_canaries = [c for c in obj.async_canary_specs if not c.requires_external_network]
+        if not internal_canaries:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                "[V10.2-ASYNC] full_async requires >=1 internal deterministic canary (requires_external_network=False)",
+                relay=(
+                    "当前运行处于 full_async 契约（仅用户可通过 CLI --sync-only 降级），存在 is_async=True 类别，"
+                    "但缺少不依赖外网的内部异步 Canary（requires_external_network=false）。"
+                    "请瞄准确定性的内部异步副作用（入队 -> worker -> DB/状态更新）设计探针；若确无内部异步路径，请调 report_blocked 升级人工裁决。"
+                ),
+            )
+        dummy_net = [
+            c.canary_id
+            for c in internal_canaries
+            if ".invalid" in c.model_dump_json().lower()
+        ]
+        if dummy_net and len(dummy_net) == len(internal_canaries):
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V10.2-ASYNC] all internal canaries reference .invalid placeholder domain: {dummy_net}",
+                relay=(
+                    f"以下标注为无外网的异步 Canary 引用了占位不可达域名 `.invalid`：{dummy_net}。"
+                    "请改为不依赖外网抓取的内部确定性异步副作用探针（或调 report_blocked 由人工决定是否改用 --sync-only）。"
+                ),
+            )
     # V8-OPT-5: Sanity-check business_flows[].outcomes_per_request_mix against category weights
     cat_weights = {c.category_id: c.weight for c in obj.categories}
     skewed_flows: list[str] = []
@@ -121,6 +163,33 @@ def check_a3_baseline(ws: Path) -> CheckResult:
             f"asg_target_utilization_pct={obj.asg_target_utilization_pct} != 70%",
             relay="Q1.5 要求 M-asg Target Tracking 目标利用率固定为 70.0%。",
         )
+    # V10.2: Forbid silently disabling background workers under full_async when workload has async categories
+    async_mode = _effective_async_eval_mode(ws)
+    wp_raw = _read_json(ws / "storage" / "workload_profile.json")
+    has_async_cats = bool(
+        isinstance(wp_raw, dict) and any(isinstance(c, dict) and c.get("is_async") for c in (wp_raw.get("categories") or []))
+    )
+    if async_mode == "full_async" and has_async_cats:
+        raw_base_text = json.dumps(_read_json(ws / "storage" / "baseline_spec.json") or {}, ensure_ascii=False).lower()
+        looks_disabled = obj.background_worker_mode == "disabled_sync_only" or (
+            obj.background_worker_mode == "none"
+            and (
+                "disable_background_tasks=true" in raw_base_text
+                or "ld_disable_background_tasks" in raw_base_text
+                or '"background_tasks": "disabled' in raw_base_text
+            )
+        )
+        if looks_disabled:
+            return CheckResult(
+                "check_a3_baseline",
+                False,
+                "[V10.2-ASYNC] M-asg disabled background workers under full_async",
+                relay=(
+                    "full_async 契约下禁止在 M-asg 中直接关闭后台任务来规避本地文件队列脑裂！"
+                    "原生为本地/嵌入式队列时首选 background_worker_mode='db_leader_lock'（如 PG advisory lock 单主跑 worker，零额外 F_m）；"
+                    "原生依赖外部队列或单主消费成为实测瓶颈时使用 'external_queue'。若确需纯同步基线，请 report_blocked 交人工决定是否以 --sync-only 重跑。"
+                ),
+            )
     return CheckResult("check_a3_baseline", True, f"baseline_spec ok ({obj.instance_type}, {obj.db_instance_class})")
 
 
@@ -156,6 +225,25 @@ def check_a4_calibration(ws: Path) -> CheckResult:
             f"[V8-OPT-5] async SLO cap missing: {null_async[:5]}",
             relay=f"以下异步类别缺少 max_allowed_async_s 硬上限（严禁为 null）：{null_async[:10]}；请用 fit_calibration_tool 重新生成。",
         )
+    # V10.2: Under full_async, require >=1 actually measured ref_async_s across L1..L4 when async categories exist
+    async_mode = _effective_async_eval_mode(ws)
+    if async_mode == "full_async":
+        async_rows_l1_l4 = [
+            row
+            for pt_name in ("L1", "L2", "L3", "L4")
+            for row in (obj.steady_slos_by_point.get(pt_name) or [])
+            if row.is_async
+        ]
+        if async_rows_l1_l4 and all(r.ref_async_s is None for r in async_rows_l1_l4):
+            return CheckResult(
+                "check_a4_calibration",
+                False,
+                "[V10.2-ASYNC] full_async requires measured ref_async_s in L1..L4 (got all None)",
+                relay=(
+                    "full_async 契约下检测到 L1..L4 存在 is_async=True 类别，但 ref_async_s 全部为 null（未测得真实单体异步闭环时延）。"
+                    "请确认 M-asg 后台 worker 正常运行并重跑带 Canary 的标定点；若无法测出内部异步副作用，请调 report_blocked 交人工决定是否改用 --sync-only。"
+                ),
+            )
     # V8-OPT-5: When eval/masg_baseline/ has archived point dirs, enforce full point coverage
     masg_dir = ws / "eval" / "masg_baseline"
     if masg_dir.is_dir():

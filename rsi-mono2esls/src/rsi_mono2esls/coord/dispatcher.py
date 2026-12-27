@@ -133,6 +133,7 @@ class Dispatcher:
         resume_max_hops: int | None = None,
         resume_max_input_tokens: int | None = None,
         stage_idle_timeout_min: dict[str, float] | None = None,
+        async_eval_mode: str | None = None,
     ):
         self.ws = Path(ws).resolve()
         self.coord = self.ws / "coord"
@@ -168,7 +169,13 @@ class Dispatcher:
         self.waiting = False
         self.billing_paused_reason: str | None = None
         self.no_official_tests = bool(no_official_tests)
-        coord_cfg = (load_defaults().get("coord_optimization") or {})
+        defaults_cfg = load_defaults()
+        coord_cfg = (defaults_cfg.get("coord_optimization") or {})
+        eval_contract_cfg = (defaults_cfg.get("eval_contract") or {})
+        eff_async_mode = str(async_eval_mode or eval_contract_cfg.get("async_eval_mode", "full_async")).strip().lower()
+        if eff_async_mode not in ("full_async", "sync_only"):
+            raise ValueError(f"Invalid async_eval_mode: {eff_async_mode!r} (expected 'full_async' or 'sync_only')")
+        self.async_eval_mode = eff_async_mode
         eff_idle_min = (
             float(idle_timeout_min)
             if idle_timeout_min is not None
@@ -214,6 +221,26 @@ class Dispatcher:
             for spec in self.template.tasks:
                 self.board.add_task(spec.to_json(), spec.deps)
             self.events.append("harness", stamp=self.stamp())
+            run_config_path = self.coord / "run_config.json"
+            if self.eval_suite_dir is not None:
+                imported = import_eval_suite(self.eval_suite_dir, self.ws)
+                if imported.get("async_eval_mode") in ("full_async", "sync_only"):
+                    self.async_eval_mode = str(imported["async_eval_mode"])
+            else:
+                imported = None
+            run_config_path.write_text(
+                json.dumps(
+                    {
+                        "async_eval_mode": self.async_eval_mode,
+                        "no_official_tests": self.no_official_tests,
+                        "eval_suite_id": imported["suite_id"] if imported else None,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
             self.events.append(
                 "run_start",
                 ws=str(self.ws),
@@ -222,11 +249,11 @@ class Dispatcher:
                 max_workers=self.max_workers,
                 stop_after=self.stop_after,
                 no_official_tests=self.no_official_tests,
+                async_eval_mode=self.async_eval_mode,
                 max_arch_variants=getattr(self.flow, "max_arch_variants", None),
             )
             self.events.append("tool_baseline", baseline=self.guard.capture())
-            if self.eval_suite_dir is not None:
-                imported = import_eval_suite(self.eval_suite_dir, self.ws)
+            if imported is not None:
                 self.events.append("eval_suite_imported", **imported)
                 for stage_a_id in STAGE_A_TASKS:
                     if stage_a_id in self.board.tasks():
@@ -245,6 +272,8 @@ class Dispatcher:
             self.monolith = Path(start["monolith"])
         if start and start.get("no_official_tests") and not self.no_official_tests:
             self.no_official_tests = True
+        if start and start.get("async_eval_mode") in ("full_async", "sync_only"):
+            self.async_eval_mode = str(start["async_eval_mode"])
         if (
             start
             and start.get("max_arch_variants") is not None

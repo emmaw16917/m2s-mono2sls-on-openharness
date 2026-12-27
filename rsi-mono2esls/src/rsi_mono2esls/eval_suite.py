@@ -88,6 +88,7 @@ def export_eval_suite(
     *,
     suite_id: str | None = None,
     skip_checks: bool = False,
+    async_eval_mode: str | None = None,
 ) -> dict[str, Any]:
     """Freeze Stage A artifacts from ``ws`` into a clean, reusable directory with SHA-256 manifest."""
     src_ws = Path(ws).resolve()
@@ -125,11 +126,23 @@ def export_eval_suite(
         else []
     )
 
+    eff_async_mode = async_eval_mode
+    if not eff_async_mode:
+        rc_path = src_ws / "coord" / "run_config.json"
+        if rc_path.is_file():
+            try:
+                eff_async_mode = str(json.loads(rc_path.read_text(encoding="utf-8")).get("async_eval_mode") or "")
+            except Exception:
+                eff_async_mode = ""
+    if eff_async_mode not in ("full_async", "sync_only"):
+        eff_async_mode = "full_async"
+
     manifest = {
         "schema": "EVAL_SUITE.v1",
         "suite_id": suite_id or dst.name,
         "app_id": mp.app_id,
         "frozen": True,
+        "async_eval_mode": eff_async_mode,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "source_ws": str(src_ws),
         "endpoints_count": len(mp.endpoints),
@@ -190,6 +203,7 @@ def import_eval_suite(suite_dir: Path | str, ws: Path | str) -> dict[str, Any]:
         "suite_dir": str(root),
         "files_copied": copied,
         "skipped_tasks": list(STAGE_A_TASKS),
+        "async_eval_mode": manifest.get("async_eval_mode", "full_async"),
         "r_max_rps": manifest.get("r_max_rps"),
         "masg_archived_points": manifest.get("masg_archived_points", []),
     }

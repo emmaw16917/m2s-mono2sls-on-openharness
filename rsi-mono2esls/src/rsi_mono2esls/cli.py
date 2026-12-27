@@ -243,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="V9-OPT-2: Disable scoped warm session resume (force cold session for every attempt)",
     )
+    p_run.add_argument(
+        "--sync-only",
+        action="store_true",
+        help="V10.2: Explicitly opt into sync-only HTTP parity (relaxes full_async A2/A3/A4 gates and tags frozen suite manifest)",
+    )
 
     p_freeze = sub.add_parser("freeze-eval-suite", help="V9-OPT-1: Export a validated Stage A workspace as a frozen reusable eval suite")
     p_freeze.add_argument("--ws", required=True)
@@ -350,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         no_official_tests=args.no_official_tests,
         eval_suite_dir=args.eval_suite or None,
         warm_resume=not args.no_warm_resume,
+        async_eval_mode="sync_only" if args.sync_only else None,
     )
     return dispatcher.run()
 

@@ -11,6 +11,7 @@ model: inherit
    - 自建实体的边（如 `POST /api/orders`）用 `extract_id_path` 提取新建 ID 并在 `poll_path_template` 中使用 `{id}`；
    - **一次性/破坏性状态跃迁边**（如 `complete` / `fail` / `start` / `PUT` / `DELETE`）严禁把单个静态 `{order_id}` 反复重放几十次，必须在点前渲染脚本中预置对应数量的独立夹具写入 `trigger_pool`（如 `[{"order_id": "..."}, ...]`），`run_async_canary_probe` 会按次消费且上限封顶于 `len(trigger_pool)`；
    - **有界列表/Top-K 保护（V8-OPT-1）**：优先按提取 ID 点查而非共享 Top-K 榜单；若必须轮询共享有界视图，须填写 `bounded_view_capacity` 且同一视图下所有 Canary 合计 `canary_rps <= 0.5`。
+   - **内部确定性契约（V10.2）**：如实填写 `requires_external_network`；`full_async` 下（默认，仅用户可通过 `--sync-only` 显式降级），至少须有 1 条不依赖外网抓取/Chromium/`.invalid` 占位域名的内部异步副作用 Canary。
    - `expect_json_equals`、`expect_json_contains_id`、`expect_numeric_delta` 三者严格互斥；启用 `expect_json_contains_id: true` 时必须提供非空 `extract_id_path`（或在 `trigger_pool` 中提供 `id`/`order_id`）。
 3. **业务结果单位与参考流量形态（Q3.3 / Q3.5 / O8）**：定义核心业务流的完成单位及扇出关系（核对 `outcomes_per_request_mix` 与对应请求类别权重和量级一致），标注常见部署参考流量形态（`steady` 或 `bursty`）。
 4. **种子数据快照与点前重置（H6 / Q1.2 / V8-OPT-3）**：在 `WS/seed_data/` 准备可复现种子数据与重置脚本，优先复用 `rsi_mono2esls.aws_ops.snapshot_reset` 内置的 DynamoDB 25 条批删（`batch_delete_dynamodb_table`）与 PostgreSQL `TRUNCATE ... RESTART IDENTITY CASCADE`（`reset_postgres_via_sql`），并通过 `RSI_TABLE_MAP_JSON` / `RSI_DATABASE_URL` 兼容异构产物。

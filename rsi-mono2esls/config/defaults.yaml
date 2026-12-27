@@ -104,6 +104,9 @@ billing_profiles:
     hours_per_month: 730.0
     monolith_active_hours: 90.0        # 每天短时高峰 + ASG 扩容/缩容尾巴等效时长
 
+eval_contract:
+  async_eval_mode: "full_async"        # V10.2: locked externally in coord/run_config.json; override only via CLI --sync-only
+
 coord_optimization:
   warm_resume: true                    # V9-OPT-2: 同任务/同变体短链热会话复用（跨隔离边界强制冷会话）
   resume_max_hops: 3                   # 连续复用上限，防止长对话上下文退化

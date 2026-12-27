@@ -146,6 +146,13 @@ class AsyncCanarySpec(BaseModel):
             "Prefer point lookup by extracted ID; if polling a bounded view, keep total canary_rps <= 0.5."
         ),
     )
+    requires_external_network: bool = Field(
+        default=False,
+        description=(
+            "V10.2: True if completing this async canary requires public internet / external scraping (e.g. Chromium or favicon fetch). "
+            "Under full_async, at least one canary must be deterministic and internal (requires_external_network=False)."
+        ),
+    )
 
     @model_validator(mode="after")
     def _validate_poll_expectations(self) -> "AsyncCanarySpec":
@@ -216,6 +223,21 @@ class BaselineSpec(BaseModel):
     asg_min_capacity: int = 1
     asg_target_utilization_pct: float = 70.0
     app_log_level: str = "INFO"
+    background_worker_mode: Literal[
+        "in_process",
+        "external_queue",
+        "db_leader_lock",
+        "disabled_sync_only",
+        "none",
+    ] = Field(
+        default="none",
+        description=(
+            "V10.2: How M-asg runs background/async workers. Prefer db_leader_lock (e.g. PG advisory lock, $0 extra F_m) "
+            "when native queue is local/file-based; use external_queue when app natively uses an external broker or single-leader bottlenecks. "
+            "disabled_sync_only is forbidden under full_async."
+        ),
+    )
+    background_worker_note: str = ""
 
 
 class CategorySloEntry(BaseModel):
