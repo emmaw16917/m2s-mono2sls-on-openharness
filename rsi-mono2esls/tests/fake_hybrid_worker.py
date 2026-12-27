@@ -193,15 +193,20 @@ def main() -> int:
         )
 
     elif task.startswith("C1_"):
+        scope_raw = os.environ.get("RSI_TASK_SCOPE_JSON") or ""
+        repo_dir = ws / "output" / (f"repo-{variant}" if variant and f"output/repo-{variant}/**" in scope_raw else "repo")
         for sub in ("services", "shared", "infra", "tests"):
-            (ws / "output" / "repo" / sub).mkdir(parents=True, exist_ok=True)
-        (ws / "output" / "repo" / "services" / f"marker_{variant}_a{attempt}.txt").write_text("ok", encoding="utf-8")
+            (repo_dir / sub).mkdir(parents=True, exist_ok=True)
+        (repo_dir / "services" / f"marker_{variant}_a{attempt}.txt").write_text("ok", encoding="utf-8")
 
     elif task.startswith("C2_"):
         write_json_atomic(ws / "storage" / "cdk_compliance.json", {"passed": True, "violations": []})
 
     elif task.startswith("D_LOCAL_"):
-        marker = ws / "output" / "repo" / "services" / f"tuning_{variant}.txt"
+        scope_raw = os.environ.get("RSI_TASK_SCOPE_JSON") or ""
+        repo_dir = ws / "output" / (f"repo-{variant}" if variant and f"output/repo-{variant}/**" in scope_raw else "repo")
+        (repo_dir / "services").mkdir(parents=True, exist_ok=True)
+        marker = repo_dir / "services" / f"tuning_{variant}.txt"
         marker.write_text(f"tuned_attempt_{attempt}", encoding="utf-8")
 
     elif task == "E5":

@@ -280,10 +280,28 @@ def test_eval_profile_protocol_lock_and_a4_gate(tmp_path: Path, monkeypatch) -> 
     monkeypatch.setenv("RSI_EVAL_PROFILE", "adaptive")
     wl = _workload()
     steps = [
-        StepObservation(target_rps=20.0, achieved_rps=20.0, cpu_1m_pct=[18.0] * 12, mem_free_ratio_1m=[0.75] * 12),
-        StepObservation(target_rps=80.0, achieved_rps=80.0, cpu_1m_pct=[68.0] * 12, mem_free_ratio_1m=[0.65] * 12),
+        StepObservation(
+            target_rps=20.0,
+            achieved_rps=20.0,
+            cpu_1m_pct=[18.0] * 12,
+            mem_free_ratio_1m=[0.75] * 12,
+            category_async_p99_s={"capture": 0.35},
+        ),
+        StepObservation(
+            target_rps=80.0,
+            achieved_rps=80.0,
+            cpu_1m_pct=[68.0] * 12,
+            mem_free_ratio_1m=[0.65] * 12,
+            category_async_p99_s={"capture": 0.6},
+        ),
     ]
-    rep = fit_calibration(steps, wl, monolith_hourly_fixed_cost_usd=0.28, calibration_mode="slo_relative")
+    rep = fit_calibration(
+        steps,
+        wl,
+        monolith_hourly_fixed_cost_usd=0.28,
+        calibration_mode="slo_relative",
+        masg_async_by_point={"L1": {"capture": 0.35}, "L4": {"capture": 0.6}},
+    )
     (tmp_path / "storage").mkdir()
     (tmp_path / "storage" / "calibration_report.json").write_text(json.dumps(rep.model_dump()), encoding="utf-8")
     for lbl in ("L0", "L1", "L2", "L3", "L4", "L5", "L6_15x", "BURST"):

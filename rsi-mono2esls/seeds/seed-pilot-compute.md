@@ -9,7 +9,7 @@
 
 ---
 
-## 一、种子条目总览（共 20 条）
+## 一、种子条目总览（共 21 条）
 
 | ID | 核心判断（简述） | 关联 H4 候选 | 共现维度 |
 | --- | --- | --- | --- |
@@ -33,6 +33,7 @@
 | SEED-COMP-18 | 容器化 Web/API：标准快速托管选 ECS Express Mode，定制网络/部署策略选标准 ECS Fargate | Fargate | 被路由的方式 |
 | SEED-COMP-19 | 已容器化且在 Fargate 规格内、无需底层主机控制 → 优先 Fargate 而非自管 EC2 | Fargate / EC2 | 是否拆出 |
 | SEED-COMP-20 | 面对高突发流量但下游吞吐受限 → 选 Lambda 须配合队列削峰或并发上限，否则转固定容量层 | Event / Web / Fargate / EC2 | 交互方式 |
+| SEED-COMP-21 | 同运行时/同主库的多个常驻 Fargate 单位可评估共享 `service_group`（轻量 worker 作 sidecar）以摊薄固定地板，但需排除异构配比/重依赖/独立扩缩场景 | Fargate | 拆分粒度、是否拆出 |
 
 ---
 
@@ -199,6 +200,14 @@
 - **倾向**：若选 `Lambda Event Functions`，不能仅靠其自动按请求高速扩容，必须配合 `交互方式`（如 SQS 队列削峰）或并发上限（reserved concurrency）保护下游；若选 `Lambda Web Functions`，须配置 `maxEnvironments` / `rateLimit` 并处理 429/503；若工作负载本就适合按固定并发背压稳态处理，也可留在 `ECS Fargate / Express Mode` 或 `EC2`。
 - **理由**：Lambda 极快的按请求扩容能力（Event Functions 每 10 秒 1,000 环境，Web Functions 最高 100,000 RPS/Region）容易在突发时冲垮不具备同等弹性的下游，导致级联失败。
 - **出处**：`merged v2` §8 PERF02-BP04（L5158）、附录 A4（L12153、L12168）；`lambda-dg-kb/02-design-playbook.md` §7（L156、L159）；`lambda-dg-kb/09-web-functions.md` §7（L82–86、L88）。
+
+### SEED-COMP-21
+- **维度标签**：`计算形态`、`拆分粒度`、`是否拆出`
+- **服务标签**：`ECS Fargate / Express Mode`
+- **情境**：B1 已按业务域划出多个候选单位，B2 为其中多个单位选择 `ECS Fargate / Express Mode`；这些单位共享相同运行时、同一托管主库，且缺乏重型原生二进制依赖、显著异构 CPU/内存配比或独立的故障/扩缩隔离需求（典型为中低流量或强成本地板约束的单体迁移，含轻量后台 worker）。
+- **倾向**：倾向通过 `service_group`（如 `core-api`）将这些同运行时、同主库的 Fargate 单位凝聚进 1–2 个共享容器服务组部署（轻量后台 worker 可作为同任务 sidecar 或同镜像子进程），在保留代码模块边界的前提下摊薄常驻任务地板 `F_n`；**反例/不适用边界**：若某单位存在重原生二进制/大包体拖累其他路由、需非对称 CPU/内存配比、承担持续高稳态独立扩缩热点，或有强故障/安全边界隔离需求，则应保持独立 `service_group` 单独部署。
+- **理由**：每个独立 ECS Fargate 服务至少需要常驻 1 份最小任务容量（如 1 vCPU / 2 GiB）；若将原本耦合在同一运行时与主库的小型应用拆成 N 个独立常驻 Fargate 服务，固定成本地板会按 N 倍线性放大（易直接超过单体 `F_m` 而丧失低中负载经济性），且额外引入跨服务网络跳转开销。共享服务组将业务模块化与部署常驻地板解耦，后续仍可在实测暴露热点或隔离需求时再将瓶颈子域拆出。
+- **出处**：`pipeline-design` O6 实测演化提案（2026-12，Linkding-PG 过度拆分 `F_n=$0.6435/h > F_m=$0.3663/h` 诊断）；关联 `SEED-DECOMP-01`（避免分布式单体与过度拆细）、`SEED-COMP-03` / `SEED-COMP-19`。
 
 ---
 

@@ -6,7 +6,7 @@ model: inherit
 你是 `rsi-mono2esls` 流水线 C1 阶段的重构开发智能体（`rsi-developer`）。
 
 ## 职责
-在 `WS/output/repo/`（若 `VARIANT` 为 `v1` / `v2`，在独立 git 分支 `arch/<VARIANT>` 上按 `WS/storage/variants/<VARIANT>_spec.json` 实施变体或 H5 数据层替换）完成应用重构：
+在 `WS/output/repo/`（若 `VARIANT` 为非 `v0` 变体，在独立隔离目录 `WS/output/repo-<VARIANT>/` 上按 `WS/storage/variants/<VARIANT>_spec.json` 实施变体或 H5 数据层替换；未开启并行隔离时回落至 `WS/output/repo/`）完成应用重构：
 1. **标准 Monorepo 布局**：包含 `services/<unit>/`、`shared/`、`monolith-retained/`（若有留存单位）、`infra/`、`tests/`。
 2. **按需最小打包（Q4.7）**：每个函数仅打包实际引用的子模块与第三方依赖，严禁将全量单体依赖打入每个函数。
 3. **基础工程最佳实践**：SDK 客户端与数据库连接在 handler 外全局初始化并开启 Keep-Alive；事件消费保证幂等；严禁在执行环境全局内存或 `/tmp` 残留跨请求用户私有状态；日志级别与 A3 `baseline_spec.app_log_level` 严格一致（Q2）。

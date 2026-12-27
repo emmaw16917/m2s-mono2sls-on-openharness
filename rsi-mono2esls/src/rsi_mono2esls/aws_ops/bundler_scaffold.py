@@ -45,15 +45,16 @@ _NODE_BUNDLE_CJS = r"""#!/usr/bin/env node
  *  - Supports global `neverBundle` + per-entry `neverBundle` and `allowBundle` override allowlist
  *  - Enforces UTF-8 without BOM across all JS/CJS/MJS/JSON files (prevents Windows JSON.parse crashes)
  *  - Verifies exact Linux case-sensitive relative path resolution on case-insensitive Windows FS
- *  - Copies only reachable per-entry files into dist/<entry>/ and writes tools/bundle-report.json
+ *  - Copies only reachable per-entry files into dist/<entry>/ and writes report to os.tmpdir()/rsi_bundle_report.json (V9-OPT-5: never dirties tools/)
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { builtinModules } = require('module');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const MANIFEST_PATH = path.join(__dirname, 'bundle-manifest.json');
-const REPORT_PATH = path.join(__dirname, 'bundle-report.json');
+const REPORT_PATH = path.join(os.tmpdir(), 'rsi_bundle_report.json');
 
 const BUILTIN_SET = new Set();
 for (const mod of builtinModules) {
@@ -280,7 +281,7 @@ function main() {
   writeUtf8NoBom(REPORT_PATH, JSON.stringify(report, null, 2) + '\n');
 
   if (violations.length > 0) {
-    console.error(`Bundle validation FAILED with ${violations.length} violation(s). See tools/bundle-report.json.`);
+    console.error(`Bundle validation FAILED with ${violations.length} violation(s). See ${REPORT_PATH}.`);
     for (const v of violations.slice(0, 20)) {
       console.error(`  [${v.entry}] ${v.type}: ${v.message}`);
     }
@@ -301,7 +302,7 @@ Features:
   - Supports global `neverBundle` + per-entry `neverBundle` and `allowBundle` override allowlist
   - Enforces UTF-8 without BOM across all .py/.json files
   - Verifies exact Linux case-sensitive module paths on Windows FS
-  - Writes UTF-8 (no BOM) tools/bundle-report.json and copies minimal closure into dist/<entry>/
+  - Writes UTF-8 (no BOM) report to tempfile/rsi_bundle_report.json (V9-OPT-5: never dirties tools/) and copies minimal closure into dist/<entry>/
 """
 from __future__ import annotations
 
@@ -309,11 +310,12 @@ import ast
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = Path(__file__).resolve().parent / "bundle-manifest.json"
-REPORT_PATH = Path(__file__).resolve().parent / "bundle-report.json"
+REPORT_PATH = Path(tempfile.gettempdir()) / "rsi_bundle_report.json"
 STDLIB = set(getattr(sys, "stdlib_module_names", set())) | set(sys.builtin_module_names)
 
 
@@ -470,7 +472,7 @@ def main() -> int:
     REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if violations:
-        print(f"Bundle validation FAILED with {len(violations)} violation(s). See tools/bundle-report.json.", file=sys.stderr)
+        print(f"Bundle validation FAILED with {len(violations)} violation(s). See {REPORT_PATH}.", file=sys.stderr)
         return 1
     print(f"Bundle validation PASSED ({len(entry_reports)} entries, 0 violations).")
     return 0

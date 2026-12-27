@@ -29,7 +29,7 @@ def _cmd_validate_seeds(_args: argparse.Namespace) -> int:
         "harness_stamp": harness.stamp(),
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return EXIT_DONE if len(reg) == 100 else EXIT_ERROR
+    return EXIT_DONE if len(reg) >= 100 else EXIT_ERROR
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
@@ -167,6 +167,19 @@ def _resolve_sweep_protocol(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def _cmd_freeze_eval_suite(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.eval_suite import export_eval_suite
+
+    manifest = export_eval_suite(
+        ws=Path(args.ws),
+        out_dir=Path(args.out),
+        suite_id=args.suite_id or None,
+        skip_checks=args.skip_checks,
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return EXIT_DONE
+
+
 def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
     from rsi_mono2esls.schemas import CalibrationReport
@@ -274,6 +287,27 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="V7-OPT-2: Enable target-optimal track allowing scale-to-zero DB replacement evaluation in Stage B/C",
     )
+    p_run.add_argument(
+        "--eval-suite",
+        default="",
+        help="V9-OPT-1: Import a frozen Stage A evaluation suite directory and skip A1..A4",
+    )
+    p_run.add_argument(
+        "--no-warm-resume",
+        action="store_true",
+        help="V9-OPT-2: Disable scoped warm session resume (force cold session for every attempt)",
+    )
+    p_run.add_argument(
+        "--sync-only",
+        action="store_true",
+        help="V10.2: Explicitly opt into sync-only HTTP parity (relaxes full_async A2/A3/A4 gates and tags frozen suite manifest)",
+    )
+
+    p_freeze = sub.add_parser("freeze-eval-suite", help="V9-OPT-1: Export a validated Stage A workspace as a frozen reusable eval suite")
+    p_freeze.add_argument("--ws", required=True)
+    p_freeze.add_argument("--out", required=True)
+    p_freeze.add_argument("--suite-id", default="")
+    p_freeze.add_argument("--skip-checks", action="store_true")
 
     p_status = sub.add_parser("status", help="Show task board status")
     p_status.add_argument("--ws", required=True)
@@ -356,6 +390,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_generate_baseline_cdk(args)
     if args.cmd == "bench-sweep":
         return _cmd_bench_sweep(args)
+    if args.cmd == "freeze-eval-suite":
+        return _cmd_freeze_eval_suite(args)
 
     resolved_profile = args.eval_profile or ("fast" if args.fast_eval else "adaptive")
     flow = HybridMigrationFlow(
@@ -377,6 +413,9 @@ def main(argv: list[str] | None = None) -> int:
         handler=not args.no_handler,
         stop_after=args.stop_after,
         no_official_tests=args.no_official_tests,
+        eval_suite_dir=args.eval_suite or None,
+        warm_resume=not args.no_warm_resume,
+        async_eval_mode="sync_only" if args.sync_only else None,
     )
     return dispatcher.run()
 

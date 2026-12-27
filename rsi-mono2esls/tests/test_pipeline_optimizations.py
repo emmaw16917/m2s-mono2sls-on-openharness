@@ -848,9 +848,12 @@ def test_v3_opt_2_bundler_scaffold_node_and_python(tmp_path: Path) -> None:
         entries=[{"name": "u1", "entry": "services/u1/handler.py"}],
     )
     assert res_py["ok"] is True and res_py["runtime"] == "python"
+    import tempfile
+
+    report_path = Path(tempfile.gettempdir()) / "rsi_bundle_report.json"
     proc = subprocess.run([sys.executable, str(py_repo / "tools" / "bundle.py")], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
-    rep_py = json.loads((py_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+    rep_py = json.loads(report_path.read_text(encoding="utf-8"))
     assert rep_py["ok"] is True and rep_py["entries"][0]["localFileCount"] == 2
     assert "hashlib" in rep_py["entries"][0]["stdlibExcluded"]
 
@@ -858,7 +861,7 @@ def test_v3_opt_2_bundler_scaffold_node_and_python(tmp_path: Path) -> None:
     (py_repo / "services" / "u1" / "handler.py").write_text("import boto3\n", encoding="utf-8")
     proc_bad = subprocess.run([sys.executable, str(py_repo / "tools" / "bundle.py"), "--check"], capture_output=True, text=True)
     assert proc_bad.returncode == 1
-    rep_bad = json.loads((py_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+    rep_bad = json.loads(report_path.read_text(encoding="utf-8"))
     assert any(v["type"] == "never_bundle_violation" for v in rep_bad["violations"])
 
     # 2. Node.js bundler scaffold: excludes Node builtins (crypto, node:https), flags BOM, respects allowBundle
@@ -885,7 +888,7 @@ def test_v3_opt_2_bundler_scaffold_node_and_python(tmp_path: Path) -> None:
     if node_bin:
         p_node = subprocess.run([node_bin, str(node_repo / "tools" / "bundle.cjs")], capture_output=True, text=True)
         assert p_node.returncode == 0, p_node.stderr
-        rep_n = json.loads((node_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+        rep_n = json.loads(report_path.read_text(encoding="utf-8"))
         assert rep_n["ok"] is True
         assert "crypto" in rep_n["entries"][0]["builtinsExcluded"]
         assert "node:https" in rep_n["entries"][0]["builtinsExcluded"]
@@ -893,7 +896,7 @@ def test_v3_opt_2_bundler_scaffold_node_and_python(tmp_path: Path) -> None:
         (node_repo / "shared" / "helper.js").write_bytes(b"\xef\xbb\xbfmodule.exports = {};\n")
         p_bom = subprocess.run([node_bin, str(node_repo / "tools" / "bundle.cjs"), "--check"], capture_output=True, text=True)
         assert p_bom.returncode == 1
-        rep_bom = json.loads((node_repo / "tools" / "bundle-report.json").read_text(encoding="utf-8"))
+        rep_bom = json.loads(report_path.read_text(encoding="utf-8"))
         assert any(v["type"] == "utf8_bom" for v in rep_bom["violations"])
 
 

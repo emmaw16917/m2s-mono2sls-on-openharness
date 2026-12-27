@@ -13,7 +13,13 @@ from rsi_mono2esls.coord.template import TaskSpec
 from rsi_mono2esls.coord.tools import write_json_atomic
 from rsi_mono2esls.cost.inflection import resolve_diagnostic_point_key, select_fair_winner_and_ablation
 from rsi_mono2esls.engine.o6_ledger import O6Ledger
-from rsi_mono2esls.schemas import CalibrationReport, DiagnosticEvalReport, MigrationPlan, O6CaseNote
+from rsi_mono2esls.schemas import (
+    CalibrationReport,
+    DArchCandidateSpec,
+    DiagnosticEvalReport,
+    MigrationPlan,
+    O6CaseNote,
+)
 
 if TYPE_CHECKING:
     from rsi_mono2esls.coord.dispatcher import Dispatcher
@@ -907,6 +913,287 @@ class HybridMigrationFlow:
         unit_outcome_cost = hourly_cost / max(outcomes_per_hour, 1e-12)
         return unit_outcome_cost, outcome_unit, masg_slo_passed
 
+    def _mount_variant_chain(
+        self,
+        dispatcher: "Dispatcher",
+        cand: Any,
+        *,
+        dep_id: str,
+        parallel_isolated: bool,
+    ) -> str:
+        """Mount C1 -> C2 -> C3 -> E_INIT -> D_LOCAL -> TEARDOWN chain for one D-arch variant."""
+        vid = cand.variant_id
+        write_json_atomic(dispatcher.ws / "storage" / "variants" / f"{vid}_spec.json", cand.model_dump())
+        repo_glob = f"output/repo-{vid}/**" if parallel_isolated else "output/repo/**"
+        chain = [
+            TaskSpec(
+                id=f"C1_{vid}",
+                runner="agent",
+                role="rsi-developer",
+                stage="C1",
+                variant=vid,
+                deps=(dep_id,),
+                scope=(repo_glob, f"storage/stage_reports/C1_{vid}.json"),
+                check=(f"check_c1_{vid}" if parallel_isolated else "check_c1_monorepo",),
+                on_stale="rerun",
+                max_turns=220,
+                timeout_min=90,
+            ),
+            TaskSpec(
+                id=f"C2_{vid}",
+                runner="agent",
+                role="rsi-cdk-engineer",
+                stage="C2",
+                variant=vid,
+                deps=(f"C1_{vid}",),
+                scope=(
+                    repo_glob,
+                    f"storage/variants/{vid}/**",
+                    f"storage/stage_reports/C2_{vid}.json",
+                ) if parallel_isolated else (
+                    repo_glob,
+                    "storage/cdk_compliance.json",
+                    f"storage/variants/{vid}/**",
+                    f"storage/stage_reports/C2_{vid}.json",
+                ),
+                check=(f"check_c2_{vid}" if parallel_isolated else "check_c2_cdk",),
+                on_stale="rerun",
+            ),
+            TaskSpec(
+                id=f"C3_{vid}",
+                runner="agent",
+                role="rsi-benchmarker",
+                action="run_c3_gate",
+                stage="C3",
+                variant=vid,
+                deps=(f"C2_{vid}",),
+                scope=(
+                    f"storage/variants/{vid}/**",
+                    "ledger/**",
+                    f"storage/stage_reports/C3_{vid}.json",
+                ) if parallel_isolated else (
+                    "storage/c3_functional_gate.json",
+                    f"storage/variants/{vid}/**",
+                    "tests/functional/**",
+                    "ledger/**",
+                    f"storage/stage_reports/C3_{vid}.json",
+                ),
+                check=(f"check_c3_{vid}" if parallel_isolated else "check_c3_functional",),
+                on_stale="rerun",
+            ),
+            TaskSpec(
+                id=f"E_INIT_{vid}",
+                runner="agent",
+                role="rsi-benchmarker",
+                action="run_e_init",
+                stage="E_INIT",
+                variant=vid,
+                deps=(f"C3_{vid}",),
+                scope=(f"eval/variants/{vid}-init.json", "loadtest/rendered/**", f"storage/stage_reports/E_INIT_{vid}.json"),
+                check=(f"check_{vid}_init",),
+                on_stale="rerun",
+            ),
+            TaskSpec(
+                id=f"D_LOCAL_{vid}",
+                runner="agent",
+                role="rsi-tuner",
+                stage="D_LOCAL",
+                variant=vid,
+                deps=(f"E_INIT_{vid}",),
+                scope=(
+                    repo_glob,
+                    f"storage/variants/{vid}/**",
+                    f"eval/variants/{vid}-*.json",
+                    "loadtest/rendered/**",
+                    "ledger/**",
+                    f"storage/stage_reports/D_LOCAL_{vid}.json",
+                ) if parallel_isolated else (
+                    repo_glob,
+                    "storage/cdk_compliance.json",
+                    "storage/c3_functional_gate.json",
+                    f"storage/variants/{vid}/**",
+                    f"eval/variants/{vid}-*.json",
+                    "loadtest/rendered/**",
+                    "ledger/**",
+                    f"storage/stage_reports/D_LOCAL_{vid}.json",
+                ),
+                check=(),
+                on_stale="rerun",
+            ),
+            TaskSpec(
+                id=f"TEARDOWN_{vid}",
+                runner="dispatcher",
+                action="teardown_variant",
+                stage="TEARDOWN",
+                variant=vid,
+                deps=(f"D_LOCAL_{vid}",),
+                scope=(f"eval/variants/{vid}-teardown.json",),
+                check=(),
+            ),
+        ]
+        for t_spec in chain:
+            dispatcher.board.add_task(t_spec.to_json(), t_spec.deps)
+        dispatcher.board.add_dep("SELECT_WINNER", f"TEARDOWN_{vid}")
+        return vid
+
+    @staticmethod
+    def _are_variants_orthogonal(c1: DArchCandidateSpec, c2: DArchCandidateSpec) -> bool:
+        """V10.3: Return True if two atomic D-arch candidates can be cleanly composed without conflict."""
+        if c1.variant_id == c2.variant_id:
+            return False
+        if c2.variant_id in (c1.conflicts_with or []) or c1.variant_id in (c2.conflicts_with or []):
+            return False
+        if c1.axis != c2.axis:
+            return True
+        t1 = set(c1.target_units or [])
+        t2 = set(c2.target_units or [])
+        return bool(t1 and t2 and t1.isdisjoint(t2))
+
+    @staticmethod
+    def _variant_positive_gain_vs_v0(
+        v0: DiagnosticEvalReport, cand: DiagnosticEvalReport
+    ) -> tuple[bool, float, list[str]]:
+        """V10.3: Evaluate whether a Round 1 tuned variant delivered measured gain over v0."""
+        reasons: list[str] = []
+        score = 0.0
+        if not cand.c3_passed:
+            return False, 0.0, ["c3_failed"]
+        if cand.all_slo_passed and not v0.all_slo_passed:
+            reasons.append("slo_newly_passed")
+            score += 3.0
+        cost_gain = (v0.target_unit_outcome_cost_usd - cand.target_unit_outcome_cost_usd) / max(
+            v0.target_unit_outcome_cost_usd, 1e-12
+        )
+        if cost_gain >= 0.01:
+            reasons.append(f"unit_cost_cut={cost_gain:.1%}")
+            score += cost_gain * 10.0
+        if (
+            cand.fixed_hourly_cost_usd is not None
+            and v0.fixed_hourly_cost_usd is not None
+            and cand.fixed_hourly_cost_usd < v0.fixed_hourly_cost_usd - 1e-4
+        ):
+            fn_cut = v0.fixed_hourly_cost_usd - cand.fixed_hourly_cost_usd
+            reasons.append(f"f_n_cut=${fn_cut:.4f}/h")
+            score += (fn_cut / max(v0.fixed_hourly_cost_usd, 1e-6)) * 10.0
+        p99_gain = (v0.bottleneck_p99_ms - cand.bottleneck_p99_ms) / max(v0.bottleneck_p99_ms, 1e-12)
+        if p99_gain >= 0.10 and cost_gain >= -0.01:
+            reasons.append(f"p99_cut={p99_gain:.1%}")
+            score += p99_gain * 2.0
+        return (len(reasons) > 0), round(score, 4), reasons
+
+    def _maybe_mount_d_arch_compose(self, closed_spec: TaskSpec, dispatcher: "Dispatcher") -> str | None:
+        """V10.3: After all Round 1 D-arch teardowns finish, compose top-2 orthogonal positive winners once."""
+        enabled = bool((self.defaults.get("stage_d_controls") or {}).get("d_arch_enable_compose", True))
+        if not enabled:
+            return None
+        compose_decision_path = dispatcher.ws / "eval" / "d_arch_compose_decision.json"
+        if compose_decision_path.is_file():
+            return None
+        d_arch_dec = _read_json(dispatcher.ws / "eval" / "d_arch_decision.json") or {}
+        r1_variants: list[str] = list(d_arch_dec.get("variants_mounted") or [])
+        if len(r1_variants) < 2:
+            return None
+
+        tasks_map = dispatcher.board.tasks()
+        if any(tid.startswith("C1_DA-COMPOSE-") for tid in tasks_map):
+            return None
+        # Wait until ALL Round 1 TEARDOWN_* tasks have closed (or skipped/closed)
+        for vid in r1_variants:
+            td_id = f"TEARDOWN_{vid}"
+            if td_id not in tasks_map:
+                return None
+            if td_id != closed_spec.id and dispatcher.board.status(td_id) != "closed":
+                return None
+
+        var_dir = dispatcher.ws / "eval" / "variants"
+        v0_raw = _read_json(var_dir / "v0-tuned.json")
+        if not v0_raw:
+            return None
+        v0_rep = DiagnosticEvalReport.model_validate(v0_raw)
+
+        winners: list[tuple[float, DArchCandidateSpec, list[str]]] = []
+        for vid in r1_variants:
+            if (var_dir / f"{vid}-infeasible.json").is_file():
+                continue
+            cand_raw = _read_json(dispatcher.ws / "storage" / "variants" / f"{vid}_spec.json")
+            rep_raw = _read_json(var_dir / f"{vid}-best.json") or _read_json(var_dir / f"{vid}-tuned.json")
+            if not (cand_raw and rep_raw):
+                continue
+            cand_spec = DArchCandidateSpec.model_validate(cand_raw)
+            cand_rep = DiagnosticEvalReport.model_validate(rep_raw)
+            ok, sc, reasons = self._variant_positive_gain_vs_v0(v0_rep, cand_rep)
+            if ok:
+                winners.append((sc, cand_spec, reasons))
+
+        winners.sort(key=lambda item: item[0], reverse=True)
+        chosen_pair: tuple[DArchCandidateSpec, DArchCandidateSpec, list[str], list[str]] | None = None
+        for i in range(len(winners)):
+            for j in range(i + 1, len(winners)):
+                if self._are_variants_orthogonal(winners[i][1], winners[j][1]):
+                    chosen_pair = (winners[i][1], winners[j][1], winners[i][2], winners[j][2])
+                    break
+            if chosen_pair is not None:
+                break
+
+        if chosen_pair is None:
+            write_json_atomic(
+                compose_decision_path,
+                {
+                    "triggered": False,
+                    "round1_variants": r1_variants,
+                    "positive_winners": [w[1].variant_id for w in winners],
+                    "reason": "no orthogonal pair of C3-passing positive-gain Round 1 variants",
+                },
+            )
+            return None
+
+        c1, c2, r1, r2 = chosen_pair
+        def _short_tag(v: str) -> str:
+            t = v.removeprefix("DA-").replace("_", "-")
+            return t[:16].rstrip("-")
+
+        compose_vid = f"DA-COMPOSE-{_short_tag(c1.variant_id)}-{_short_tag(c2.variant_id)}"
+        merged_summary: dict[str, Any] = {
+            "composed_from": [c1.variant_id, c2.variant_id],
+            "axes": sorted({c1.axis, c2.axis}),
+            "components": {
+                c1.variant_id: dict(c1.replacement_summary or {}),
+                c2.variant_id: dict(c2.replacement_summary or {}),
+            },
+        }
+        compose_spec = DArchCandidateSpec(
+            variant_id=compose_vid,
+            axis=c1.axis,
+            description=(
+                f"V10.3 Round 2 正交叠加变体：组合 Round 1 两个实测正收益且互不冲突的原子变体 "
+                f"`{c1.variant_id}`（{', '.join(r1)}）与 `{c2.variant_id}`（{', '.join(r2)}），验证协同叠加效应。"
+            ),
+            target_units=sorted(set(c1.target_units or []) | set(c2.target_units or [])),
+            replacement_summary=merged_summary,
+            source_reason="d_arch_compose",
+            seed_ids=list(dict.fromkeys((c1.seed_ids or []) + (c2.seed_ids or []))),
+            priority=1,
+            expected_f_n_delta_hourly_usd=round(
+                float(c1.expected_f_n_delta_hourly_usd or 0.0) + float(c2.expected_f_n_delta_hourly_usd or 0.0),
+                4,
+            ),
+            conflicts_with=sorted(set(c1.conflicts_with or []) | set(c2.conflicts_with or [])),
+        )
+        parallel_isolated = bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
+        self._mount_variant_chain(dispatcher, compose_spec, dep_id=closed_spec.id, parallel_isolated=parallel_isolated)
+        write_json_atomic(
+            compose_decision_path,
+            {
+                "triggered": True,
+                "composed_variant_id": compose_vid,
+                "composed_from": [c1.variant_id, c2.variant_id],
+                "winner_reasons": {c1.variant_id: r1, c2.variant_id: r2},
+                "round1_variants": r1_variants,
+            },
+        )
+        dispatcher.events.append("d_arch_composed", variant=compose_vid, composed_from=[c1.variant_id, c2.variant_id])
+        return compose_vid
+
     def _act_d_arch_decide(self, spec: TaskSpec, dispatcher: "Dispatcher") -> CheckResult:
         plan_raw = _read_json(dispatcher.ws / "storage" / "migration_plan.json")
         cal_raw = _read_json(dispatcher.ws / "storage" / "calibration_report.json")
@@ -975,110 +1262,31 @@ class HybridMigrationFlow:
             return CheckResult("d_arch_decide", True, f"all D-arch candidates skipped as zero-isolation: {skipped_zero_iso}")
         existing = set(dispatcher.board.tasks().keys())
         mounted: list[str] = []
+        parallel_isolated = bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
         prev_dep = spec.id
+        chosen_ids = {c.variant_id for c in chosen}
 
         for cand in chosen:
             vid = cand.variant_id
             if f"C1_{vid}" in existing:
                 mounted.append(vid)
-                prev_dep = f"TEARDOWN_{vid}"
+                if not parallel_isolated:
+                    prev_dep = f"TEARDOWN_{vid}"
                 continue
 
-            write_json_atomic(dispatcher.ws / "storage" / "variants" / f"{vid}_spec.json", cand.model_dump())
+            # V10-OPT-3: Independent variants run in parallel inside isolated output/repo-<vid>/
+            if parallel_isolated:
+                dep_id = (
+                    f"TEARDOWN_{cand.depends_on_variant}"
+                    if cand.depends_on_variant and cand.depends_on_variant in chosen_ids
+                    else spec.id
+                )
+            else:
+                dep_id = prev_dep
 
-            chain = [
-                TaskSpec(
-                    id=f"C1_{vid}",
-                    runner="agent",
-                    role="rsi-developer",
-                    stage="C1",
-                    variant=vid,
-                    deps=(prev_dep,),
-                    scope=("output/repo/**", f"storage/stage_reports/C1_{vid}.json"),
-                    check=("check_c1_monorepo",),
-                    on_stale="rerun",
-                ),
-                TaskSpec(
-                    id=f"C2_{vid}",
-                    runner="agent",
-                    role="rsi-cdk-engineer",
-                    stage="C2",
-                    variant=vid,
-                    deps=(f"C1_{vid}",),
-                    scope=(
-                        "output/repo/**",
-                        "storage/cdk_compliance.json",
-                        f"storage/variants/{vid}/**",
-                        f"storage/stage_reports/C2_{vid}.json",
-                    ),
-                    check=("check_c2_cdk",),
-                    on_stale="rerun",
-                ),
-                TaskSpec(
-                    id=f"C3_{vid}",
-                    runner="agent",
-                    role="rsi-benchmarker",
-                    action="run_c3_gate",
-                    stage="C3",
-                    variant=vid,
-                    deps=(f"C2_{vid}",),
-                    scope=(
-                        "storage/c3_functional_gate.json",
-                        f"storage/variants/{vid}/**",
-                        "tests/functional/**",
-                        "ledger/**",
-                        f"storage/stage_reports/C3_{vid}.json",
-                    ),
-                    check=("check_c3_functional",),
-                    on_stale="rerun",
-                ),
-                TaskSpec(
-                    id=f"E_INIT_{vid}",
-                    runner="agent",
-                    role="rsi-benchmarker",
-                    action="run_e_init",
-                    stage="E_INIT",
-                    variant=vid,
-                    deps=(f"C3_{vid}",),
-                    scope=(f"eval/variants/{vid}-init.json", "loadtest/rendered/**", f"storage/stage_reports/E_INIT_{vid}.json"),
-                    check=(f"check_{vid}_init",),
-                    on_stale="rerun",
-                ),
-                TaskSpec(
-                    id=f"D_LOCAL_{vid}",
-                    runner="agent",
-                    role="rsi-tuner",
-                    stage="D_LOCAL",
-                    variant=vid,
-                    deps=(f"E_INIT_{vid}",),
-                    scope=(
-                        "output/repo/**",
-                        "storage/cdk_compliance.json",
-                        "storage/c3_functional_gate.json",
-                        f"storage/variants/{vid}/**",
-                        f"eval/variants/{vid}-*.json",
-                        "loadtest/rendered/**",
-                        "ledger/**",
-                        f"storage/stage_reports/D_LOCAL_{vid}.json",
-                    ),
-                    check=(),
-                    on_stale="rerun",
-                ),
-                TaskSpec(
-                    id=f"TEARDOWN_{vid}",
-                    runner="dispatcher",
-                    action="teardown_variant",
-                    stage="TEARDOWN",
-                    variant=vid,
-                    deps=(f"D_LOCAL_{vid}",),
-                    scope=(f"eval/variants/{vid}-teardown.json",),
-                    check=(),
-                ),
-            ]
-            for t_spec in chain:
-                dispatcher.board.add_task(t_spec.to_json(), t_spec.deps)
-            dispatcher.board.add_dep("SELECT_WINNER", f"TEARDOWN_{vid}")
-            prev_dep = f"TEARDOWN_{vid}"
+            self._mount_variant_chain(dispatcher, cand, dep_id=dep_id, parallel_isolated=parallel_isolated)
+            if not parallel_isolated:
+                prev_dep = f"TEARDOWN_{vid}"
             mounted.append(vid)
 
         reasons = [
@@ -1269,14 +1477,31 @@ class HybridMigrationFlow:
                             "storage/stage_reports/C1_v0_shared.json",
                         ),
                         check=(),
-                        max_turns=120,
-                        timeout_min=60,
+                        max_turns=180,
+                        timeout_min=90,
                     )
                     dispatcher.board.add_task(shared_spec.to_json(), shared_spec.deps)
-                    unit_task_ids: list[str] = []
+                    # V10-OPT-1: Coalesce C1 parallel unit tasks by service_group when assigned
+                    grouped: dict[str, list[str]] = {}
                     for uid in sorted(extracted_uids):
-                        safe_uid = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in uid)
-                        tid = f"C1_v0_u_{safe_uid}"
+                        opt = selected_units.get(uid) or {}
+                        grp = str(opt.get("service_group") or "").strip() if isinstance(opt, dict) else ""
+                        gkey = grp or uid
+                        grouped.setdefault(gkey, []).append(uid)
+                    unit_task_ids: list[str] = []
+                    for gkey in sorted(grouped):
+                        uids = grouped[gkey]
+                        safe_key = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in gkey)
+                        tid = f"C1_v0_u_{safe_key}"
+                        scope_items: list[str] = []
+                        for uid in uids:
+                            safe_uid = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in uid)
+                            scope_items.append(f"output/repo/services/{uid}/**")
+                            scope_items.append(f"output/repo/tests/test_{safe_uid}*")
+                        if gkey != uids[0] or len(uids) > 1:
+                            scope_items.append(f"output/repo/services/{gkey}/**")
+                            scope_items.append(f"output/repo/tests/test_{safe_key}*")
+                        scope_items.append(f"storage/stage_reports/{tid}.json")
                         u_spec = TaskSpec(
                             id=tid,
                             runner="agent",
@@ -1284,14 +1509,10 @@ class HybridMigrationFlow:
                             stage="C1_UNIT",
                             variant="v0",
                             deps=("C1_v0_shared",),
-                            scope=(
-                                f"output/repo/services/{uid}/**",
-                                f"output/repo/tests/test_{safe_uid}*",
-                                f"storage/stage_reports/{tid}.json",
-                            ),
+                            scope=tuple(dict.fromkeys(scope_items)),
                             check=(),
-                            max_turns=100,
-                            timeout_min=60,
+                            max_turns=220,
+                            timeout_min=90,
                         )
                         dispatcher.board.add_task(u_spec.to_json(), u_spec.deps)
                         dispatcher.board.add_dep("C1_v0", tid)
@@ -1312,6 +1533,53 @@ class HybridMigrationFlow:
                     self._d_local_state_path(dispatcher.coord, variant),
                     {"variant": variant, "round": 0, "no_gain_streak": 0, "best_snapshot": snap, "converged": False},
                 )
+                # V10-OPT-2: Structural Early Branching — skip wasteful D_LOCAL_v0 when F_n >= F_m
+                early_enabled = bool((self.defaults.get("stage_d_controls") or {}).get("early_d_arch_on_structural_floor", True))
+                if variant == "v0" and early_enabled and "D_LOCAL_v0" in dispatcher.board.tasks():
+                    cal_raw = _read_json(dispatcher.ws / "storage" / "calibration_report.json") or {}
+                    init_raw = _read_json(init_file) or {}
+                    plan_raw = _read_json(dispatcher.ws / "storage" / "migration_plan.json") or {}
+                    f_m = float(cal_raw.get("monolith_hourly_fixed_cost_usd") or 0.0)
+                    f_n_init = float(init_raw.get("fixed_hourly_cost_usd") or init_raw.get("fixed_cost_hourly_usd") or 0.0)
+                    f_n_prev = float(((plan_raw.get("cost_preview") or {}).get("f_n_hourly_usd")) or 0.0)
+                    has_d_arch = bool(plan_raw.get("d_arch_candidates"))
+                    if has_d_arch and f_m > 0 and max(f_n_init, f_n_prev) >= f_m:
+                        if dispatcher.board.status("D_LOCAL_v0") == "open":
+                            if isinstance(init_raw, dict):
+                                tuned_obj = dict(init_raw)
+                                tuned_obj["stage_tag"] = "tuned"
+                                write_json_atomic(tuned_file, tuned_obj)
+                            write_json_atomic(
+                                dispatcher.ws / "storage" / "stage_reports" / "D_LOCAL_v0.json",
+                                {
+                                    "task_id": "D_LOCAL_v0",
+                                    "stage": "D_LOCAL",
+                                    "variant": "v0",
+                                    "status": "skipped_early_branch",
+                                    "reason": f"V10-OPT-2 structural fixed floor F_n ({max(f_n_init, f_n_prev):.4f}/h) >= F_m ({f_m:.4f}/h); D_LOCAL cannot remove structural DB/Fargate/NAT floors -> jumping straight to D_ARCH_DECIDE",
+                                },
+                            )
+                            write_json_atomic(
+                                self._d_local_state_path(dispatcher.coord, variant),
+                                {"variant": variant, "round": 0, "no_gain_streak": 0, "best_snapshot": snap, "converged": True, "skipped_early_branch": True},
+                            )
+                            from rsi_mono2esls.coord.policy import DISPATCHER_ACTOR
+
+                            dispatcher.board.claim("D_LOCAL_v0", DISPATCHER_ACTOR)
+                            dispatcher.board.set_status("D_LOCAL_v0", "checking")
+                            dispatcher.board.report_gate("D_LOCAL_v0", True)
+                            dispatcher.board.close("D_LOCAL_v0", comment="V10-OPT-2 structural early branch to D_ARCH_DECIDE")
+                            dispatcher.events.append(
+                                "structural_early_branch",
+                                variant="v0",
+                                f_n_hourly_usd=round(max(f_n_init, f_n_prev), 4),
+                                f_m_hourly_usd=round(f_m, 4),
+                                skipped_task="D_LOCAL_v0",
+                            )
+
+        # 3. V10.3: After all Round 1 D-arch teardowns finish, compose top-2 orthogonal winners once
+        if spec.stage == "TEARDOWN" and not (spec.variant or "").startswith("DA-COMPOSE-"):
+            self._maybe_mount_d_arch_compose(spec, dispatcher)
 
     def extra_checks(self, spec: TaskSpec, dispatcher: "Dispatcher") -> list[CheckResult]:
         if spec.stage != "D_LOCAL":
@@ -1338,7 +1606,12 @@ class HybridMigrationFlow:
             # D-OPT-1: Deterministic deploy + Env readback + C3 + 1-window diag hook
             verify_res = self.hooks["run_d_local_verify"](dispatcher.ws, variant, r_num, spec)
             if isinstance(verify_res, dict) and not verify_res.get("ok", True):
-                dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=("output/",))
+                rollback_prefix = (
+                    f"output/repo-{variant}/"
+                    if variant != "v0" and bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
+                    else "output/"
+                )
+                dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=(rollback_prefix,))
                 state["no_gain_streak"] = int(state["no_gain_streak"]) + 1
                 state["round"] = r_num
                 write_json_atomic(state_path, state)
@@ -1572,7 +1845,12 @@ class HybridMigrationFlow:
                 f"{f_n_drift_warning}{marginal_note}"
             )
         else:
-            dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=("output/",))
+            rollback_prefix = (
+                f"output/repo-{variant}/"
+                if variant != "v0" and bool((self.defaults.get("stage_d_controls") or {}).get("parallel_d_arch_isolated_repo", True))
+                else "output/"
+            )
+            dispatcher.shadow.restore_all(state["best_snapshot"], prefixes=(rollback_prefix,))
             shutil.copyfile(best_path, tuned_path)
             state["no_gain_streak"] = int(state["no_gain_streak"]) + 1
             verdict_msg = (

@@ -88,6 +88,9 @@ stage_d_controls:
   d_local_max_rounds_per_variant: 5    # 每个架构变体对称最多 5 轮
   d_local_early_stop_rounds: 2         # 连续 2 轮无有效改进即停
   d_arch_max_variants: 2               # 单应用最多尝试 2 个替代架构变体
+  d_arch_enable_compose: true          # V10.3: Round 1 出现 >=2 个正交且实测正收益的原子变体时自动合成 1 个叠加变体 A+B
+  early_d_arch_on_structural_floor: true  # V10-OPT-2: 当 v0 结构性 F_n >= F_m 时跳过无效 5 轮 D_LOCAL_v0，直接早切 D-arch
+  parallel_d_arch_isolated_repo: true     # V10-OPT-3: 每个 D-arch 变体使用独立 output/repo-<VARIANT>/ 并行执行
   winner_cost_tie_band: 0.05           # 单位成本差 < 5% 时取瓶颈 p99 更低者
   winner_slo_tier_band: 0.15           # D-OPT-5: 均未全过 SLO 时，加权达标率差 >= 15% 构成显著梯队差 / Pareto 权衡
   winner_pareto_preference: "cost_first"  # benchmark 模式默认偏好: cost_first 或 slo_first
@@ -115,3 +118,29 @@ billing_profiles:
   burst_daily:
     hours_per_month: 730.0
     monolith_active_hours: 90.0        # 每天短时高峰 + ASG 扩容/缩容尾巴等效时长
+
+eval_contract:
+  async_eval_mode: "full_async"        # V10.2: locked externally in coord/run_config.json; override only via CLI --sync-only
+
+coord_optimization:
+  warm_resume: true                    # V9-OPT-2: 同任务/同变体短链热会话复用（跨隔离边界强制冷会话）
+  resume_max_hops: 3                   # 连续复用上限，防止长对话上下文退化
+  resume_max_input_tokens: 260000      # 上轮 input_tokens 超过阈值时切回干净冷会话 + 紧凑摘要（按真实 150k-185k 工作集留余量）
+  submit_preflight: true               # V9-OPT-3: submit_task 内置 1s 确定性预检（失败当场返回，不退出会话）
+  default_idle_timeout_min: 35.0
+  stage_idle_timeout_min:              # V9-OPT-3: 按阶段收紧静默卡死看门狗阈值
+    A1: 15.0
+    B1: 15.0
+    B2: 15.0
+    B3: 15.0
+    B4: 15.0
+    C3: 15.0
+    A2: 25.0
+    C1: 25.0
+    D_LOCAL: 25.0
+    E5: 25.0
+    A3: 35.0
+    A4: 35.0
+    C2: 35.0
+    E_INIT: 35.0
+    E_FULL: 35.0

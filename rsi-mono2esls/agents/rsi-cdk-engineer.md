@@ -10,7 +10,8 @@ model: inherit
   - 按 S-b 规则选最小满足内存下限（`max(官方要求, 空闲内存 ÷ 0.7)`）的实例（默认 `m7g`，CPU 密集选 `c7g`，严禁 `t` 族）；
   - 选略富余的固定规格托管数据库；
   - 按 H1 提供最低多 AZ 子网要求，但计算、DB 实例、NAT 与压测机集中放置在单一主 AZ；
-  - 配置带 ALB 的 `M-asg`（`min=1`，Target Tracking 目标利用率 `70.0%`）。
+  - 配置带 ALB 的 `M-asg`（`min=1`，Target Tracking 目标利用率 `70.0%`）；
+  - 如实填写 `baseline_spec.json` 的 `background_worker_mode`（V10.2：`full_async` 下严禁关停后台任务；本地/文件队列优先 `db_leader_lock` 复用托管 DB 单主选主，零额外 `F_m`；原生外部队列或单主消费成瓶颈时用 `external_queue`）。
 - **C2 改版独立栈（`WS/output/repo/infra/`）**：
   - 使用 **AWS CDK TypeScript** 编排完整独立栈 `rsi-<app>-<variant>`（打标签 `rsi:run=<ws_name>`），导入 A2 种子数据；
   - 留存 Fargate/EC2 严格对齐 Q1.6（同规格规则 + `70.0%` Target Tracking）；数据库严格对齐 Q1.7 同档（除非当前 `VARIANT` 是 H5 数据层替换变体）；

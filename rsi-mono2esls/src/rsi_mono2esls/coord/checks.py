@@ -85,12 +85,54 @@ def check_a1_profile(ws: Path) -> CheckResult:
     return CheckResult("check_a1_profile", True, f"monolith_profile ok ({len(obj.endpoints)} endpoints)")
 
 
+def _effective_async_eval_mode(ws: Path) -> str:
+    """V10.2: Read externally locked async_eval_mode from coord/run_config.json or suite_manifest.json."""
+    for rel in ("coord/run_config.json", "suite_manifest.json"):
+        raw = _read_json(ws / rel)
+        if isinstance(raw, dict):
+            mode = str(raw.get("async_eval_mode") or "").strip().lower()
+            if mode in ("full_async", "sync_only"):
+                return mode
+    return "full_async"
+
+
 def check_a2_workload(ws: Path) -> CheckResult:
     obj, res = _validate_model(ws / "storage" / "workload_profile.json", WorkloadProfile, "check_a2_workload")
     if not res.ok:
         return res
     if not obj.frozen:
         return CheckResult("check_a2_workload", False, "workload mix not frozen", relay="A2 完成后必须将 workload_profile.frozen 设为 true。")
+    # V10.2: Under full_async, any workload with is_async categories must include at least one internal deterministic canary
+    async_mode = _effective_async_eval_mode(ws)
+    has_async_cats = any(c.is_async for c in obj.categories)
+    if async_mode == "full_async" and has_async_cats:
+        internal_canaries = [c for c in obj.async_canary_specs if not c.requires_external_network]
+        if not internal_canaries:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                "[V10.2-ASYNC] full_async requires >=1 internal deterministic canary (requires_external_network=False)",
+                relay=(
+                    "当前运行处于 full_async 契约（仅用户可通过 CLI --sync-only 降级），存在 is_async=True 类别，"
+                    "但缺少不依赖外网的内部异步 Canary（requires_external_network=false）。"
+                    "请瞄准确定性的内部异步副作用（入队 -> worker -> DB/状态更新）设计探针；若确无内部异步路径，请调 report_blocked 升级人工裁决。"
+                ),
+            )
+        dummy_net = [
+            c.canary_id
+            for c in internal_canaries
+            if ".invalid" in c.model_dump_json().lower()
+        ]
+        if dummy_net and len(dummy_net) == len(internal_canaries):
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V10.2-ASYNC] all internal canaries reference .invalid placeholder domain: {dummy_net}",
+                relay=(
+                    f"以下标注为无外网的异步 Canary 引用了占位不可达域名 `.invalid`：{dummy_net}。"
+                    "请改为不依赖外网抓取的内部确定性异步副作用探针（或调 report_blocked 由人工决定是否改用 --sync-only）。"
+                ),
+            )
     # V8-OPT-5: Sanity-check business_flows[].outcomes_per_request_mix against category weights
     cat_weights = {c.category_id: c.weight for c in obj.categories}
     skewed_flows: list[str] = []
@@ -148,6 +190,33 @@ def check_a3_baseline(ws: Path) -> CheckResult:
                 "仅当应用源码完全不支持外置库时，才允许设 asgMax=1 并在 app_concurrency_config 中标注 external_db_unsupported=true。"
             ),
         )
+    # V10.2: Forbid silently disabling background workers under full_async when workload has async categories
+    async_mode = _effective_async_eval_mode(ws)
+    wp_raw = _read_json(ws / "storage" / "workload_profile.json")
+    has_async_cats = bool(
+        isinstance(wp_raw, dict) and any(isinstance(c, dict) and c.get("is_async") for c in (wp_raw.get("categories") or []))
+    )
+    if async_mode == "full_async" and has_async_cats:
+        raw_base_text = json.dumps(_read_json(ws / "storage" / "baseline_spec.json") or {}, ensure_ascii=False).lower()
+        looks_disabled = obj.background_worker_mode == "disabled_sync_only" or (
+            obj.background_worker_mode == "none"
+            and (
+                "disable_background_tasks=true" in raw_base_text
+                or "ld_disable_background_tasks" in raw_base_text
+                or '"background_tasks": "disabled' in raw_base_text
+            )
+        )
+        if looks_disabled:
+            return CheckResult(
+                "check_a3_baseline",
+                False,
+                "[V10.2-ASYNC] M-asg disabled background workers under full_async",
+                relay=(
+                    "full_async 契约下禁止在 M-asg 中直接关闭后台任务来规避本地文件队列脑裂！"
+                    "原生为本地/嵌入式队列时首选 background_worker_mode='db_leader_lock'（如 PG advisory lock 单主跑 worker，零额外 F_m）；"
+                    "原生依赖外部队列或单主消费成为实测瓶颈时使用 'external_queue'。若确需纯同步基线，请 report_blocked 交人工决定是否以 --sync-only 重跑。"
+                ),
+            )
     return CheckResult("check_a3_baseline", True, f"baseline_spec ok ({obj.instance_type}, {obj.db_instance_class})")
 
 
@@ -195,6 +264,25 @@ def check_a4_calibration(ws: Path) -> CheckResult:
             f"[V8-OPT-5] async SLO cap missing: {null_async[:5]}",
             relay=f"以下异步类别缺少 max_allowed_async_s 硬上限（严禁为 null）：{null_async[:10]}；请用 fit_calibration_tool 重新生成。",
         )
+    # V10.2: Under full_async, require >=1 actually measured ref_async_s across L1..L4 when async categories exist
+    async_mode = _effective_async_eval_mode(ws)
+    if async_mode == "full_async":
+        async_rows_l1_l4 = [
+            row
+            for pt_name in ("L1", "L2", "L3", "L4")
+            for row in (obj.steady_slos_by_point.get(pt_name) or [])
+            if row.is_async
+        ]
+        if async_rows_l1_l4 and all(r.ref_async_s is None for r in async_rows_l1_l4):
+            return CheckResult(
+                "check_a4_calibration",
+                False,
+                "[V10.2-ASYNC] full_async requires measured ref_async_s in L1..L4 (got all None)",
+                relay=(
+                    "full_async 契约下检测到 L1..L4 存在 is_async=True 类别，但 ref_async_s 全部为 null（未测得真实单体异步闭环时延）。"
+                    "请确认 M-asg 后台 worker 正常运行并重跑带 Canary 的标定点；若无法测出内部异步副作用，请调 report_blocked 交人工决定是否改用 --sync-only。"
+                ),
+            )
     # V8-OPT-5: When eval/masg_baseline/ has archived point dirs, enforce full point coverage
     masg_dir = ws / "eval" / "masg_baseline"
     if masg_dir.is_dir():
@@ -468,17 +556,85 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "check_e5_final": check_e5_final,
 }
 
+def make_variant_c1_check(variant: str) -> Callable[[Path], CheckResult]:
+    def _chk(ws: Path) -> CheckResult:
+        repo = ws / "output" / f"repo-{variant}"
+        if not repo.is_dir():
+            repo = ws / "output" / "repo"
+        required = [repo / "services", repo / "shared", repo / "infra"]
+        missing = [p.name for p in required if not p.is_dir()]
+        if missing:
+            return CheckResult(
+                f"check_c1_{variant}",
+                False,
+                f"monorepo {repo.name} missing directories {missing}",
+                relay=f"WS/output/{repo.name}/ 缺少标准 Monorepo 目录：{missing}（要求含 services/, shared/, infra/）。",
+            )
+        return CheckResult(f"check_c1_{variant}", True, f"{repo.name} layout present")
+
+    return _chk
+
+
+def make_variant_c2_check(variant: str) -> Callable[[Path], CheckResult]:
+    def _chk(ws: Path) -> CheckResult:
+        compliance = _read_json(ws / "storage" / "variants" / variant / "cdk_compliance.json")
+        if compliance is None:
+            compliance = _read_json(ws / "storage" / "cdk_compliance.json")
+        if not isinstance(compliance, dict) or not compliance.get("passed"):
+            issues = (compliance or {}).get("violations") or [f"未找到通过的 storage/variants/{variant}/cdk_compliance.json"]
+            return CheckResult(
+                f"check_c2_{variant}",
+                False,
+                f"CDK static compliance failed ({variant})",
+                relay=f"C2 ({variant}) CDK 静态合规校验未通过（H1/Q1.6/Q1.7）：\n" + "\n".join(str(x) for x in issues),
+            )
+        return CheckResult(f"check_c2_{variant}", True, f"CDK static compliance & deployment verified ({variant})")
+
+    return _chk
+
+
+def make_variant_c3_check(variant: str) -> Callable[[Path], CheckResult]:
+    def _chk(ws: Path) -> CheckResult:
+        gate = _read_json(ws / "storage" / "variants" / variant / "c3_functional_gate.json")
+        if gate is None:
+            gate = _read_json(ws / "storage" / "c3_functional_gate.json")
+        if not isinstance(gate, dict) or not gate.get("passed"):
+            fails = (gate or {}).get("failures") or [f"未找到通过的 storage/variants/{variant}/c3_functional_gate.json"]
+            return CheckResult(
+                f"check_c3_{variant}",
+                False,
+                f"C3 functional gate failed ({variant})",
+                detail=gate if isinstance(gate, dict) else {},
+                relay=f"C3 ({variant}) 部署后功能等价门禁未通过：\n" + "\n".join(str(x) for x in fails),
+            )
+        return CheckResult(f"check_c3_{variant}", True, f"C3 functional gate passed ({variant})")
+
+    return _chk
+
+
 _DYNAMIC_VARIANT_DIAG_RE = re.compile(r"^check_(.+)_(init|tuned)$")
+_DYNAMIC_VARIANT_C1_RE = re.compile(r"^check_c1_(.+)$")
+_DYNAMIC_VARIANT_C2_RE = re.compile(r"^check_c2_(.+)$")
+_DYNAMIC_VARIANT_C3_RE = re.compile(r"^check_c3_(.+)$")
 
 
 def resolve_check(
     name: str,
     registry: dict[str, Callable[[Path], CheckResult]] | None = None,
 ) -> Callable[[Path], CheckResult]:
-    """Resolve static checks and dynamic D-arch variant diagnostic checks (e.g. check_DA-*_init)."""
+    """Resolve static checks and dynamic D-arch variant checks (c1/c2/c3/init/tuned)."""
     reg = registry if registry is not None else CHECKS
     if name in reg:
         return reg[name]
+    m_c1 = _DYNAMIC_VARIANT_C1_RE.match(name)
+    if m_c1 and m_c1.group(1) != "monorepo":
+        return make_variant_c1_check(m_c1.group(1))
+    m_c2 = _DYNAMIC_VARIANT_C2_RE.match(name)
+    if m_c2 and m_c2.group(1) != "cdk":
+        return make_variant_c2_check(m_c2.group(1))
+    m_c3 = _DYNAMIC_VARIANT_C3_RE.match(name)
+    if m_c3 and m_c3.group(1) != "functional":
+        return make_variant_c3_check(m_c3.group(1))
     m = _DYNAMIC_VARIANT_DIAG_RE.match(name)
     if m:
         return make_variant_diag_check(m.group(1), m.group(2))

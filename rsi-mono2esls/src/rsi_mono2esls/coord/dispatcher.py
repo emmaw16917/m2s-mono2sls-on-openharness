@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from rsi_mono2esls.config_loader import load_defaults
 from rsi_mono2esls.coord import harness
 from rsi_mono2esls.coord.board import TaskBoard
 from rsi_mono2esls.coord.checks import CHECKS, CheckResult, ToolGuard, _clip, _read_json, resolve_check
@@ -19,7 +20,15 @@ from rsi_mono2esls.coord.prompts import HANDLER_SYSTEM_PROMPT, handler_prompt, w
 from rsi_mono2esls.coord.snapshot import Shadow
 from rsi_mono2esls.coord.template import TaskSpec, Template, in_scope, load_template
 from rsi_mono2esls.coord.tools import submission_path
-from rsi_mono2esls.coord.workers import Launcher, OhLauncher, WorkerHandle, WorkerJob, role_prompt
+from rsi_mono2esls.coord.workers import (
+    Launcher,
+    OhLauncher,
+    WorkerHandle,
+    WorkerJob,
+    extract_stream_telemetry,
+    role_prompt,
+)
+from rsi_mono2esls.eval_suite import STAGE_A_TASKS, import_eval_suite
 
 ALWAYS_ALLOWED = ("coord/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
 MAX_CRASHES = 3
@@ -81,6 +90,25 @@ def other_run_dirs(ws: Path, monolith: Path | None) -> tuple[str, ...]:
     return tuple(str(d) for d in sorted(found))
 
 
+def warm_resume_domain(spec: TaskSpec) -> str | None:
+    """V9-OPT-2: Compute the strict isolation domain for scoped warm session reuse.
+
+    Returns ``None`` for tasks that MUST stay cold-isolated (e.g. E5 independent audit,
+    exception handler). Cross-variant (v0 vs v1 vs v2) and test-author vs developer (A2 vs C1)
+    never share a domain.
+    """
+    stage = (spec.stage or "").upper()
+    if spec.role == "handler" or stage in ("E5", "E_FULL", "SELECT_WINNER", "E5_CLEANUP"):
+        return None
+    if spec.variant:
+        if stage in ("C1", "C2", "C3"):
+            return f"variant:{spec.variant}:impl"
+        if stage == "D_LOCAL":
+            return f"variant:{spec.variant}:dlocal"
+        return f"task:{spec.id}"
+    return f"task:{spec.id}"
+
+
 class Dispatcher:
     def __init__(
         self,
@@ -100,7 +128,13 @@ class Dispatcher:
         log: Callable[[str], None] = print,
         stop_after: str | None = None,
         no_official_tests: bool = False,
-        idle_timeout_min: float = 35.0,
+        idle_timeout_min: float | None = None,
+        eval_suite_dir: Path | str | None = None,
+        warm_resume: bool | None = None,
+        resume_max_hops: int | None = None,
+        resume_max_input_tokens: int | None = None,
+        stage_idle_timeout_min: dict[str, float] | None = None,
+        async_eval_mode: str | None = None,
     ):
         self.ws = Path(ws).resolve()
         self.coord = self.ws / "coord"
@@ -136,7 +170,31 @@ class Dispatcher:
         self.waiting = False
         self.billing_paused_reason: str | None = None
         self.no_official_tests = bool(no_official_tests)
-        self.idle_timeout_s = max(0.0, float(idle_timeout_min) * 60.0)
+        defaults_cfg = load_defaults()
+        coord_cfg = (defaults_cfg.get("coord_optimization") or {})
+        eval_contract_cfg = (defaults_cfg.get("eval_contract") or {})
+        eff_async_mode = str(async_eval_mode or eval_contract_cfg.get("async_eval_mode", "full_async")).strip().lower()
+        if eff_async_mode not in ("full_async", "sync_only"):
+            raise ValueError(f"Invalid async_eval_mode: {eff_async_mode!r} (expected 'full_async' or 'sync_only')")
+        self.async_eval_mode = eff_async_mode
+        eff_idle_min = (
+            float(idle_timeout_min)
+            if idle_timeout_min is not None
+            else float(coord_cfg.get("default_idle_timeout_min", 35.0))
+        )
+        self.idle_timeout_s = max(0.0, eff_idle_min * 60.0)
+        cfg_stage_idle = {str(k).upper(): float(v) for k, v in (coord_cfg.get("stage_idle_timeout_min") or {}).items()}
+        if stage_idle_timeout_min:
+            cfg_stage_idle.update({str(k).upper(): float(v) for k, v in stage_idle_timeout_min.items()})
+        self.stage_idle_timeout_min = cfg_stage_idle
+        self.eval_suite_dir = Path(eval_suite_dir).resolve() if eval_suite_dir else None
+        self.warm_resume = bool(coord_cfg.get("warm_resume", True)) if warm_resume is None else bool(warm_resume)
+        self.resume_max_hops = int(coord_cfg.get("resume_max_hops", 3)) if resume_max_hops is None else int(resume_max_hops)
+        self.resume_max_input_tokens = (
+            int(coord_cfg.get("resume_max_input_tokens", 120_000))
+            if resume_max_input_tokens is None
+            else int(resume_max_input_tokens)
+        )
         self.foreign_runs = other_run_dirs(self.ws, self.monolith)
 
     def _official_tests_deny_rules(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -164,6 +222,26 @@ class Dispatcher:
             for spec in self.template.tasks:
                 self.board.add_task(spec.to_json(), spec.deps)
             self.events.append("harness", stamp=self.stamp())
+            run_config_path = self.coord / "run_config.json"
+            if self.eval_suite_dir is not None:
+                imported = import_eval_suite(self.eval_suite_dir, self.ws)
+                if imported.get("async_eval_mode") in ("full_async", "sync_only"):
+                    self.async_eval_mode = str(imported["async_eval_mode"])
+            else:
+                imported = None
+            run_config_path.write_text(
+                json.dumps(
+                    {
+                        "async_eval_mode": self.async_eval_mode,
+                        "no_official_tests": self.no_official_tests,
+                        "eval_suite_id": imported["suite_id"] if imported else None,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
             self.events.append(
                 "run_start",
                 ws=str(self.ws),
@@ -172,11 +250,22 @@ class Dispatcher:
                 max_workers=self.max_workers,
                 stop_after=self.stop_after,
                 no_official_tests=self.no_official_tests,
+                async_eval_mode=self.async_eval_mode,
                 max_arch_variants=getattr(self.flow, "max_arch_variants", None),
                 eval_profile=getattr(self.flow, "eval_profile", "adaptive"),
             )
             os.environ["RSI_EVAL_PROFILE"] = str(getattr(self.flow, "eval_profile", "adaptive"))
             self.events.append("tool_baseline", baseline=self.guard.capture())
+            if imported is not None:
+                self.events.append("eval_suite_imported", **imported)
+                for stage_a_id in STAGE_A_TASKS:
+                    if stage_a_id in self.board.tasks():
+                        self.board.claim(stage_a_id, DISPATCHER_ACTOR)
+                        self.board.set_status(stage_a_id, "checking")
+                        self.board.report_gate(stage_a_id, True)
+                        self.board.close(stage_a_id, comment=f"imported from frozen eval suite {imported['suite_id']}")
+                        self.events.append("status", task=stage_a_id, to="closed", reason="eval_suite_imported")
+                self.log(f"imported frozen eval suite '{imported['suite_id']}' ({imported['files_copied']} files); Stage A skipped")
             self.shadow.init()
             self.log(f"new run: {len(self.template.tasks)} tasks on the board")
             return
@@ -186,6 +275,8 @@ class Dispatcher:
             self.monolith = Path(start["monolith"])
         if start and start.get("no_official_tests") and not self.no_official_tests:
             self.no_official_tests = True
+        if start and start.get("async_eval_mode") in ("full_async", "sync_only"):
+            self.async_eval_mode = str(start["async_eval_mode"])
         if (
             start
             and start.get("max_arch_variants") is not None
@@ -348,16 +439,29 @@ class Dispatcher:
         else:
             self._spawn(spec)
 
+    def _idle_timeout_s_for(self, task_id: str) -> float:
+        """V9-OPT-3: Resolve stage-specific silent idle watchdog threshold."""
+        if self.idle_timeout_s <= 0:
+            return 0.0
+        try:
+            stage = (self._spec(task_id).stage or "").upper()
+        except KeyError:
+            stage = ""
+        if stage and stage in self.stage_idle_timeout_min:
+            return max(0.0, float(self.stage_idle_timeout_min[stage]) * 60.0)
+        return self.idle_timeout_s
+
     def _collect(self) -> None:
         for key, handle in list(self.running.items()):
             rc = handle.poll()
             timed_out = rc is None and handle.timed_out()
+            eff_idle_s = self._idle_timeout_s_for(handle.task_id) if handle.kind == "task" else 0.0
             idle_hang = (
                 rc is None
                 and not timed_out
                 and handle.kind == "task"
-                and self.idle_timeout_s > 0
-                and handle.idle_timed_out(self.idle_timeout_s)
+                and eff_idle_s > 0
+                and handle.idle_timed_out(eff_idle_s)
             )
             if rc is None and not timed_out and not idle_hang:
                 continue
@@ -371,14 +475,62 @@ class Dispatcher:
 
     # ------------------------------------------------------------------ starting tasks
 
+    def _resolve_warm_resume(self, spec: TaskSpec) -> tuple[str | None, str | None, str]:
+        """V9-OPT-2: Return ``(domain, resume_session_id, compact_handoff_block)`` for ``spec``."""
+        domain = warm_resume_domain(spec)
+        if not self.warm_resume or domain is None:
+            return None, None, ""
+        # Find the most recent exited attempt in the exact same isolation domain
+        candidates = [
+            e
+            for e in self.events.all()
+            if e.get("type") == "worker_exit"
+            and e.get("resume_domain") == domain
+            and not e.get("crashed")
+        ]
+        if not candidates:
+            return domain, None, ""
+        prev = candidates[-1]
+        prev_hops = int(prev.get("resume_hops") or 0)
+        prev_tokens = int(prev.get("last_input_tokens") or 0)
+        prev_sid = prev.get("session_id") or None
+        can_native = (
+            bool(prev_sid)
+            and prev_hops < self.resume_max_hops
+            and (prev_tokens == 0 or prev_tokens < self.resume_max_input_tokens)
+        )
+        summary = str(prev.get("last_summary") or "").strip()
+        handoff = ""
+        if summary:
+            mode_note = (
+                f"已复用同作用域会话 `{prev_sid}` (hop {prev_hops + 1}/{self.resume_max_hops})"
+                if can_native
+                else "上轮已达到上下文/跳数上限或 CLI 未生成原生快照，已切回干净会话并附带紧凑交接摘要"
+            )
+            handoff = (
+                f"## Warm Resume 交接摘要（域 `{domain}`，来自 `{prev.get('task')} a{prev.get('attempt')}`）\n"
+                f"- 模式：{mode_note}\n"
+                f"- 上轮输入 tokens：{prev_tokens}\n"
+                f"- 上轮收尾摘要：{summary}\n"
+                f"- 提示：优先基于工作区现有合法 Checkpoint 继续增量修改，不要从头重复扫描全部文件。\n"
+            )
+        return domain, (str(prev_sid) if can_native else None), handoff
+
     def _spawn(self, spec: TaskSpec) -> None:
         attempt = self.events.count("spawn", spec.id) + 1
         feedback = [
             {"source": f.get("source"), "text": f.get("text", "")}
             for f in self.events.pending_feedback(spec.id)
         ]
+        resume_domain, resume_sid, handoff_block = self._resolve_warm_resume(spec)
+        if handoff_block:
+            feedback.insert(0, {"source": "warm_resume", "text": handoff_block})
         assert self.monolith is not None
         extra_deny_read, extra_deny_cmds = self._official_tests_deny_rules()
+        short_role = (spec.role or "rsi-developer").removeprefix("rsi-")
+        worker_name = f"{short_role}-{spec.id}-a{attempt}"
+        self.board.claim(spec.id, worker_name)
+        snapshot = self.shadow.snapshot(f"before {spec.id} a{attempt}")
         job = WorkerJob(
             task_id=spec.id,
             attempt=attempt,
@@ -403,9 +555,11 @@ class Dispatcher:
             eval_profile=str(getattr(self.flow, "eval_profile", "adaptive")),
             deny_read=self.foreign_runs + extra_deny_read,
             deny_commands=extra_deny_cmds,
+            resume_session_id=resume_sid,
+            resume_domain=resume_domain,
+            base_snapshot=snapshot,
+            always_allowed=ALWAYS_ALLOWED,
         )
-        self.board.claim(spec.id, job.worker_name)
-        snapshot = self.shadow.snapshot(f"before {spec.id} a{attempt}")
         handle = self.launcher.start(job)
         self.running[spec.id] = handle
         self.events.append(
@@ -419,6 +573,8 @@ class Dispatcher:
             run_dir=str(handle.run_dir),
             snapshot=snapshot,
             feedback_items=len(feedback),
+            resume_domain=resume_domain,
+            resumed_from_session=resume_sid,
         )
         self.log(f"{spec.id}: started {job.worker_name} (pid {handle.pid})")
 
@@ -485,6 +641,21 @@ class Dispatcher:
             n = self.events.crashes(task_id, infra=True) + 1
             wait = INFRA_BACKOFF_S[min(n, len(INFRA_BACKOFF_S)) - 1]
             extra = {**extra, "infra": True, "api_error": (api_error or "")[:300], "retry_after": time.time() + wait}
+        spawn = self.events.last(task_id, "spawn")
+        telemetry = extract_stream_telemetry(handle.run_dir)
+        resume_domain = (spawn or {}).get("resume_domain")
+        resumed_sid = (spawn or {}).get("resumed_from_session")
+        prev_hops = 0
+        if resumed_sid and resume_domain:
+            prev_exits = [
+                e
+                for e in self.events.all()
+                if e.get("type") == "worker_exit"
+                and e.get("resume_domain") == resume_domain
+                and e.get("session_id") == resumed_sid
+            ]
+            if prev_exits:
+                prev_hops = int(prev_exits[-1].get("resume_hops") or 0) + 1
         self.events.append(
             "worker_exit",
             task=task_id,
@@ -494,9 +665,13 @@ class Dispatcher:
             submitted=sub is not None,
             crashed=crashed,
             duration_s=round(time.time() - handle.started),
+            resume_domain=resume_domain,
+            resume_hops=prev_hops,
+            session_id=telemetry["session_id"] or resumed_sid,
+            last_input_tokens=telemetry["last_input_tokens"],
+            last_summary=telemetry["last_summary"],
             **extra,
         )
-        spawn = self.events.last(task_id, "spawn")
         if billing:
             self.board.set_status(task_id, "open", comment="paused on billing/quota error")
             self.billing_paused_reason = (api_error or "billing/quota error")[:300]
@@ -595,13 +770,17 @@ class Dispatcher:
         if outside:
             self.shadow.restore(snapshot, outside)
             shown = [p for _, p in outside]
+            kept_cnt = max(0, len(changes) - len(outside) - len(peer_ignored))
             results.append(
                 CheckResult(
                     "write_scope",
                     False,
-                    f"{len(outside)} out-of-scope changes reverted",
-                    detail={"paths": shown},
-                    relay=f"上一次尝试修改了任务写范围之外的文件，已被自动撤销：{shown}。仅允许写：{list(spec.scope)}。",
+                    f"{len(outside)} out-of-scope changes reverted ({kept_cnt} in-scope checkpoint files kept)",
+                    detail={"paths": shown, "kept_checkpoint_count": kept_cnt},
+                    relay=(
+                        f"上一次尝试修改了任务写范围之外的文件，已被自动撤销：{shown}。"
+                        f"合法写范围内的 {kept_cnt} 个 Checkpoint 文件已保留（无需重写）。仅允许写：{list(spec.scope)}。"
+                    ),
                 )
             )
         else:
@@ -623,7 +802,7 @@ class Dispatcher:
         )
 
         if idle_hang:
-            idle_min = round(self.idle_timeout_s / 60.0, 1)
+            idle_min = round(self._idle_timeout_s_for(spec.id) / 60.0, 1)
             results.append(
                 CheckResult(
                     "finished_in_time",

@@ -146,6 +146,13 @@ class AsyncCanarySpec(BaseModel):
             "Prefer point lookup by extracted ID; if polling a bounded view, keep total canary_rps <= 0.5."
         ),
     )
+    requires_external_network: bool = Field(
+        default=False,
+        description=(
+            "V10.2: True if completing this async canary requires public internet / external scraping (e.g. Chromium or favicon fetch). "
+            "Under full_async, at least one canary must be deterministic and internal (requires_external_network=False)."
+        ),
+    )
 
     @model_validator(mode="after")
     def _validate_poll_expectations(self) -> "AsyncCanarySpec":
@@ -218,6 +225,21 @@ class BaselineSpec(BaseModel):
     app_log_level: str = "INFO"
     app_concurrency_config: dict[str, Any] = Field(default_factory=dict)
     db_rightsize_status: Literal["initial", "verified_right_sized", "db_bound", "unchanged"] = "initial"
+    background_worker_mode: Literal[
+        "in_process",
+        "external_queue",
+        "db_leader_lock",
+        "disabled_sync_only",
+        "none",
+    ] = Field(
+        default="none",
+        description=(
+            "V10.2: How M-asg runs background/async workers. Prefer db_leader_lock (e.g. PG advisory lock, $0 extra F_m) "
+            "when native queue is local/file-based; use external_queue when app natively uses an external broker or single-leader bottlenecks. "
+            "disabled_sync_only is forbidden under full_async."
+        ),
+    )
+    background_worker_note: str = ""
 
 
 class CategorySloEntry(BaseModel):
@@ -309,6 +331,14 @@ class UnitOptionCandidate(BaseModel):
     rds_proxy: bool = False
     storage: Literal["s3", "efs", "lambda_tmp", "ebs", "none"] = "none"
     externalized_state_store: Literal["primary_db", "elasticache", "dynamodb_state", "none"] = "none"
+    service_group: str | None = Field(
+        default=None,
+        description=(
+            "V10-OPT-1: Optional shared deployment/runtime service group (e.g. 'core-api'). "
+            "Same-runtime/same-DB Fargate units sharing a service_group deploy as 1 container service "
+            "(optional sidecar worker) and incur 1 Fargate task floor instead of N."
+        ),
+    )
     tier: TierLabel = "preferred"
     rank: int = 1
     seed_ids: list[str] = Field(default_factory=list)
@@ -359,11 +389,21 @@ class DArchCandidateSpec(BaseModel):
     description: str
     target_units: list[str] = Field(default_factory=list)
     replacement_summary: dict[str, Any] = Field(default_factory=dict)
-    source_reason: Literal["o8_secondary_scenario", "b2_tied_candidate", "b4_soft_conflict", "h5_data_candidate"]
+    source_reason: Literal[
+        "o8_secondary_scenario",
+        "b2_tied_candidate",
+        "b4_soft_conflict",
+        "h5_data_candidate",
+        "d_arch_compose",
+    ]
     seed_ids: list[str] = Field(default_factory=list)
     priority: int = Field(default=99, ge=1)  # 1 = highest priority (B-OPT-1)
     depends_on_variant: str | None = None    # causal prerequisite variant_id (e.g. v2 depends on v4)
     expected_f_n_delta_hourly_usd: float | None = None
+    conflicts_with: list[str] = Field(
+        default_factory=list,
+        description="V10.3: Optional variant_ids that cannot be orthogonally composed with this candidate (e.g. two mutually exclusive DB engines).",
+    )
 
 
 class CostStructurePreview(BaseModel):

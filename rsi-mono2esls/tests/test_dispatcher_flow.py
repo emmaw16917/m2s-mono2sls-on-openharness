@@ -147,12 +147,12 @@ def test_full_ae_pipeline_with_rollbacks_and_symmetric_d_arch_d_local(tmp_path: 
         launcher=launcher,
         guard=_FastGuard(),  # type: ignore[arg-type]
         stamp=lambda: {"test": True},
-        poll_s=0.02,
+        poll_s=0.05,
         handler=False,
         log=logs.append,
     )
 
-    rc = dispatcher.run(max_cycles=400)
+    rc = dispatcher.run(max_cycles=1200)
     assert rc == EXIT_DONE, f"Dispatcher did not finish cleanly (rc={rc}):\n" + "\n".join(logs[-30:])
 
     # 1. Every static and dynamically mounted task on the br board is closed
@@ -168,7 +168,7 @@ def test_full_ae_pipeline_with_rollbacks_and_symmetric_d_arch_d_local(tmp_path: 
     # 3. Verify D_LOCAL_v0 & D_LOCAL_v1 both ran 3 rounds (1 kept + 2 non-improving early stop) and rolled back unkept edits
     assert dispatcher.events.count("spawn", "D_LOCAL_v0") == 3
     assert dispatcher.events.count("spawn", "D_LOCAL_v1") == 3
-    assert (ws / "output" / "repo" / "services" / "tuning_v1.txt").read_text(encoding="utf-8") == "tuned_attempt_1"
+    assert (ws / "output" / "repo-v1" / "services" / "tuning_v1.txt").read_text(encoding="utf-8") == "tuned_attempt_1"
 
     # 4. Verify v2 C3 failure was isolated while v1 won fairly on tuned-vs-tuned!
     assert (ws / "eval" / "variants" / "v2-infeasible.json").is_file()
