@@ -201,3 +201,52 @@ def test_check_a3_baseline_blocks_on_disk_db_for_scalable_masg(tmp_path: Path) -
         encoding="utf-8",
     )
     assert check_a3_baseline(tmp_path).ok is True
+
+
+def test_wait_for_asg_healthy_and_skip_warmup_forwarding() -> None:
+    from unittest.mock import patch
+
+    from rsi_mono2esls.aws_ops.bench_driver import run_standard_load_point, wait_for_asg_healthy
+
+    seq = iter([
+        {"in_service_healthy": 1, "desired": 2, "total_instances": 2, "target_healthy": 1},
+        {"in_service_healthy": 2, "desired": 2, "total_instances": 2, "target_healthy": 1},
+        {"in_service_healthy": 2, "desired": 2, "total_instances": 2, "target_healthy": 2},
+    ])
+    ok_res = wait_for_asg_healthy("fake-asg", min_healthy=2, timeout_s=5.0, poll_s=0.0, probe_fn=lambda: next(seq))
+    assert ok_res["ok"] is True and ok_res["timed_out"] is False and ok_res["target_healthy"] == 2
+
+    # DB-bound timeout never raises
+    to_res = wait_for_asg_healthy(
+        "fake-asg",
+        min_healthy=2,
+        timeout_s=0.01,
+        poll_s=0.0,
+        probe_fn=lambda: {"in_service_healthy": 1, "desired": 1, "total_instances": 1, "target_healthy": 1},
+    )
+    assert to_res["ok"] is False and to_res["timed_out"] is True and to_res["in_service_healthy"] == 1
+
+    # Verify run_standard_load_point calls asg_waiter and forwards skip_warmup_slices
+    waited: list[tuple[str, int]] = []
+    seen_warmup: list[int] = []
+
+    def _fake_adaptive(**kwargs):
+        seen_warmup.append(int(kwargs.get("skip_warmup_slices", -1)))
+        return {"total_sent": 100, "elapsed_s": 60.0, "achieved_total_rps": 1.67, "categories": {}}
+
+    with patch("rsi_mono2esls.aws_ops.bench_driver.run_adaptive_steady_load", side_effect=_fake_adaptive):
+        pt = run_standard_load_point(
+            run_tag="t",
+            point_label="L6_15x",
+            base_url="http://example.invalid",
+            target_rps=100.0,
+            scenarios=[{"category_id": "browse", "weight": 1.0, "method": "GET", "path": "/"}],
+            adaptive=True,
+            skip_warmup_slices=1,
+            asg_name="fake-asg",
+            min_healthy_instances=2,
+            asg_waiter=lambda name, n: (waited.append((name, n)) or {"ok": True, "in_service_healthy": n}),
+        )
+    assert waited == [("fake-asg", 2)]
+    assert seen_warmup == [1]
+    assert pt["asg_scale_readiness"]["ok"] is True

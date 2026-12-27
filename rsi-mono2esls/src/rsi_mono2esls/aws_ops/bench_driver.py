@@ -9,6 +9,7 @@ import concurrent.futures
 import json
 import os
 import subprocess
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -98,6 +99,85 @@ def _padded_utc_window(raw_load: dict[str, Any], pad_s: int = 60) -> tuple[str |
         return str(ws_s), str(we_s)
 
 
+def wait_for_asg_healthy(
+    asg_name: str,
+    *,
+    min_healthy: int = 2,
+    region: str = "us-east-1",
+    timeout_s: float = 360.0,
+    poll_s: float = 15.0,
+    probe_fn: Callable[[], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """V10.1-STAGE-A: Wait until ASG (and attached ALB target groups) reach >= min_healthy & settled.
+
+    Never raises on timeout so DB-bound apps that cannot hit the CPU scale-out threshold still record
+    their honest observed ``in_service_healthy`` count.
+    """
+    def _default_probe() -> dict[str, Any]:
+        import boto3
+
+        asg_cli = boto3.client("autoscaling", region_name=region)
+        groups = asg_cli.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name]).get("AutoScalingGroups") or []
+        if not groups:
+            return {"in_service_healthy": 0, "desired": 0, "total_instances": 0, "target_healthy": None}
+        g = groups[0]
+        instances = g.get("Instances") or []
+        in_svc_healthy = sum(
+            1
+            for inst in instances
+            if inst.get("LifecycleState") == "InService" and inst.get("HealthStatus") == "Healthy"
+        )
+        desired = int(g.get("DesiredCapacity", 0))
+        tg_arns = list(g.get("TargetGroupARNs") or [])
+        target_healthy: int | None = None
+        if tg_arns:
+            elb = boto3.client("elbv2", region_name=region)
+            counts: list[int] = []
+            for arn in tg_arns:
+                desc = elb.describe_target_health(TargetGroupArn=arn).get("TargetHealthDescriptions") or []
+                counts.append(sum(1 for d in desc if (d.get("TargetHealth") or {}).get("State") == "healthy"))
+            target_healthy = min(counts) if counts else 0
+        return {
+            "in_service_healthy": in_svc_healthy,
+            "desired": desired,
+            "total_instances": len(instances),
+            "target_healthy": target_healthy,
+        }
+
+    fn = probe_fn or _default_probe
+    start = time.monotonic()
+    last: dict[str, Any] = {"in_service_healthy": 0, "desired": 0, "total_instances": 0, "target_healthy": None}
+    while True:
+        last = dict(fn())
+        in_svc = int(last.get("in_service_healthy", 0))
+        desired = int(last.get("desired", 0))
+        total_inst = int(last.get("total_instances", in_svc))
+        tg_ok = last.get("target_healthy") is None or int(last["target_healthy"]) >= min_healthy
+        settled = total_inst == desired and in_svc == desired
+        if in_svc >= min_healthy and tg_ok and settled:
+            return {
+                "ok": True,
+                "timed_out": False,
+                "settled": True,
+                "min_healthy_required": int(min_healthy),
+                "elapsed_s": round(time.monotonic() - start, 2),
+                **last,
+            }
+        elapsed = time.monotonic() - start
+        if elapsed >= timeout_s:
+            return {
+                "ok": False,
+                "timed_out": True,
+                "settled": settled,
+                "min_healthy_required": int(min_healthy),
+                "elapsed_s": round(elapsed, 2),
+                **last,
+            }
+        sleep_for = min(max(0.0, poll_s), max(0.0, timeout_s - elapsed))
+        if sleep_for > 0:
+            time.sleep(sleep_for)
+
+
 def run_standard_load_point(
     *,
     run_tag: str,
@@ -109,6 +189,10 @@ def run_standard_load_point(
     region: str = "us-east-1",
     duration_s: float = 60.0,
     adaptive: bool = False,
+    skip_warmup_slices: int = 0,
+    min_healthy_instances: int | None = None,
+    scale_wait_timeout_s: float = 360.0,
+    asg_waiter: Callable[[str, int], dict[str, Any]] | None = None,
     burst_baseline_rps: float | None = None,
     burst_canary_duration_s: float | None = None,
     min_samples_per_category: int | None = None,
@@ -149,6 +233,18 @@ def run_standard_load_point(
         else float(duration_s)
     )
 
+    scale_readiness: dict[str, Any] | None = None
+    if min_healthy_instances is not None and min_healthy_instances > 0 and (asg_name or asg_waiter):
+        if asg_waiter is not None:
+            scale_readiness = asg_waiter(asg_name or "", int(min_healthy_instances))
+        else:
+            scale_readiness = wait_for_asg_healthy(
+                str(asg_name),
+                min_healthy=int(min_healthy_instances),
+                region=region,
+                timeout_s=float(scale_wait_timeout_s),
+            )
+
     def _exec_main_load() -> dict[str, Any]:
         if load_runner is not None:
             return load_runner(point_label, target_rps, duration_s, active_scenarios)
@@ -169,6 +265,7 @@ def run_standard_load_point(
                 scenarios=active_scenarios,
                 region=region,
                 min_samples_per_category=min_samples_per_category or 200,
+                skip_warmup_slices=max(0, int(skip_warmup_slices)),
             )
         return run_in_region_open_loop_load(
             run_tag=run_tag,
@@ -213,6 +310,8 @@ def run_standard_load_point(
         "target_rps": target_rps,
         "load": raw,
     }
+    if scale_readiness is not None:
+        result["asg_scale_readiness"] = scale_readiness
     if canary_res is not None:
         result["async_canary"] = canary_res
         result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
@@ -264,6 +363,10 @@ def run_bench_sweep(
     region: str = "us-east-1",
     duration_s: float = 60.0,
     adaptive: bool = False,
+    skip_warmup_slices: int = 0,
+    min_healthy_by_point: dict[str, int] | None = None,
+    scale_wait_timeout_s: float = 360.0,
+    asg_waiter: Callable[[str, int], dict[str, Any]] | None = None,
     burst_canary_duration_s: float | None = None,
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
@@ -315,6 +418,10 @@ def run_bench_sweep(
             region=region,
             duration_s=duration_s,
             adaptive=adaptive,
+            skip_warmup_slices=skip_warmup_slices,
+            min_healthy_instances=(min_healthy_by_point or {}).get(label),
+            scale_wait_timeout_s=scale_wait_timeout_s,
+            asg_waiter=asg_waiter,
             burst_canary_duration_s=burst_canary_duration_s,
             min_samples_per_category=min_samples_per_category,
             canary_specs=canary_specs,

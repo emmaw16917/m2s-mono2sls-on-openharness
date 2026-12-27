@@ -157,6 +157,9 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         raw_c = json.loads(Path(args.canary_specs).read_text(encoding="utf-8"))
         canary_specs = raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
 
+    min_healthy_l6 = int(getattr(args, "min_healthy_l6", 0) or 0)
+    min_healthy_map = {"L6_15x": min_healthy_l6, "L6_20x": min_healthy_l6} if min_healthy_l6 > 0 else None
+
     res = run_bench_sweep(
         run_tag=ws.name,
         base_url=args.base_url,
@@ -167,6 +170,9 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         region=args.region,
         duration_s=args.duration_s,
         adaptive=args.adaptive,
+        skip_warmup_slices=int(getattr(args, "skip_warmup_slices", 0) or 0),
+        min_healthy_by_point=min_healthy_map,
+        scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 360.0)),
         min_samples_per_category=args.min_samples if args.min_samples > 0 else None,
         canary_specs=canary_specs,
         reset_cmd=args.reset_cmd or None,
@@ -276,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
     p_sweep.add_argument("--adaptive", action="store_true")
+    p_sweep.add_argument("--skip-warmup-slices", type=int, default=0, help="V10.1-STAGE-A: Discard N initial 60s warmup slices in adaptive mode")
+    p_sweep.add_argument("--min-healthy-l6", type=int, default=0, help="V10.1-STAGE-A: Wait until ASG/ALB has >= N healthy instances before measuring L6_15x/L6_20x")
+    p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=360.0, help="Max seconds to wait for ASG scale-out readiness")
     p_sweep.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
     p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
     p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
