@@ -74,6 +74,7 @@ stage_d_controls:
   d_local_max_rounds_per_variant: 5    # 每个架构变体对称最多 5 轮
   d_local_early_stop_rounds: 2         # 连续 2 轮无有效改进即停
   d_arch_max_variants: 2               # 单应用最多尝试 2 个替代架构变体
+  d_arch_enable_compose: true          # V10.3: Round 1 出现 >=2 个正交且实测正收益的原子变体时自动合成 1 个叠加变体 A+B
   early_d_arch_on_structural_floor: true  # V10-OPT-2: 当 v0 结构性 F_n >= F_m 时跳过无效 5 轮 D_LOCAL_v0，直接早切 D-arch
   parallel_d_arch_isolated_repo: true     # V10-OPT-3: 每个 D-arch 变体使用独立 output/repo-<VARIANT>/ 并行执行
   winner_cost_tie_band: 0.05           # 单位成本差 < 5% 时取瓶颈 p99 更低者

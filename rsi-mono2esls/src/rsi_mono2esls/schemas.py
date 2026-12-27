@@ -376,11 +376,21 @@ class DArchCandidateSpec(BaseModel):
     description: str
     target_units: list[str] = Field(default_factory=list)
     replacement_summary: dict[str, Any] = Field(default_factory=dict)
-    source_reason: Literal["o8_secondary_scenario", "b2_tied_candidate", "b4_soft_conflict", "h5_data_candidate"]
+    source_reason: Literal[
+        "o8_secondary_scenario",
+        "b2_tied_candidate",
+        "b4_soft_conflict",
+        "h5_data_candidate",
+        "d_arch_compose",
+    ]
     seed_ids: list[str] = Field(default_factory=list)
     priority: int = Field(default=99, ge=1)  # 1 = highest priority (B-OPT-1)
     depends_on_variant: str | None = None    # causal prerequisite variant_id (e.g. v2 depends on v4)
     expected_f_n_delta_hourly_usd: float | None = None
+    conflicts_with: list[str] = Field(
+        default_factory=list,
+        description="V10.3: Optional variant_ids that cannot be orthogonally composed with this candidate (e.g. two mutually exclusive DB engines).",
+    )
 
 
 class CostStructurePreview(BaseModel):
