@@ -286,3 +286,56 @@ def test_submit_task_preflight_catches_bom_and_missing_artifact(tmp_path: Path, 
     assert resp["ok"] is False
     assert resp["preflight_failed"] is True
     assert not (coord / "submissions" / "A1-a1.json").exists()
+
+
+def test_submit_task_preflight_catches_out_of_scope_read_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from rsi_mono2esls.coord.snapshot import Shadow
+
+    ws = tmp_path / "ws"
+    coord = ws / "coord"
+    (ws / "tests" / "functional").mkdir(parents=True)
+    (ws / "loadtest" / "rendered").mkdir(parents=True)
+    (ws / "tests" / "functional" / "run_tests.py").write_text("# frozen\n", encoding="utf-8")
+
+    shadow = Shadow(ws)
+    base = shadow.snapshot("before A4 a1")
+
+    # Worker accidentally writes a relative JSON report inside tests/functional/
+    stray = ws / "tests" / "functional" / "loadtest" / "rendered" / "a4d_golden.json"
+    stray.parent.mkdir(parents=True, exist_ok=True)
+    stray.write_text('{"ok": true}', encoding="utf-8")
+    # Plus an in-scope file
+    (ws / "loadtest" / "rendered" / "ok.json").write_text('{"ok": true}', encoding="utf-8")
+
+    # preview_changes must be read-only (HEAD unchanged)
+    preview = shadow.preview_changes(base)
+    assert ("A", "tests/functional/loadtest/rendered/a4d_golden.json") in preview
+    assert shadow._git("rev-parse", "HEAD").strip() == base
+
+    job = WorkerJob(
+        task_id="A4",
+        attempt=1,
+        role="rsi-benchmarker",
+        ws=ws,
+        coord_dir=coord,
+        system_prompt="sys",
+        prompt="p",
+        scope=("loadtest/rendered/**", "storage/stage_reports/A4.json"),
+        max_turns=10,
+        timeout_s=60,
+        base_snapshot=base,
+        always_allowed=("coord/**",),
+    )
+    for k, v in job.env().items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("RSI_DISABLE_SUBMIT_PREFLIGHT", raising=False)
+
+    issues = preflight_submission(ws, "A4")
+    ws_issue = [i for i in issues if i["check"] == "write_scope"]
+    assert len(ws_issue) == 1
+    assert "a4d_golden.json" in ws_issue[0]["summary"]
+
+    # After worker deletes the stray file in-session, write_scope preflight passes
+    stray.unlink()
+    issues_after = preflight_submission(ws, "A4")
+    assert not any(i["check"] == "write_scope" for i in issues_after)

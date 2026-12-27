@@ -490,6 +490,10 @@ class Dispatcher:
             feedback.insert(0, {"source": "warm_resume", "text": handoff_block})
         assert self.monolith is not None
         extra_deny_read, extra_deny_cmds = self._official_tests_deny_rules()
+        short_role = (spec.role or "rsi-developer").removeprefix("rsi-")
+        worker_name = f"{short_role}-{spec.id}-a{attempt}"
+        self.board.claim(spec.id, worker_name)
+        snapshot = self.shadow.snapshot(f"before {spec.id} a{attempt}")
         job = WorkerJob(
             task_id=spec.id,
             attempt=attempt,
@@ -514,9 +518,9 @@ class Dispatcher:
             deny_commands=extra_deny_cmds,
             resume_session_id=resume_sid,
             resume_domain=resume_domain,
+            base_snapshot=snapshot,
+            always_allowed=ALWAYS_ALLOWED,
         )
-        self.board.claim(spec.id, job.worker_name)
-        snapshot = self.shadow.snapshot(f"before {spec.id} a{attempt}")
         handle = self.launcher.start(job)
         self.running[spec.id] = handle
         self.events.append(

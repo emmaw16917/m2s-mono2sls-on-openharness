@@ -119,11 +119,64 @@ def _task_check_names(task_id: str) -> list[str]:
     return []
 
 
+def _check_write_scope_preflight(ws: Path, task_id: str) -> list[str]:
+    """V10.1-OPT: Read-only preflight check for out-of-scope edits before exiting session."""
+    base_snapshot = os.environ.get("RSI_BASE_SNAPSHOT", "").strip()
+    scope_json = os.environ.get("RSI_TASK_SCOPE_JSON", "").strip()
+    if not base_snapshot or not scope_json:
+        return []
+    try:
+        from rsi_mono2esls.coord.board import TaskBoard
+        from rsi_mono2esls.coord.snapshot import Shadow
+        from rsi_mono2esls.coord.template import in_scope
+
+        scope = tuple(json.loads(scope_json))
+        always_json = os.environ.get("RSI_ALWAYS_ALLOWED_JSON", "").strip()
+        always_allowed = (
+            tuple(json.loads(always_json))
+            if always_json
+            else ("coord/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
+        )
+        coord_env = os.environ.get("RSI_COORD_DIR", "").strip()
+        peer_scopes: list[str] = []
+        if coord_env and Path(coord_env).is_dir():
+            board = TaskBoard(Path(coord_env))
+            if board.exists():
+                for tid, info in board.tasks().items():
+                    if tid == task_id:
+                        continue
+                    if info.get("status") in ("claimed", "in_progress", "checking"):
+                        spec_obj = info.get("spec") or {}
+                        peer_scopes.extend(spec_obj.get("scope") or ())
+        changes = Shadow(ws).preview_changes(base_snapshot)
+        outside = [
+            rel
+            for _, rel in changes
+            if not in_scope(rel, scope)
+            and not in_scope(rel, always_allowed)
+            and not (bool(peer_scopes) and in_scope(rel, tuple(peer_scopes)))
+        ]
+        return outside
+    except Exception:
+        return []
+
+
 def preflight_submission(ws: Path, task_id: str) -> list[dict[str, str]]:
-    """V9-OPT-3: Run fast deterministic checks inside submit_task so workers fix issues in-session."""
+    """V9-OPT-3 / V10.1-OPT: Run fast deterministic checks inside submit_task so workers fix issues in-session."""
     from rsi_mono2esls.coord.checks import CHECKS, resolve_check
 
     issues: list[dict[str, str]] = []
+    outside = _check_write_scope_preflight(ws, task_id)
+    if outside:
+        scope_hint = os.environ.get("RSI_TASK_SCOPE_JSON", "[]")
+        issues.append({
+            "check": "write_scope",
+            "summary": f"Out-of-scope files modified/created: {outside[:12]}",
+            "fix": (
+                f"Move or delete these out-of-scope files before calling submit_task again "
+                f"(allowed scope: {scope_hint}). Check whether a helper script resolved a relative --json-out against its script dir instead of cwd."
+            ),
+        })
     bom_files = _check_json_bom_in_scope(ws, task_id)
     if bom_files:
         issues.append({

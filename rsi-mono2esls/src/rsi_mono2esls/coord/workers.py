@@ -40,6 +40,8 @@ class WorkerJob:
     deny_commands: tuple[str, ...] = ()
     resume_session_id: str | None = None
     resume_domain: str | None = None
+    base_snapshot: str = ""
+    always_allowed: tuple[str, ...] = ()
 
     @property
     def run_dir(self) -> Path:
@@ -51,6 +53,15 @@ class WorkerJob:
         return f"{short}-{self.task_id}-a{self.attempt}"
 
     def env(self) -> dict[str, str]:
+        import json as _json
+
+        extra: dict[str, str] = {}
+        if self.base_snapshot:
+            extra["RSI_BASE_SNAPSHOT"] = self.base_snapshot
+        if self.scope:
+            extra["RSI_TASK_SCOPE_JSON"] = _json.dumps(list(self.scope), ensure_ascii=False)
+        if self.always_allowed:
+            extra["RSI_ALWAYS_ALLOWED_JSON"] = _json.dumps(list(self.always_allowed), ensure_ascii=False)
         return {
             "RSI_WORKSPACE": str(self.ws),
             "RSI_COORD_DIR": str(self.coord_dir),
@@ -59,6 +70,7 @@ class WorkerJob:
             "RSI_ROLE": self.role,
             "RSI_VARIANT": self.variant,
             "PYTHONUTF8": "1",
+            **extra,
         }
 
 
