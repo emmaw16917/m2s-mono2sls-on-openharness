@@ -24,8 +24,8 @@ model: inherit
    - 调用 `next_rmax_probe_tool` 做“指数扩张 + 二分搜索”（每档先 warmup 再采样，同时记录 `cpu_1m_pct`、`mem_free_ratio_1m`、`db_cpu_1m_pct`），收敛真实 SLO-valid `R_max`；
    - 调用 `fit_calibration_tool(..., calibration_mode="slo_relative", concurrency_config_json=..., current_db_class=...)` 生成 `WS/storage/calibration_report.json`：
      - 若返回 `early_wall_detected=True`（如 App CPU < 45% 且 DB/Mem/IO 均闲却报错），**严禁冻结**，必须先回炉排查并发槽/连接池/锁竞争并重标；
-     - 若 `db_rightsize_recommendation.status == "candidate_downgrade"`（R_max 下 DB CPU < 25%），先降一档非突发 DB 并在同一 `R_max` 下复验 SLO 不退化，再更新基线规格与小时成本（或至少如实记录 `db_rightsize_recommendation`）；
-   - 恢复 `M-asg`（`min=1, max>=4`），跑 `L0–L6` 及突发代表点并归档基线数据至 `WS/eval/masg_baseline/`（区分稳态与扩容/冷启动 p99）；
+     - 若 `db_rightsize_recommendation.action == "upgrade_and_recalibrate"`（1x R_max 下 DB CPU >= 65%），升档至 `recommended_db_class`（如 `db.r6g.large`）并重标；低 DB CPU 仅记录为敏感性备注，**严禁**按 `k*R_max` 循环改写主基线 DB；
+   - 恢复 `M-asg`（`min=1, max>=4`），跑 `L0–L6` 及突发代表点并归档基线数据至 `WS/eval/masg_baseline/`：**`L0–L5` 与 `BURST` 用 45–60s 窗口（`BURST` 刻意从 1 台冷扩测滞后）；`L6_15x` / `L6_20x` 在 CPU 瓶颈应用上须先预热/等待 ASG 扩出 >= 2 台 `InService` 后再采稳态窗口**（若 `db_bound` 摸不到 70% CPU 则如实记录 `instances_in_service`）；
    - **重要控费纪律（§4.1 A4）**：`M-asg` 全量基线数据归档确认无误后，立即执行 `npx cdk destroy --force`（或 CloudFormation 删除栈）释放单体 EC2/ALB 常驻计算资源！
 2. **C3（部署后功能等价硬门槛）**：
    - 对 `C2` 刚部署的改版栈真实端点运行 `WS/tests/functional/` 全量功能契约测试（验证 H3 路径与响应契约、H7 JWT/认证语义、数据读写一致性）；

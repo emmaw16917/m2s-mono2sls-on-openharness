@@ -316,40 +316,60 @@ def evaluate_db_rightsize(
     idle_threshold_pct: float = 25.0,
     busy_threshold_pct: float = 65.0,
 ) -> dict[str, Any]:
-    """V10-STAGE-A: Two-step wide-DB calibrate -> downgrade check (avoids overprovisioned DB baselines)."""
+    """V10.1-STAGE-A: Non-circular DB check with symmetric default ladder (low -> high).
+
+    - Primary baseline rule: start from symmetric ``db.m6g.large`` (2 vCPU / 8 GiB, matching m7g.large).
+      Upgrade to ``db.r6g.large`` ONLY if 1x R_max hits ``db_cpu >= busy_threshold_pct``.
+    - Diagnostic sensitivity note only: low DB CPU reports headroom for low-load sensitivity analysis
+      (never rewrites the primary M-asg baseline using an arbitrary ``k * R_max`` target).
+    """
     cls = (current_db_class or "").strip()
-    seq = ladder or ["db.r6g.large", "db.m6g.large"]
+    seq = ladder or ["db.m6g.large", "db.r6g.large"]
     if db_cpu_at_rmax_pct >= busy_threshold_pct:
+        rec = cls
+        action = "keep_or_upsize"
+        if cls in seq and seq.index(cls) + 1 < len(seq):
+            rec = seq[seq.index(cls) + 1]
+            action = "upgrade_and_recalibrate"
         return {
-            "action": "keep_or_upsize",
+            "role": "upgrade_gate",
+            "changes_primary_baseline": action == "upgrade_and_recalibrate",
+            "action": action,
             "status": "db_bound",
             "current_db_class": cls,
-            "recommended_db_class": cls,
+            "recommended_db_class": rec,
             "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
-            "reason": f"DB CPU {db_cpu_at_rmax_pct:.1f}% >= {busy_threshold_pct:.0f}% at R_max; DB is genuinely needed.",
+            "reason": (
+                f"DB CPU {db_cpu_at_rmax_pct:.1f}% >= {busy_threshold_pct:.0f}% at 1x R_max; "
+                f"DB is genuinely saturated (recommended: {rec})."
+            ),
         }
-    if db_cpu_at_rmax_pct < idle_threshold_pct and cls in seq:
-        idx = seq.index(cls)
-        if idx + 1 < len(seq):
-            nxt = seq[idx + 1]
-            return {
-                "action": "downgrade_and_reverify",
-                "status": "candidate_downgrade",
-                "current_db_class": cls,
-                "recommended_db_class": nxt,
-                "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
-                "reason": (
-                    f"DB CPU {db_cpu_at_rmax_pct:.1f}% < {idle_threshold_pct:.0f}% at R_max; "
-                    f"step down to {nxt} and re-verify SLO at R_max to avoid overprovisioned baseline cost."
-                ),
-            }
+    if db_cpu_at_rmax_pct < idle_threshold_pct:
+        note_target = seq[seq.index(cls) - 1] if cls in seq and seq.index(cls) > 0 else "smaller_sensitivity_tier"
+        return {
+            "role": "diagnostic_sensitivity_only",
+            "changes_primary_baseline": False,
+            "action": "keep_primary_record_sensitivity",
+            "status": "low_util_sensitivity",
+            "current_db_class": cls,
+            "recommended_db_class": cls,
+            "sensitivity_reference_class": note_target,
+            "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
+            "reason": (
+                f"DB CPU {db_cpu_at_rmax_pct:.1f}% < {idle_threshold_pct:.0f}% at 1x R_max. "
+                f"Keep {cls} fixed as the non-circular M-asg primary baseline; report {note_target} "
+                "only as a low-load sensitivity line (do not downsize primary baseline via k*R_max)."
+            ),
+        }
     return {
+        "role": "diagnostic_sensitivity_only",
+        "changes_primary_baseline": False,
         "action": "keep",
-        "status": "at_floor" if cls in seq and seq.index(cls) == len(seq) - 1 else "healthy",
+        "status": "healthy",
         "current_db_class": cls,
         "recommended_db_class": cls,
         "db_cpu_at_rmax_pct": round(db_cpu_at_rmax_pct, 2),
-        "reason": f"DB CPU {db_cpu_at_rmax_pct:.1f}% is in healthy/floor range for {cls}.",
+        "reason": f"DB CPU {db_cpu_at_rmax_pct:.1f}% is in healthy range for {cls}.",
     }
 
 
@@ -473,7 +493,7 @@ def fit_calibration(
         db_rightsize_rec = evaluate_db_rightsize(
             current_db_class,
             db_cpu_at_rmax,
-            ladder=list(cal_cfg.get("db_class_ladder", ["db.r6g.large", "db.m6g.large"])),
+            ladder=list(cal_cfg.get("db_class_ladder", ["db.m6g.large", "db.r6g.large"])),
             idle_threshold_pct=float(cal_cfg.get("db_rightsize_idle_cpu_pct", 25.0)),
             busy_threshold_pct=float(cal_cfg.get("db_rightsize_busy_cpu_pct", 65.0)),
         )

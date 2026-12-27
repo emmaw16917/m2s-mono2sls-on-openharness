@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from rsi_mono2esls.coord.checks import check_a4_calibration
+from rsi_mono2esls.coord.checks import check_a3_baseline, check_a4_calibration
 from rsi_mono2esls.metrics.calibration import (
     StepObservation,
     diagnose_early_wall,
@@ -94,12 +94,12 @@ def test_detects_linkding_early_wall_and_blocks_a4_gate(tmp_path: Path) -> None:
         steps, wl, monolith_hourly_fixed_cost_usd=0.3663,
         calibration_mode="slo_relative",
         concurrency_config={"processes": 2, "threads": 2},
-        current_db_class="db.r6g.large",
+        current_db_class="db.m6g.large",
     )
     assert rep.early_wall_detected is True
     assert rep.bottleneck_resource == "concurrency_or_lock_capped"
-    assert rep.db_rightsize_recommendation["status"] == "candidate_downgrade"
-    assert rep.db_rightsize_recommendation["recommended_db_class"] == "db.m6g.large"
+    assert rep.db_rightsize_recommendation["status"] == "low_util_sensitivity"
+    assert rep.db_rightsize_recommendation["changes_primary_baseline"] is False
 
     (tmp_path / "storage").mkdir()
     (tmp_path / "storage" / "calibration_report.json").write_text(
@@ -146,6 +146,58 @@ def test_slo_relative_mode_anchors_to_measured_rmax_without_extrapolation() -> N
 
 
 def test_evaluate_db_rightsize_cases() -> None:
-    assert evaluate_db_rightsize("db.r6g.large", 18.0)["recommended_db_class"] == "db.m6g.large"
-    assert evaluate_db_rightsize("db.m6g.large", 18.0)["status"] == "at_floor"
-    assert evaluate_db_rightsize("db.r6g.large", 72.0)["status"] == "db_bound"
+    low = evaluate_db_rightsize("db.m6g.large", 18.0)
+    assert low["status"] == "low_util_sensitivity"
+    assert low["changes_primary_baseline"] is False
+    assert low["recommended_db_class"] == "db.m6g.large"
+
+    high = evaluate_db_rightsize("db.m6g.large", 72.0)
+    assert high["status"] == "db_bound"
+    assert high["action"] == "upgrade_and_recalibrate"
+    assert high["recommended_db_class"] == "db.r6g.large"
+
+    top = evaluate_db_rightsize("db.r6g.large", 72.0)
+    assert top["status"] == "db_bound"
+    assert top["recommended_db_class"] == "db.r6g.large"
+
+
+def test_check_a3_baseline_blocks_on_disk_db_for_scalable_masg(tmp_path: Path) -> None:
+    st = tmp_path / "storage"
+    infra = tmp_path / "baseline_infra"
+    st.mkdir()
+    infra.mkdir()
+
+    # Scalable M-asg (asgMax=4) + sqlite-on-host -> MUST fail
+    (infra / "cdk.json").write_text(json.dumps({"context": {"asgMax": 4}}), encoding="utf-8")
+    (st / "baseline_spec.json").write_text(
+        json.dumps({"instance_type": "m7g.large", "db_engine": "sqlite-on-host", "db_instance_class": "none"}),
+        encoding="utf-8",
+    )
+    assert check_a3_baseline(tmp_path).ok is False
+
+    # Scalable M-asg + managed RDS PostgreSQL (symmetric db.m6g.large) -> PASS
+    (st / "baseline_spec.json").write_text(
+        json.dumps({"instance_type": "m7g.large", "db_engine": "rds-postgresql", "db_instance_class": "db.m6g.large"}),
+        encoding="utf-8",
+    )
+    assert check_a3_baseline(tmp_path).ok is True
+
+    # Native DynamoDB on-demand -> PASS
+    (st / "baseline_spec.json").write_text(
+        json.dumps({"instance_type": "m7g.large", "db_engine": "dynamodb", "db_instance_class": "on-demand"}),
+        encoding="utf-8",
+    )
+    assert check_a3_baseline(tmp_path).ok is True
+
+    # Explicit single-node exception (asgMax=1 AND external_db_unsupported=true) -> PASS
+    (infra / "cdk.json").write_text(json.dumps({"context": {"asgMax": 1}}), encoding="utf-8")
+    (st / "baseline_spec.json").write_text(
+        json.dumps({
+            "instance_type": "m7g.large",
+            "db_engine": "sqlite-on-host",
+            "db_instance_class": "none",
+            "app_concurrency_config": {"external_db_unsupported": True},
+        }),
+        encoding="utf-8",
+    )
+    assert check_a3_baseline(tmp_path).ok is True

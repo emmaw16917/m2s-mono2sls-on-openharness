@@ -121,6 +121,33 @@ def check_a3_baseline(ws: Path) -> CheckResult:
             f"asg_target_utilization_pct={obj.asg_target_utilization_pct} != 70%",
             relay="Q1.5 要求 M-asg Target Tracking 目标利用率固定为 70.0%。",
         )
+    # V10.1-STAGE-A: Forbid on-disk DBs (e.g. sqlite-on-host) when M-asg can scale out (asgMax > 1)
+    asg_max = 4
+    cdk_json_path = ws / "baseline_infra" / "cdk.json"
+    if cdk_json_path.is_file():
+        try:
+            cdk_ctx = json.loads(cdk_json_path.read_text(encoding="utf-8")).get("context") or {}
+            asg_max = int(cdk_ctx.get("asgMax", asg_max))
+        except Exception:
+            pass
+    db_eng = (obj.db_engine or "").strip().lower()
+    db_cls = (obj.db_instance_class or "").strip().lower()
+    ext_unsupported = bool((obj.app_concurrency_config or {}).get("external_db_unsupported"))
+    on_disk_db = db_eng in ("sqlite", "sqlite-on-host", "local-disk", "embedded") or (
+        db_cls in ("", "none") and db_eng not in ("dynamodb", "none")
+    )
+    if on_disk_db and (asg_max > 1 or not ext_unsupported):
+        return CheckResult(
+            "check_a3_baseline",
+            False,
+            f"[V10.1-STAGE-A] on-disk DB forbidden for scalable M-asg (db_engine={obj.db_engine}, db_instance_class={obj.db_instance_class}, asgMax={asg_max})",
+            relay=(
+                f"M-asg 允许水平扩容（asgMax={asg_max}），严禁使用本机盘数据库（db_engine={obj.db_engine}, "
+                f"db_instance_class={obj.db_instance_class}），否则扩出多机时会数据分裂。"
+                "请外置到单 AZ 托管数据库（如 --postgres-mode rds，对称起手 db.m6g.large）。"
+                "仅当应用源码完全不支持外置库时，才允许设 asgMax=1 并在 app_concurrency_config 中标注 external_db_unsupported=true。"
+            ),
+        )
     return CheckResult("check_a3_baseline", True, f"baseline_spec ok ({obj.instance_type}, {obj.db_instance_class})")
 
 
