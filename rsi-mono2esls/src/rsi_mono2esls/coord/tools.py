@@ -140,14 +140,44 @@ def _check_write_scope_preflight(ws: Path, task_id: str) -> list[str]:
         coord_env = os.environ.get("RSI_COORD_DIR", "").strip()
         peer_scopes: list[str] = []
         if coord_env and Path(coord_env).is_dir():
-            board = TaskBoard(Path(coord_env))
+            coord_path = Path(coord_env)
+            board = TaskBoard(coord_path)
             if board.exists():
-                for tid, info in board.tasks().items():
-                    if tid == task_id:
-                        continue
-                    if info.get("status") in ("claimed", "in_progress", "checking"):
-                        spec_obj = info.get("spec") or {}
-                        peer_scopes.extend(spec_obj.get("scope") or ())
+                tasks_map = board.tasks()
+                peer_ids: set[str] = {
+                    tid
+                    for tid, info in tasks_map.items()
+                    if tid != task_id and info.get("status") in ("claimed", "in_progress", "checking")
+                }
+                # V11.1: Match dispatcher._concurrent_peer_scopes — also include peers that
+                # overlapped in events.jsonl since our attempt's spawn (even if they already closed).
+                events_path = coord_path / "events.jsonl"
+                if events_path.is_file():
+                    from rsi_mono2esls.coord.events import EventLog
+
+                    all_events = EventLog(events_path).all()
+                    spawn_seq = 0
+                    for ev in reversed(all_events):
+                        if ev.get("type") == "spawn" and ev.get("task") == task_id:
+                            if not ev.get("snapshot") or ev.get("snapshot") == base_snapshot:
+                                spawn_seq = int(ev.get("seq", 0))
+                                break
+                    if spawn_seq > 0:
+                        for ev in all_events:
+                            if int(ev.get("seq", 0)) < spawn_seq:
+                                continue
+                            peer = ev.get("task")
+                            if (
+                                peer
+                                and peer != task_id
+                                and ev.get("type") in ("spawn", "worker_exit", "checks", "status", "action_start")
+                            ):
+                                peer_ids.add(str(peer))
+                for tid in sorted(peer_ids):
+                    spec_obj = (tasks_map.get(tid) or {}).get("spec") or {}
+                    for pat in spec_obj.get("scope") or ():
+                        if pat not in peer_scopes:
+                            peer_scopes.append(pat)
         changes = Shadow(ws).preview_changes(base_snapshot)
         outside = [
             rel
