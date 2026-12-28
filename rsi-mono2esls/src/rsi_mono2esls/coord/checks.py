@@ -341,6 +341,56 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                             )
                     except Exception:
                         pass
+            if async_mode == "full_async":
+                wp_raw = _read_json(ws / "storage" / "workload_profile.json")
+                has_async = isinstance(wp_raw, dict) and any(
+                    isinstance(c, dict) and c.get("is_async") for c in (wp_raw.get("categories") or [])
+                )
+                if has_async:
+                    missing_can = []
+                    for pt_lbl in ("L5", "L6_15x"):
+                        pf = masg_dir / pt_lbl / "point.json"
+                        if pf.is_file():
+                            try:
+                                pd = json.loads(pf.read_text(encoding="utf-8"))
+                                if not pd.get("async_canary"):
+                                    missing_can.append(pt_lbl)
+                            except Exception:
+                                missing_can.append(pt_lbl)
+                    if missing_can:
+                        return CheckResult(
+                            "check_a4_calibration",
+                            False,
+                            f"[V10.4] full_async baseline archive missing async_canary on high-load points: {missing_can}",
+                            relay=(
+                                f"full_async 契约下高载/扩容基线点 {missing_can} 缺少 `async_canary` 实测数据。"
+                                "请在 `bench-sweep` 中保留 `--canary-specs storage/workload_profile.json` 覆盖 L1..L6_15x 与 BURST。"
+                            ),
+                        )
+    # V10.4: Verify monolith_hourly_fixed_cost_usd matches canonical config/prices_us_east_1.json
+    base_spec_raw = _read_json(ws / "storage" / "baseline_spec.json")
+    if isinstance(base_spec_raw, dict):
+        try:
+            from rsi_mono2esls.cost.calculator import compute_monolith_fixed_hourly_usd
+
+            canonical = compute_monolith_fixed_hourly_usd(base_spec_raw)
+            expected_fm = float(canonical["monolith_hourly_fixed_cost_usd"])
+            actual_fm = float(obj.monolith_hourly_fixed_cost_usd)
+            tol = max(0.015, 0.06 * expected_fm)
+            if abs(actual_fm - expected_fm) > tol:
+                return CheckResult(
+                    "check_a4_calibration",
+                    False,
+                    f"[V10.4-PRICE] monolith_hourly_fixed_cost_usd=${actual_fm:.5f}/h deviates from canonical prices_us_east_1.json (${expected_fm:.5f}/h)",
+                    detail={"actual_fm": actual_fm, "expected_fm": expected_fm, "items": canonical["hourly_items_usd"]},
+                    relay=(
+                        f"monolith_hourly_fixed_cost_usd (${actual_fm:.5f}/h) 与项目统一价目表 config/prices_us_east_1.json "
+                        f"计算的 {canonical['hourly_items_usd']} 合计 (${expected_fm:.5f}/h) 偏差超过容差 (±${tol:.4f}/h)。"
+                        "请调用 compute_monolith_fixed_cost_tool 或 fit_calibration_tool(use_canonical_prices=True) 自动计算，严禁手写单价。"
+                    ),
+                )
+        except Exception:
+            pass
     return CheckResult("check_a4_calibration", True, f"R_max={obj.r_max_rps} rps, bottleneck={obj.bottleneck_resource}")
 
 

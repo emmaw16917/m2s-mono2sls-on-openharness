@@ -178,6 +178,36 @@ def wait_for_asg_healthy(
             time.sleep(sleep_for)
 
 
+def collect_rds_1m_cpu_metrics(
+    *,
+    rds_instance_id: str,
+    region: str = "us-east-1",
+    start_utc: str,
+    end_utc: str,
+) -> dict[str, Any]:
+    """V10.4: Collect 1-min AWS/RDS CPUUtilization for an RDS DB instance."""
+    import boto3
+
+    cw = boto3.client("cloudwatch", region_name=region)
+    resp = cw.get_metric_statistics(
+        Namespace="AWS/RDS",
+        MetricName="CPUUtilization",
+        Dimensions=[{"Name": "DBInstanceIdentifier", "Value": rds_instance_id}],
+        StartTime=start_utc,
+        EndTime=end_utc,
+        Period=60,
+        Statistics=["Average", "Maximum"],
+    )
+    pts = sorted(resp.get("Datapoints") or [], key=lambda d: d["Timestamp"])
+    return {
+        "rds_instance_id": rds_instance_id,
+        "start_utc": start_utc,
+        "end_utc": end_utc,
+        "avg_1m_pct": [round(float(d.get("Average", 0.0)), 2) for d in pts],
+        "max_1m_pct": [round(float(d.get("Maximum", 0.0)), 2) for d in pts],
+    }
+
+
 def run_standard_load_point(
     *,
     run_tag: str,
@@ -201,8 +231,10 @@ def run_standard_load_point(
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
     asg_name: str | None = None,
     cw_namespace: str | None = None,
+    rds_instance_id: str | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
+    db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
@@ -316,21 +348,26 @@ def run_standard_load_point(
         result["async_canary"] = canary_res
         result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
 
-    if asg_name:
+    if asg_name or rds_instance_id:
         win_s, win_e = _padded_utc_window(raw)
-        c_fn = cpu_collector or collect_asg_1m_cpu_metrics
-        headroom: dict[str, Any] = {
-            "asg_cpu": c_fn(asg_name=asg_name, region=region, start_utc=win_s, end_utc=win_e),
-        }
-        if cw_namespace:
-            m_fn = mem_collector or collect_cwagent_memory_metrics
-            headroom["cwagent_memory"] = m_fn(
-                asg_name=asg_name,
-                cw_namespace=cw_namespace,
-                region=region,
-                start_utc=win_s,
-                end_utc=win_e,
-            )
+        headroom: dict[str, Any] = {}
+        if asg_name:
+            c_fn = cpu_collector or collect_asg_1m_cpu_metrics
+            headroom["asg_cpu"] = c_fn(asg_name=asg_name, region=region, start_utc=win_s, end_utc=win_e)
+            if cw_namespace:
+                m_fn = mem_collector or collect_cwagent_memory_metrics
+                headroom["cwagent_memory"] = m_fn(
+                    asg_name=asg_name,
+                    cw_namespace=cw_namespace,
+                    region=region,
+                    start_utc=win_s,
+                    end_utc=win_e,
+                )
+        if rds_instance_id:
+            db_fn = db_cpu_collector or collect_rds_1m_cpu_metrics
+            db_metrics = db_fn(rds_instance_id=rds_instance_id, region=region, start_utc=win_s, end_utc=win_e)
+            headroom["rds_cpu"] = db_metrics
+            headroom["db_cpu_1m_pct"] = db_metrics.get("avg_1m_pct") or []
         result["host_headroom"] = headroom
 
     if calibration is not None:
@@ -374,8 +411,10 @@ def run_bench_sweep(
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
     asg_name: str | None = None,
     cw_namespace: str | None = None,
+    rds_instance_id: str | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
+    db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
     reset_cmd: str | None = None,
     reset_cwd: Path | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
@@ -429,8 +468,10 @@ def run_bench_sweep(
             canary_runner=canary_runner,
             asg_name=asg_name,
             cw_namespace=cw_namespace,
+            rds_instance_id=rds_instance_id,
             cpu_collector=cpu_collector,
             mem_collector=mem_collector,
+            db_cpu_collector=db_cpu_collector,
             reset_hook=effective_reset,
             render_hook=render_hook,
             load_runner=load_runner,

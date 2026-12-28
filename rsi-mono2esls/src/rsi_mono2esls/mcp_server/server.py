@@ -446,28 +446,57 @@ def evaluate_db_rightsize_tool(current_db_class: str, db_cpu_at_rmax_pct: float)
 
 
 @mcp.tool()
+def compute_monolith_fixed_cost_tool(storage_gb: float = 20.0, include_alb: bool = True) -> str:
+    """Deterministically compute M-asg hourly fixed cost (F_m) from WS/storage/baseline_spec.json and config/prices_us_east_1.json.
+
+    Always use this tool (never hand-write ALB/RDS unit prices) when preparing fit_calibration_tool.
+    """
+    from rsi_mono2esls.cost.calculator import compute_monolith_fixed_hourly_usd
+
+    ws = _ws()
+    spec_path = ws / "storage" / "baseline_spec.json"
+    if not spec_path.is_file():
+        return json.dumps({"ok": False, "error": f"Missing {spec_path}"}, ensure_ascii=False)
+    spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8"))
+    res = compute_monolith_fixed_hourly_usd(spec, storage_gb=float(storage_gb), include_alb=bool(include_alb))
+    return json.dumps({"ok": True, **res}, ensure_ascii=False)
+
+
+@mcp.tool()
 def fit_calibration_tool(
     steps_json: str,
-    monolith_hourly_fixed_cost_usd: float,
+    monolith_hourly_fixed_cost_usd: float = 0.0,
     masg_p99_by_point_json: str = "{}",
     masg_async_by_point_json: str = "{}",
     calibration_mode: str = "slo_relative",
     concurrency_config_json: str = "{}",
     current_db_class: str = "",
+    use_canonical_prices: bool = True,
+    db_storage_gb: float = 20.0,
 ) -> str:
     """Fit U(R), solve R_max, derive L0-L6 rates and steady+burst SLOs, and save WS/storage/calibration_report.json.
 
-    `steps_json` is a JSON list of objects with fields:
-    `{target_rps, achieved_rps, cpu_1m_pct, mem_free_ratio_1m, db_cpu_1m_pct, error_rate, category_p99_ms}`.
+    When `use_canonical_prices=True` (default) or `monolith_hourly_fixed_cost_usd <= 0`, F_m is computed
+    deterministically from `WS/storage/baseline_spec.json` + `config/prices_us_east_1.json` (never hand-typed prices).
     """
+    from rsi_mono2esls.cost.calculator import compute_monolith_fixed_hourly_usd
+
     ws = _ws()
     wl = WorkloadProfile.model_validate_json((ws / "storage" / "workload_profile.json").read_text(encoding="utf-8"))
+    fm_usd = float(monolith_hourly_fixed_cost_usd)
+    spec_path = ws / "storage" / "baseline_spec.json"
+    if (use_canonical_prices or fm_usd <= 0.0) and spec_path.is_file():
+        spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8"))
+        try:
+            fm_usd = float(compute_monolith_fixed_hourly_usd(spec, storage_gb=float(db_storage_gb))["monolith_hourly_fixed_cost_usd"])
+        except ValueError:
+            pass
     raw_steps = json.loads(steps_json)
     steps = [StepObservation(**item) for item in raw_steps]
     rep = fit_calibration(
         steps=steps,
         workload=wl,
-        monolith_hourly_fixed_cost_usd=float(monolith_hourly_fixed_cost_usd),
+        monolith_hourly_fixed_cost_usd=fm_usd,
         masg_p99_by_point=json.loads(masg_p99_by_point_json or "{}"),
         masg_async_by_point=json.loads(masg_async_by_point_json or "{}"),
         calibration_mode=calibration_mode,

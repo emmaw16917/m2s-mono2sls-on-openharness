@@ -189,3 +189,59 @@ def compute_hourly_cost_from_usage(
         component_hourly_usd=comp,
         excluded_details_hourly_usd=excl,
     )
+
+
+def compute_monolith_fixed_hourly_usd(
+    baseline: Any,
+    *,
+    storage_gb: float = 20.0,
+    prices: dict[str, Any] | None = None,
+    include_alb: bool = True,
+) -> dict[str, Any]:
+    """Deterministically compute M-asg baseline hourly fixed cost (F_m) from canonical config/prices_us_east_1.json.
+
+    Eliminates hand-typed unit-price errors (e.g., confusing ALB LCU $0.008/h with ALB base $0.0225/h).
+    """
+    p = prices or load_prices()
+    instance_type = str(getattr(baseline, "instance_type", "") or baseline.get("instance_type", "m7g.large"))
+    asg_min = max(1, int(getattr(baseline, "asg_min_capacity", None) or (baseline.get("asg_min_capacity") if isinstance(baseline, dict) else 1) or 1))
+    db_engine = str(getattr(baseline, "db_engine", "") or (baseline.get("db_engine") if isinstance(baseline, dict) else "") or "").lower()
+    db_cls = str(getattr(baseline, "db_instance_class", "") or (baseline.get("db_instance_class") if isinstance(baseline, dict) else "") or "")
+
+    if instance_type not in p["ec2_hourly"]:
+        raise ValueError(f"Unknown EC2 instance_type in canonical price table: {instance_type!r}")
+    ec2_hr = float(p["ec2_hourly"][instance_type]) * asg_min
+
+    items: dict[str, float] = {f"ec2_{instance_type}_x{asg_min}": round(ec2_hr, 6)}
+
+    if include_alb:
+        alb_hr = float(p["alb"]["hourly"])
+        items["alb_base"] = round(alb_hr, 6)
+
+    if db_engine == "dynamodb" or db_cls.lower() in ("on-demand", "none", ""):
+        db_hr = 0.0
+        storage_hr = 0.0
+    elif db_engine.startswith("aurora") and db_cls.lower().startswith("serverless"):
+        db_hr = 0.0
+        storage_hr = (float(storage_gb) * float(p["rds_aurora"].get("storage_gb_month", 0.10))) / 730.0
+    else:
+        db_key = f"{db_cls}_hourly"
+        if db_key not in p["rds_aurora"]:
+            raise ValueError(f"Unknown DB class in canonical price table: {db_key!r}")
+        db_hr = float(p["rds_aurora"][db_key])
+        storage_hr = (float(storage_gb) * float(p["rds_aurora"].get("storage_gb_month", 0.10))) / 730.0
+        items[f"db_{db_cls}"] = round(db_hr, 6)
+        if storage_hr > 0:
+            items[f"db_storage_{int(storage_gb)}gb"] = round(storage_hr, 6)
+
+    total = sum(items.values())
+    return {
+        "pricing_source": "config/prices_us_east_1.json",
+        "instance_type": instance_type,
+        "asg_min_capacity": asg_min,
+        "db_engine": db_engine,
+        "db_instance_class": db_cls,
+        "storage_gb": float(storage_gb),
+        "hourly_items_usd": items,
+        "monolith_hourly_fixed_cost_usd": round(total, 6),
+    }

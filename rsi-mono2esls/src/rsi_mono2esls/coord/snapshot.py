@@ -28,6 +28,7 @@ class Shadow:
     def _git(self, *args: str, check: bool = True) -> str:
         proc = subprocess.run(
             ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.ws}", *args],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -42,7 +43,12 @@ class Shadow:
         if (self.git_dir / "HEAD").is_file():
             return
         self.git_dir.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q", "--bare", str(self.git_dir)], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "init", "-q", "--bare", str(self.git_dir)],
+            stdin=subprocess.DEVNULL,
+            check=True,
+            capture_output=True,
+        )
         for key, value in (
             ("core.bare", "false"),
             ("core.autocrlf", "false"),
@@ -67,36 +73,46 @@ class Shadow:
         parts = [p for p in out.split("\0") if p]
         return [(parts[i], parts[i + 1]) for i in range(0, len(parts) - 1, 2)]
 
-    def preview_changes(self, since: str) -> list[tuple[str, str]]:
+    def preview_changes(self, since: str, *, timeout_s: float = 30.0) -> list[tuple[str, str]]:
         """Read-only diff of working tree against snapshot ``since`` (safe for parallel preflight, no locks/commits)."""
         if not (self.git_dir / "HEAD").is_file() or not since:
             return []
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
         results: dict[str, str] = {}
-        diff_proc = subprocess.run(
-            ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.ws}", "diff", "--name-status", "--no-renames", "-z", since],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
-        if diff_proc.returncode == 0:
-            parts = [p for p in diff_proc.stdout.split("\0") if p]
-            for i in range(0, len(parts) - 1, 2):
-                results[parts[i + 1]] = parts[i]
-        untracked_proc = subprocess.run(
-            ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.ws}", "ls-files", "--others", "--exclude-standard", "-z"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-        )
-        if untracked_proc.returncode == 0:
-            for rel in untracked_proc.stdout.split("\0"):
-                if rel and rel not in results:
-                    results[rel] = "A"
+        try:
+            diff_proc = subprocess.run(
+                ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.ws}", "diff", "--name-status", "--no-renames", "-z", since],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+                env=env,
+            )
+            if diff_proc.returncode == 0:
+                parts = [p for p in diff_proc.stdout.split("\0") if p]
+                for i in range(0, len(parts) - 1, 2):
+                    results[parts[i + 1]] = parts[i]
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            untracked_proc = subprocess.run(
+                ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.ws}", "ls-files", "--others", "--exclude-standard", "-z"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+                env=env,
+            )
+            if untracked_proc.returncode == 0:
+                for rel in untracked_proc.stdout.split("\0"):
+                    if rel and rel not in results:
+                        results[rel] = "A"
+        except subprocess.TimeoutExpired:
+            pass
         return [(status, rel) for rel, status in sorted(results.items())]
 
     def restore(self, since: str, changes: list[tuple[str, str]]) -> None:

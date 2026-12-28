@@ -166,6 +166,18 @@ def _percentile(sorted_vals: list[float], q: float) -> float:
     return float(sorted_vals[idx])
 
 
+def _coerce_numeric_metric(val: Any) -> float | None:
+    """Coerce a JSON value for expect_numeric_delta: numbers directly, lists via len()."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, list):
+        return float(len(val))
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
 def _poll_condition_met(
     spec: AsyncCanarySpec,
     status: int,
@@ -206,10 +218,8 @@ def _poll_condition_met(
     if spec.expect_numeric_delta:
         if target is None or baseline_val is None:
             return False
-        try:
-            return float(target) > baseline_val
-        except (TypeError, ValueError):
-            return False
+        cur_num = _coerce_numeric_metric(target)
+        return cur_num is not None and cur_num > baseline_val
 
     return target is not None
 
@@ -236,8 +246,14 @@ def _run_single_canary_probe(
         }
 
     baseline_val: float | None = None
-    if eff_spec.expect_numeric_delta and "{id}" not in eff_spec.poll_path_template:
-        poll_url0 = base + "/" + eff_spec.poll_path_template.lstrip("/")
+    can_prepoll = "{id}" not in eff_spec.poll_path_template or (pool_id is not None and not eff_spec.extract_id_path)
+    if eff_spec.expect_numeric_delta and can_prepoll:
+        pre_path = (
+            eff_spec.poll_path_template.replace("{id}", str(pool_id))
+            if pool_id is not None and "{id}" in eff_spec.poll_path_template
+            else eff_spec.poll_path_template
+        )
+        poll_url0 = base + "/" + pre_path.lstrip("/")
         st0, body0 = http_caller(
             eff_spec.poll_method,
             poll_url0,
@@ -253,8 +269,7 @@ def _run_single_canary_probe(
                     if eff_spec.expect_json_path
                     else json.loads(body0)
                 )
-                if val0 is not None:
-                    baseline_val = float(val0)
+                baseline_val = _coerce_numeric_metric(val0)
             except Exception:
                 baseline_val = 0.0
         if baseline_val is None:
