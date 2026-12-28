@@ -1986,7 +1986,7 @@ class HybridMigrationFlow:
         return True
 
     def on_task_blocked(self, spec: TaskSpec, sub: dict[str, Any], dispatcher: "Dispatcher") -> bool:
-        if spec.stage in ("C1", "C2") and sub.get("architectural_blocker"):
+        if spec.stage in ("C1", "C2", "C3") and sub.get("architectural_blocker"):
             fake_res = [
                 CheckResult(
                     "worker_arch_blocker",
@@ -2001,6 +2001,14 @@ class HybridMigrationFlow:
         raw = str(sub.get("suspected_module") or "").strip()
         all_ids = {tid.upper(): tid for tid in dispatcher.board.tasks()}
         target = all_ids.get(raw.upper())
+        # V10.1c: Map file/module paths reported by C3 (e.g. 'services/core-api/http_model.py') back to C1_<v>/C2_<v>
+        if not target and spec.stage == "C3":
+            raw_l = raw.lower().replace("\\", "/")
+            variant = spec.variant or "v0"
+            if any(tok in raw_l for tok in ("services/", "shared/", "output/repo", ".py", ".js", ".ts", ".cjs")):
+                target = all_ids.get(f"C1_{variant}".upper())
+            elif any(tok in raw_l for tok in ("infra/", "cdk", "dockerfile")):
+                target = all_ids.get(f"C2_{variant}".upper())
         if not target or target == spec.id or spec.id not in dispatcher.board.downstream_of(target):
             return False
         if not dispatcher.rework_budget_ok(target):

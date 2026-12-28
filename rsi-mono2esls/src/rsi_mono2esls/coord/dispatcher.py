@@ -480,13 +480,30 @@ class Dispatcher:
         domain = warm_resume_domain(spec)
         if not self.warm_resume or domain is None:
             return None, None, ""
-        # Find the most recent exited attempt in the exact same isolation domain
+        all_events = self.events.all()
+        dead_sids: set[str] = set()
+        for e in all_events:
+            if e.get("type") != "worker_exit" or e.get("resume_domain") != domain:
+                continue
+            sid = e.get("session_id")
+            if sid and (e.get("crashed") or e.get("timed_out") or e.get("idle_hang")):
+                dead_sids.add(str(sid))
+            elif sid and e.get("task") and e.get("attempt"):
+                err_p = self.coord / "run" / f"{e['task']}-a{e['attempt']}" / "stderr.log"
+                try:
+                    if err_p.is_file() and "Session not found:" in err_p.read_text(encoding="utf-8", errors="replace"):
+                        dead_sids.add(str(sid))
+                except OSError:
+                    pass
+        # Find the most recent clean exited attempt in the exact same isolation domain
         candidates = [
             e
-            for e in self.events.all()
+            for e in all_events
             if e.get("type") == "worker_exit"
             and e.get("resume_domain") == domain
             and not e.get("crashed")
+            and not e.get("timed_out")
+            and not e.get("idle_hang")
         ]
         if not candidates:
             return domain, None, ""
@@ -496,6 +513,7 @@ class Dispatcher:
         prev_sid = prev.get("session_id") or None
         can_native = (
             bool(prev_sid)
+            and str(prev_sid) not in dead_sids
             and prev_hops < self.resume_max_hops
             and (prev_tokens == 0 or prev_tokens < self.resume_max_input_tokens)
         )

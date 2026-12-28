@@ -55,16 +55,21 @@ class Br:
 
     def run(self, *args: str, check: bool = True, actor: str | None = None) -> BrResult:
         argv = [str(self.exe), *args, "--lock-timeout", str(LOCK_TIMEOUT_MS), "--actor", actor or self.actor]
-        proc = subprocess.run(
-            argv,
-            cwd=self.workdir,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env={**os.environ, "RUST_LOG": "error"},
-        )
-        result = BrResult(proc.returncode, proc.stdout, proc.stderr)
+        try:
+            proc = subprocess.run(
+                argv,
+                cwd=self.workdir,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                env={**os.environ, "RUST_LOG": "error"},
+            )
+            result = BrResult(proc.returncode, proc.stdout, proc.stderr)
+        except subprocess.TimeoutExpired as exc:
+            result = BrResult(-1, "", f"br timed out after {exc.timeout}s")
         if check and not result.ok:
             raise BrError(list(args), result)
         return result

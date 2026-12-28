@@ -230,6 +230,22 @@ def test_warm_resume_respects_hop_and_token_limits_and_extracts_telemetry(tmp_pa
     # E5 stays strictly cold
     assert d._resolve_warm_resume(spec_e5) == (None, None, "")
 
+    # V10.1b: idle_hang / timed_out / crashed sessions must NEVER be natively resumed
+    spec_b1 = d._spec("B1")
+    d.events.append(
+        "worker_exit",
+        task="B1",
+        attempt=1,
+        crashed=False,
+        idle_hang=True,
+        resume_domain="task:B1",
+        resume_hops=0,
+        session_id="sid-dead",
+        last_input_tokens=1000,
+        last_summary="hung in submit",
+    )
+    assert d._resolve_warm_resume(spec_b1) == ("task:B1", None, "")
+
 
 def test_writable_paths_dual_slash_and_oh_resume_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ws = tmp_path / "ws"
