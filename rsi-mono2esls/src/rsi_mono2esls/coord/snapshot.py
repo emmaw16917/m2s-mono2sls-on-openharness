@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 EXCLUDES = (
@@ -120,7 +122,18 @@ class Shadow:
             target = self.ws / rel
             if status.startswith("A"):
                 if target.is_file():
-                    target.unlink()
+                    # V11.2: On Windows a detached child process (e.g. docker build log) may
+                    # hold a transient lock (WinError 32); retry briefly and skip rather than
+                    # crashing the entire dispatcher mid-evaluation.
+                    for attempt in range(3):
+                        try:
+                            target.unlink()
+                            break
+                        except PermissionError as exc:
+                            if attempt < 2:
+                                time.sleep(0.3)
+                            else:
+                                print(f"[snapshot.restore] skip locked file {rel}: {exc}", file=sys.stderr)
             else:
                 self._git("checkout", since, "--", rel)
 

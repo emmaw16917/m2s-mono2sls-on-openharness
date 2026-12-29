@@ -63,3 +63,32 @@ def test_write_scope_preflight_ignores_sibling_closed_after_spawn(tmp_path: Path
     # Truly out-of-scope file must still be flagged
     (ws / "output" / "repo" / "services" / "stray.py").write_text("bad = True\n", encoding="utf-8")
     assert tools._check_write_scope_preflight(ws, "C1_core") == ["output/repo/services/stray.py"]
+
+
+def test_shadow_restore_skips_windows_locked_file_and_continues(tmp_path: Path, monkeypatch) -> None:
+    from rsi_mono2esls.coord.snapshot import Shadow
+
+    ws = tmp_path / "ws"
+    (ws / "storage").mkdir(parents=True)
+    shadow = Shadow(ws)
+    shadow.init()
+    snap = shadow.snapshot("base")
+
+    locked = ws / "storage" / "build_locked.log"
+    unlocked = ws / "storage" / "build_unlocked.log"
+    locked.write_text("busy", encoding="utf-8")
+    unlocked.write_text("gone", encoding="utf-8")
+
+    orig_unlink = Path.unlink
+
+    def fake_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "build_locked.log":
+            raise PermissionError(32, "file in use", str(self))
+        orig_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", fake_unlink)
+    monkeypatch.setattr("rsi_mono2esls.coord.snapshot.time.sleep", lambda _s: None)
+
+    shadow.restore(snap, [("A", "storage/build_locked.log"), ("A", "storage/build_unlocked.log")])
+    assert locked.exists()
+    assert not unlocked.exists()
