@@ -11,6 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
 from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
+from rsi_mono2esls.aws_ops.migration_cdk_template import generate_migration_cdk_project
 from rsi_mono2esls.aws_ops.bundler_scaffold import generate_bundler_scaffold
 from rsi_mono2esls.aws_ops.c3_probes import (
     verify_apigw_route_parity,
@@ -596,6 +597,44 @@ def generate_baseline_cdk_tool(
         monolith_dir=monolith_dir,
         cw_namespace=cw_namespace,
         dynamodb_tables=json.loads(dynamodb_tables_json or "[]"),
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def generate_migration_cdk_tool(
+    variant: str = "v0",
+    repo_rel_path: str = "output/repo/infra",
+    db_replacement: str = "",
+    app_port: int = 8000,
+    health_path: str = "/health",
+    db_name: str = "appdb",
+    force: bool = False,
+) -> str:
+    """V12: Generate parameterized Stage C2 hybrid/serverless CDK v2 project from migration_plan.json + baseline_spec.json."""
+    ws = _ws()
+    plan_path = ws / "storage" / "migration_plan.json"
+    if not plan_path.is_file():
+        return json.dumps({"error": f"missing {plan_path}"}, ensure_ascii=False)
+    from rsi_mono2esls.schemas import MigrationPlan
+
+    plan = MigrationPlan.model_validate_json(plan_path.read_text(encoding="utf-8"))
+    spec_path = ws / "storage" / "baseline_spec.json"
+    spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else BaselineSpec()
+    out_dir = Path(repo_rel_path)
+    if not out_dir.is_absolute():
+        out_dir = ws / out_dir
+    res = generate_migration_cdk_project(
+        out_dir,
+        plan,
+        spec,
+        run_tag=ws.name,
+        variant=variant,
+        db_replacement=db_replacement,
+        app_port=app_port,
+        health_path=health_path,
+        db_name=db_name,
+        force=force,
     )
     return json.dumps(res, ensure_ascii=False)
 

@@ -132,6 +132,37 @@ def _cmd_generate_baseline_cdk(args: argparse.Namespace) -> int:
     return EXIT_DONE
 
 
+def _cmd_generate_migration_cdk(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.migration_cdk_template import generate_migration_cdk_project
+    from rsi_mono2esls.schemas import BaselineSpec, MigrationPlan
+
+    ws = Path(args.ws).resolve()
+    plan_path = ws / "storage" / "migration_plan.json"
+    if not plan_path.is_file():
+        print(f"missing {plan_path}", file=sys.stderr)
+        return EXIT_ERROR
+    plan = MigrationPlan.model_validate_json(plan_path.read_text(encoding="utf-8"))
+    spec_path = ws / "storage" / "baseline_spec.json"
+    spec = BaselineSpec.model_validate_json(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else BaselineSpec()
+    out_dir = Path(args.out_dir) if args.out_dir else (ws / "output" / "repo" / "infra")
+    if not out_dir.is_absolute():
+        out_dir = ws / out_dir
+    res = generate_migration_cdk_project(
+        out_dir,
+        plan,
+        spec,
+        run_tag=ws.name,
+        variant=args.variant,
+        db_replacement=args.db_replacement,
+        app_port=args.app_port,
+        health_path=args.health_path,
+        db_name=args.db_name,
+        force=args.force,
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return EXIT_DONE
+
+
 def _resolve_sweep_protocol(args: argparse.Namespace) -> dict[str, Any]:
     """V10.2: Resolve bench-sweep protocol with adaptive default and hard RSI_EVAL_PROFILE lock."""
     import os
@@ -356,6 +387,16 @@ def main(argv: list[str] | None = None) -> int:
     p_bcdk.add_argument("--cw-namespace", default="RSI/Baseline")
     p_bcdk.add_argument("--tables-json", default="")
 
+    p_mcdk = sub.add_parser("generate-migration-cdk", help="V12: Generate parameterized Stage C2 hybrid/serverless CDK v2 project")
+    p_mcdk.add_argument("--ws", required=True)
+    p_mcdk.add_argument("--variant", default="v0")
+    p_mcdk.add_argument("--out-dir", default="")
+    p_mcdk.add_argument("--db-replacement", default="", choices=("", "rds_postgresql", "aurora_serverless_v2", "dynamodb", "none"))
+    p_mcdk.add_argument("--app-port", type=int, default=8000)
+    p_mcdk.add_argument("--health-path", default="/health")
+    p_mcdk.add_argument("--db-name", default="appdb")
+    p_mcdk.add_argument("--force", action="store_true")
+
     p_sweep = sub.add_parser("bench-sweep", help="A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-run multi-point open-loop load sweep")
     p_sweep.add_argument("--ws", required=True)
     p_sweep.add_argument("--base-url", required=True)
@@ -388,6 +429,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_o6_review(args)
     if args.cmd == "generate-baseline-cdk":
         return _cmd_generate_baseline_cdk(args)
+    if args.cmd == "generate-migration-cdk":
+        return _cmd_generate_migration_cdk(args)
     if args.cmd == "bench-sweep":
         return _cmd_bench_sweep(args)
     if args.cmd == "freeze-eval-suite":
