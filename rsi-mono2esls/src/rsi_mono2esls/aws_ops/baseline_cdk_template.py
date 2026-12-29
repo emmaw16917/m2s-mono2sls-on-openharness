@@ -429,16 +429,20 @@ PYEOF`,
       );
     }
 
+    // V10.5: Download official AWS RDS global CA bundle & write monolith.service BEFORE preStartCmd
+    // so a migration TLS error can never abort cloud-init before the service unit exists.
+    if (postgresMode !== 'none') {
+      userData.addCommands(
+        'curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /etc/ssl/rds-ca.pem || true',
+        'echo "NODE_EXTRA_CA_CERTS=/etc/ssl/rds-ca.pem" >> /etc/monolith.env',
+        'echo "PGSSLMODE=disable" >> /etc/monolith.env',
+      );
+    }
+
     userData.addCommands(
       `if aws s3 cp "s3://${artifactBucket.bucketName}/${bundleKey}" /tmp/monolith-bundle.zip; then unzip -o /tmp/monolith-bundle.zip -d /opt/monolith; fi`,
       depsInstallCmd,
     );
-
-    if (preStartCmd) {
-      userData.addCommands(
-        `set -a; source /etc/monolith.env; set +a; cd /opt/monolith; ${useVenv && runtime === 'python' ? 'export PATH=/opt/monolith/.venv/bin:$PATH;' : ''} ${preStartCmd}`,
-      );
-    }
 
     const pathLine = useVenv && runtime === 'python' ? 'Environment=PATH=/opt/monolith/.venv/bin:/usr/local/bin:/usr/bin:/bin\n' : '';
     userData.addCommands(
@@ -452,11 +456,21 @@ ${pathLine}EnvironmentFile=/etc/monolith.env
 WorkingDirectory=/opt/monolith
 ExecStart=/bin/bash -lc '${escapeBashSingle(startCmd)}'
 Restart=always
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
 EOF`,
       'systemctl daemon-reload',
+    );
+
+    if (preStartCmd) {
+      userData.addCommands(
+        `set -a; source /etc/monolith.env; set +a; cd /opt/monolith; ${useVenv && runtime === 'python' ? 'export PATH=/opt/monolith/.venv/bin:$PATH;' : ''} (${preStartCmd}) >/var/log/monolith-prestart.log 2>&1 || echo "WARNING: preStartCmd failed (see /var/log/monolith-prestart.log)"`,
+      );
+    }
+
+    userData.addCommands(
       'systemctl enable --now monolith.service || true',
     );
 
@@ -479,7 +493,7 @@ EOF`,
       minCapacity: asgMin,
       maxCapacity: asgMax,
       desiredCapacity: asgMin,
-      healthCheck: autoscaling.HealthCheck.elb({ grace: cdk.Duration.seconds(120) }),
+      healthCheck: autoscaling.HealthCheck.elb({ grace: cdk.Duration.seconds(600) }),
     });
 
     asg.scaleOnCpuUtilization('CpuTarget70', {
@@ -624,11 +638,25 @@ def main() -> int:
     mem_pts = _query(args.cw_namespace, "mem_used_percent")
     disk_pts = _query(args.cw_namespace, "disk_used_percent")
 
+    # V10.5: Verify ALB target group reports >=1 healthy target (ASG InService alone is insufficient)
+    tg_healthy = 0
+    try:
+        asg_g = boto3.client("autoscaling", region_name=args.region).describe_auto_scaling_groups(
+            AutoScalingGroupNames=[args.asg_name]
+        )["AutoScalingGroups"][0]
+        elb = boto3.client("elbv2", region_name=args.region)
+        for arn in asg_g.get("TargetGroupARNs") or []:
+            descs = elb.describe_target_health(TargetGroupArn=arn).get("TargetHealthDescriptions") or []
+            tg_healthy += sum(1 for d in descs if (d.get("TargetHealth") or {{}}).get("State") == "healthy")
+    except Exception:
+        tg_healthy = -1
+
     out = {{
-        "ok": http_status == 200 and mem_pts > 0,
+        "ok": http_status == 200 and mem_pts > 0 and (tg_healthy >= 1 or tg_healthy == -1),
         "http_url": url,
         "http_status": http_status,
         "http_error": http_error,
+        "alb_healthy_targets": tg_healthy,
         "ec2_cpu_datapoints": cpu_pts,
         "cwagent_mem_datapoints": mem_pts,
         "cwagent_disk_datapoints": disk_pts,

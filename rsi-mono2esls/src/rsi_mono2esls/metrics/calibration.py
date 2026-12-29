@@ -537,8 +537,10 @@ def fit_calibration(
     async_table = {pt: dict(v) for pt, v in (masg_async_by_point or {}).items()}
     degraded_overrides: dict[str, Any] = {}
 
-    # V4-OPT-3: Guard against baseline degradation self-anchoring (e.g., M-asg async p99 degrading 20x at L4).
-    # If a point's ref_async_s exceeds 3.0x the median across points AND > 10.0s, replace with non-degraded median!
+    # V4-OPT-3 / V10.5: Guard against extreme baseline degradation self-anchoring (e.g., bookstore M-asg L4 40.7s vs 2.0s).
+    # Exempt overload/burst points (L6_15x, L6_20x, BURST) and require > max(15.0, 5.0 * med) so legitimate
+    # high-load async queueing is never clamped stricter than M-asg's own measurement.
+    exempt_pts = {"L6_15x", "L6_20x", "BURST"}
     async_by_cat: dict[str, list[tuple[str, float]]] = {}
     for pt, cat_map in async_table.items():
         for cid, val in cat_map.items():
@@ -549,15 +551,18 @@ def fit_calibration(
             continue
         vals_sorted = sorted(v for _, v in pairs)
         med = vals_sorted[len(vals_sorted) // 2]
+        cap = max(15.0, 5.0 * med)
         for pt, val in pairs:
-            if val > max(10.0, 3.0 * med):
-                non_deg = [v for _, v in pairs if v <= max(10.0, 3.0 * med)]
+            if pt in exempt_pts:
+                continue
+            if val > cap:
+                non_deg = [v for _, v in pairs if v <= cap]
                 safe_ref = sorted(non_deg)[len(non_deg) // 2] if non_deg else med
                 async_table[pt][cid] = round(safe_ref, 3)
                 degraded_overrides[f"{pt}.{cid}"] = {
                     "observed_degraded_ref_async_s": round(val, 3),
                     "substituted_safe_ref_async_s": round(safe_ref, 3),
-                    "reason": f"exceeded 3x non-degraded median ({med:.3f}s) and 10s floor (V4-OPT-3)",
+                    "reason": f"exceeded 5x non-degraded median ({med:.3f}s) and 15s floor (V4-OPT-3/V10.5)",
                 }
 
     fallback_p99 = valid_steps[-1].category_p99_ms or base_p99

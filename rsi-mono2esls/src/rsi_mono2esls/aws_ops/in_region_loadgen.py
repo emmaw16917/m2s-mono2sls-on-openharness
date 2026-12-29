@@ -433,16 +433,22 @@ def run_in_region_open_loop_load(
     *,
     min_samples_for_p99: int | None = None,
     include_samples: bool = False,
+    max_shard_retries: int = 3,
+    lambda_client: Any | None = None,
 ) -> dict[str, Any]:
     """Drive an open-loop constant-arrival-rate load point from inside `us-east-1`.
 
     Automatically fans out across multiple concurrent probe Lambda invocations when `target_rps > 80`
     so a single Python GIL / thread pool never bottlenecks arrival accuracy.
     Uses D-OPT-3 exact sample merge across shards for global p50/p95/p99.
+    V10.5: Enables TCP keepalive + per-shard retries on transient connection/DNS/read-timeout errors
+    so a single dropped NAT/proxy socket never discards an entire multi-slice load point.
     """
     import concurrent.futures
+    import time as _time
     import boto3
     from botocore.config import Config as BotoConfig
+    from botocore.exceptions import ConnectionClosedError, EndpointConnectionError, ReadTimeoutError
 
     cat_ids = [s["category_id"] for s in scenarios]
     win_start = datetime.now(timezone.utc)
@@ -456,29 +462,48 @@ def run_in_region_open_loop_load(
             "categories": merge_shard_category_metrics([], cat_ids, duration_s, min_samples_for_p99=min_samples_for_p99),
         }
 
-    fn_name = ensure_in_region_probe(run_tag, region=region)
+    fn_name = ensure_in_region_probe(run_tag, region=region) if lambda_client is None else f"rsi-loadprobe-{run_tag}"
     shards = max(1, min(10, math.ceil(target_rps / 80.0)))
     per_shard_rps = target_rps / shards
 
-    lam = boto3.client(
-        "lambda",
-        region_name=region,
-        config=BotoConfig(read_timeout=max(330, int(duration_s + 60)), retries={"max_attempts": 1}),
-    )
+    def _make_lam() -> Any:
+        if lambda_client is not None:
+            return lambda_client
+        return boto3.client(
+            "lambda",
+            region_name=region,
+            config=BotoConfig(
+                read_timeout=max(330, int(duration_s + 90)),
+                connect_timeout=30,
+                tcp_keepalive=True,
+                retries={"max_attempts": 1},
+            ),
+        )
 
-    def _invoke_shard() -> dict[str, Any]:
-        payload = {
+    def _invoke_shard(shard_idx: int) -> dict[str, Any]:
+        payload = json.dumps({
             "base_url": base_url,
             "target_rps": per_shard_rps,
             "duration_s": duration_s,
             "scenarios": scenarios,
-        }
-        resp = lam.invoke(FunctionName=fn_name, Payload=json.dumps(payload).encode("utf-8"))
-        return json.loads(resp["Payload"].read().decode("utf-8"))
+        }).encode("utf-8")
+        attempts = max(1, int(max_shard_retries) + 1)
+        last_exc: Exception | None = None
+        for att in range(1, attempts + 1):
+            try:
+                resp = _make_lam().invoke(FunctionName=fn_name, Payload=payload)
+                return json.loads(resp["Payload"].read().decode("utf-8"))
+            except (ConnectionClosedError, EndpointConnectionError, ReadTimeoutError, OSError) as exc:
+                last_exc = exc
+                if att >= attempts:
+                    raise
+                _time.sleep(min(20.0, 5.0 * att))
+        assert last_exc is not None
+        raise last_exc
 
     win_start = datetime.now(timezone.utc)
     with concurrent.futures.ThreadPoolExecutor(max_workers=shards) as pool:
-        shard_results = [f.result() for f in [pool.submit(_invoke_shard) for _ in range(shards)]]
+        shard_results = [f.result() for f in [pool.submit(_invoke_shard, i) for i in range(shards)]]
     win_end = datetime.now(timezone.utc)
 
     total_sent = sum(int(r.get("total_sent", 0)) for r in shard_results)

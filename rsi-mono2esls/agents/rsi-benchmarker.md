@@ -20,13 +20,13 @@ model: inherit
 ## 各阶段任务要求
 1. **A4（容量标定与 `M-asg` 基线归档，V10-STAGE-A 流程）**：
    - 读取 `WS/baseline_infra/` 部署输出获取 `M-asg` 的 ALB URL、ASG 名称与数据库/表名；先跑通 `WS/tests/functional/` 确认单体健康并准备有效测试请求（运行 `run_tests.py` 时务必传 `--json-out` 与 `--coverage-out` 指向 `baseline_infra/` 或 `%TEMP%`，严禁写回 `tests/functional/` 触发 `write_scope` 回滚）；
-   - 将 ASG 临时锁为 `min=max=desired=1`（`M-ref`），先调用 `plan_concurrency_sweep_tool` 在单机上预扫并发度参数（workers/threads/连接池），选出无 OOM、无 5xx 且吞吐最高/尾延迟最稳的配置并记录到 `concurrency_config`（严禁照抄仓库默认低并发参数如 `uwsgi 2x2`）；
+   - 将 ASG 临时锁为 `min=max=desired=1`（`M-ref`），先调用 `plan_concurrency_sweep_tool` 在单机上预扫并发度参数（workers/threads/连接池），选出无 OOM、无 5xx 且吞吐最高/尾延迟最稳的配置并记录到 `concurrency_config`（严禁照抄仓库默认低并发参数如 `uwsgi 2x2`）；**若将该配置持久化到 Launch Template 新版本，须先做语法校验（如 `node --check` / `python -m py_compile`，严禁在 JS 文件写 `#` 注释）并验证至少 1 台由新 LT 启动的全新实例进入 ALB `healthy`**；
    - 调用 `next_rmax_probe_tool` 做“指数扩张 + 二分搜索”（每档先 warmup 再采样，同时记录 `cpu_1m_pct`、`mem_free_ratio_1m`、`db_cpu_1m_pct`），收敛真实 SLO-valid `R_max`；
    - 调用 `compute_monolith_fixed_cost_tool`（统一读取 `config/prices_us_east_1.json`，**严禁手填 ALB/RDS 单价**），再调用 `fit_calibration_tool(..., calibration_mode="slo_relative", concurrency_config_json=..., current_db_class=..., use_canonical_prices=True)` 生成 `WS/storage/calibration_report.json`：
      - 若返回 `early_wall_detected=True`（如 App CPU < 45% 且 DB/Mem/IO 均闲却报错），**严禁冻结**，必须先回炉排查并发槽/连接池/锁竞争并重标；
      - 若 `db_rightsize_recommendation.action == "upgrade_and_recalibrate"`（1x R_max 下 DB CPU >= 65%），升档至 `recommended_db_class`（如 `db.r6g.large`）并重标；低 DB CPU 仅记录为敏感性备注，**严禁**按 `k*R_max` 循环改写主基线 DB；
    - 恢复 `M-asg`（`min=1, max>=4`），跑 `L0–L6` 及突发代表点并归档基线数据至 `WS/eval/masg_baseline/`：**`full_async` 下 `L1..L6_15x` 与 `BURST` 均须传入 `--canary-specs` 覆盖异步探针；`L0–L5` 与 `BURST` 用 45–60s 窗口（`BURST` 刻意从 1 台冷扩测滞后）；`L6_15x` / `L6_20x` 在 CPU 瓶颈应用上须先预热/等待 ASG 扩出 >= 2 台 `InService` 后再采稳态窗口**（若 `db_bound` 摸不到 70% CPU 则如实记录 `instances_in_service`）；
-   - **重要控费纪律（§4.1 A4）**：`M-asg` 全量基线数据归档确认无误后，立即执行 `npx cdk destroy --force`（或 CloudFormation 删除栈）释放单体 EC2/ALB 常驻计算资源！
+   - **重要控费纪律（§4.1 A4）**：`M-asg` 全量基线数据归档确认无误后（并确保 `storage/stage_reports/A4.json` 与最终 `calibration_report.json` 的 `status`/`r_max_rps` 一致），立即执行 `npx cdk destroy --force`（或 CloudFormation 删除栈）释放单体 EC2/ALB 常驻计算资源！
 2. **C3（部署后功能等价硬门槛）**：
    - 对 `C2` 刚部署的改版栈真实端点运行 `WS/tests/functional/` 全量功能契约测试（运行 `run_tests.py` 时务必传 `--json-out` 与 `--coverage-out` 指向 `storage/variants/<VARIANT>/` 或 `%TEMP%`，严禁写回 `tests/functional/` 触发 `write_scope` 回滚）；
    - 将真实测试结果写入 `WS/storage/c3_functional_gate.json`：`{"passed": true/false, "architectural_blocker": false, "failures": [...]}`。
