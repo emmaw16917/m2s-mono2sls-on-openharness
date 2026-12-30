@@ -10,6 +10,9 @@ const {
   listBooks,
   getBook,
   searchBooks,
+  addCartItem,
+  getCart,
+  deleteCartItem,
 } = require('./helpers');
 const { assertNoSensitiveLeak } = require('./security-utils');
 
@@ -71,5 +74,34 @@ describe('Robustness', () => {
     const res = await searchBooks('test<script>alert(1)</script>', session);
     expectStatus(res, 200);
     assertNoSensitiveLeak(res);
+  });
+
+  test('ROB-05: concurrent cart additions of distinct books should not drop items', async () => {
+    const bookIds = Array.from({ length: 5 }, (_, i) => `rob05-concurrent-${Date.now()}-${i}`);
+    try {
+      const results = await Promise.all(
+        bookIds.map((bookId, idx) => addCartItem(session, {
+          bookId,
+          quantity: idx + 1,
+          price: 10 + idx,
+        }))
+      );
+      for (const r of results) {
+        expectStatus(r, getEndpointContract('TC-07C').successStatus);
+      }
+
+      const cartRes = await getCart(session);
+      expectStatus(cartRes, 200);
+      const items = extractList(cartRes.data, getEndpointContract('TC-07'));
+      for (let i = 0; i < bookIds.length; i += 1) {
+        const found = items.find((item) => item.bookId === bookIds[i]);
+        expect(found).toBeDefined();
+        expect(found.quantity).toBe(i + 1);
+      }
+    } finally {
+      await Promise.all(
+        bookIds.map((bookId) => deleteCartItem(session, bookId).catch(() => {}))
+      );
+    }
   });
 });

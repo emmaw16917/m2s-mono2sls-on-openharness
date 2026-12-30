@@ -3,6 +3,7 @@
  * Uses AWS DynamoDB as the data store
  */
 
+const crypto = require('crypto');
 const AWS = require('aws-sdk');
 
 const options = {
@@ -430,7 +431,7 @@ async function getUserByUsername(username) {
  * Create a new user
  */
 async function createUser(userData) {
-  const userId = `user-${Date.now()}`;
+  const userId = `user-${crypto.randomUUID()}`;
   const user = {
     PK: userId,
     SK: 'profile',

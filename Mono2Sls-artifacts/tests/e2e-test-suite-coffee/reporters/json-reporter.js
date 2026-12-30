@@ -34,6 +34,7 @@ class JsonReporter {
     }
 
     const endpointCoverage = computeEndpointCoverage();
+    const functional = summarizeCategories(testResults, ['core', 'security', 'strict', 'async', 'robustness']);
 
     const summary = {
       target,
@@ -44,6 +45,7 @@ class JsonReporter {
       pending: results.numPendingTests,
       applicable: results.numPassedTests + results.numFailedTests,
       passRate: rate(results.numPassedTests, results.numPassedTests + results.numFailedTests),
+      functional,
       core: summarizeCategory(testResults, 'core'),
       security: summarizeCategory(testResults, 'security'),
       strict: summarizeCategory(testResults, 'strict'),
@@ -63,6 +65,9 @@ class JsonReporter {
     const outFile = path.join(outDir, `${target}_${timestamp.replace(/[:.]/g, '-')}.json`);
     fs.writeFileSync(outFile, JSON.stringify(summary, null, 2));
     console.log(`Results written to: ${outFile}`);
+    console.log(
+      `Functional (excl. AUTH-*): ${functional.passed}/${functional.applicable} (${functional.passRate ?? 'N/A'}%) | Auth compat: ${summary.authCompatibility.passed}/${summary.authCompatibility.applicable}`
+    );
     if (endpointCoverage) {
       console.log(
         `Endpoint coverage: ${endpointCoverage.covered}/${endpointCoverage.total} (${endpointCoverage.coverageRate}%)`
@@ -183,7 +188,12 @@ function inferCategory(title, ancestorTitles) {
 }
 
 function summarizeCategory(tests, category) {
-  const scoped = tests.filter((test) => test.category === category);
+  return summarizeCategories(tests, [category]);
+}
+
+function summarizeCategories(tests, categories) {
+  const allowed = new Set(categories);
+  const scoped = tests.filter((test) => allowed.has(test.category));
   const total = scoped.length;
   const passed = scoped.filter((test) => test.status === 'passed').length;
   const failed = scoped.filter((test) => test.status === 'failed').length;

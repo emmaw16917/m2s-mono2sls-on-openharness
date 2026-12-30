@@ -5,9 +5,15 @@ const {
   getEndpointContract,
   extractList,
   extractObject,
-  assertProductShape,
+  createAnonymousSession,
+  findCartItem,
   listProducts,
   getProduct,
+  getCart,
+  addToCart,
+  updateCart,
+  getCartTotal,
+  pollUntil,
 } = require('./helpers');
 
 describe('Robustness', () => {
@@ -57,5 +63,49 @@ describe('Robustness', () => {
 
     expect(fromGet.name).toBe(fromList.name);
     expect(fromGet.price).toBe(fromList.price);
+  });
+
+  test('ROB-04: concurrent cart additions should preserve exact quantity and global total', async () => {
+    const n = 5;
+    const productId = runtimeState.fixtures.quaternaryProductId;
+    const anonymous = createAnonymousSession('rob04-concurrent');
+
+    const initialTotalRes = await getCartTotal(productId);
+    expectStatus(initialTotalRes, getEndpointContract('TC-10').successStatus);
+    const baselineTotal = Number(initialTotalRes.data?.quantity || 0);
+
+    await getCart(anonymous);
+    try {
+      const results = await Promise.all(
+        Array.from({ length: n }, () => addToCart(anonymous, productId, 1))
+      );
+      for (const r of results) {
+        expectStatus(r, getEndpointContract('TC-05').successStatus);
+      }
+
+      const cartRes = await pollUntil(
+        () => getCart(anonymous),
+        (res) => {
+          if (res.status !== 200) return false;
+          const items = extractList(res.data, getEndpointContract('TC-04'));
+          const item = findCartItem(items, productId);
+          return item && item.quantity === n;
+        }
+      );
+      const item = findCartItem(extractList(cartRes.data, getEndpointContract('TC-04')), productId);
+      expect(item.quantity).toBe(n);
+
+      const totalRes = await pollUntil(
+        () => getCartTotal(productId),
+        (res) => res.status === 200 && res.data && Number(res.data.quantity) === baselineTotal + n
+      );
+      expect(Number(totalRes.data.quantity)).toBe(baselineTotal + n);
+    } finally {
+      try {
+        await updateCart(anonymous, productId, 0);
+      } catch (_) {
+        // Best-effort cleanup only.
+      }
+    }
   });
 });

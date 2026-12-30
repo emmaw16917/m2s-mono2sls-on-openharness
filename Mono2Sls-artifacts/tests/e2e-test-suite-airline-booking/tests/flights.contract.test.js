@@ -84,4 +84,43 @@ describe('Flights Contract', () => {
     const afterRelease = extractObject(afterReleaseRes.data, getEndpointContract('TC-03'));
     expect(afterRelease.seatCapacity).toBe(before.seatCapacity);
   });
+
+  test('ROB-05: concurrent reserve and release should preserve exact seatCapacity atomicity', async () => {
+    const n = 5;
+    const beforeRes = await getFlight(searchableFlightId);
+    expectStatus(beforeRes, 200);
+    const before = extractObject(beforeRes.data, getEndpointContract('TC-03'));
+
+    try {
+      const reserveResults = await Promise.all(
+        Array.from({ length: n }, () => request('post', `/flights/${searchableFlightId}/reserve`, {
+          headers: { 'Content-Type': 'application/json' },
+          data: {},
+        }))
+      );
+      for (const r of reserveResults) {
+        expectStatus(r, 200);
+      }
+
+      const midRes = await getFlight(searchableFlightId);
+      expectStatus(midRes, 200);
+      const mid = extractObject(midRes.data, getEndpointContract('TC-03'));
+      expect(mid.seatCapacity).toBe(before.seatCapacity - n);
+    } finally {
+      const releaseResults = await Promise.all(
+        Array.from({ length: n }, () => request('post', `/flights/${searchableFlightId}/release`, {
+          headers: { 'Content-Type': 'application/json' },
+          data: {},
+        }))
+      );
+      for (const r of releaseResults) {
+        expectStatus(r, 200);
+      }
+    }
+
+    const afterRes = await getFlight(searchableFlightId);
+    expectStatus(afterRes, 200);
+    const after = extractObject(afterRes.data, getEndpointContract('TC-03'));
+    expect(after.seatCapacity).toBe(before.seatCapacity);
+  });
 });
