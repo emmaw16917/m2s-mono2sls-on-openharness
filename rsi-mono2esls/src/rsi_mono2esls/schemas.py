@@ -300,6 +300,8 @@ class CandidateUnit(BaseModel):
     max_duration_s: float = 5.0
     requires_persistent_ws: bool = False
     requires_private_inbound_only: bool = False
+    periodic_jobs: list[str] = Field(default_factory=list)
+    polling_loops: list[str] = Field(default_factory=list)
     seed_ids: list[str] = Field(default_factory=list)
     rationale: str = ""
 
@@ -447,7 +449,10 @@ class DesignSpaceOption(BaseModel):
     expected_f_n_delta_hourly_usd: float = 0.0
     expected_v_n_delta_per_req_usd: float = 0.0
     requires: list[str] = Field(default_factory=list)
+    requires_any: list[str] = Field(default_factory=list)
     conflicts_with: list[str] = Field(default_factory=list)
+    shared_delta_group: str | None = None
+    shared_delta_hourly_usd: float | None = None
     seed_ids: list[str] = Field(default_factory=list)
     rationale: str = ""
     is_baseline_v0: bool = False

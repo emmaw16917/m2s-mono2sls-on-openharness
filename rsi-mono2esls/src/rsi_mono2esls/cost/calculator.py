@@ -43,7 +43,7 @@ def compute_hourly_cost_from_usage(
     - lambda_web_requests, lambda_web_active_vcpu_seconds, lambda_web_lifecycle_gb_seconds
     - apigw_http_requests, apigw_rest_requests
     - alb_hours, alb_lcu_hours, nlb_hours, nlb_lcu_hours
-    - db_instance_class, db_instance_hours, rds_proxy_vcpu_hours, aurora_acu_hours, dsql_dpus
+    - db_instance_class, db_instance_hours, rds_proxy_vcpu_hours, aurora_acu_hours, aurora_io_requests, aurora_io_mode, dsql_dpus
     - dynamodb_wru, dynamodb_rru
     - sqs_requests, sns_publishes, eventbridge_events, sfn_express_requests, sfn_standard_transitions
     - s3_puts, s3_gets, nat_hours, nat_gb, vpc_interface_endpoint_az_hours, vpc_interface_endpoint_gb, data_transfer_out_gb
@@ -119,7 +119,17 @@ def compute_hourly_cost_from_usage(
     db_class = usage.get("db_instance_class")
     if db_class:
         db_cost += float(usage.get("db_instance_hours", hours)) * float(p["rds_aurora"].get(f"{db_class}_hourly", 0.26))
-    db_cost += float(usage.get("aurora_acu_hours", 0.0)) * float(p["rds_aurora"]["aurora_acu_hourly"])
+    aurora_io_mode = str(usage.get("aurora_io_mode") or "standard").strip().lower()
+    if aurora_io_mode == "io_optimized":
+        acu_rate = float(p["rds_aurora"].get("aurora_io_opt_acu_hourly", float(p["rds_aurora"]["aurora_acu_hourly"]) * 1.3))
+        db_cost += float(usage.get("aurora_acu_hours", 0.0)) * acu_rate
+    else:
+        db_cost += float(usage.get("aurora_acu_hours", 0.0)) * float(p["rds_aurora"]["aurora_acu_hourly"])
+        aurora_io = float(usage.get("aurora_io_requests", 0.0))
+        if aurora_io <= 0.0:
+            aurora_io = float(usage.get("aurora_read_iops_total", 0.0)) + float(usage.get("aurora_write_iops_total", 0.0))
+        if aurora_io > 0.0:
+            db_cost += (aurora_io / 1_000_000.0) * float(p["rds_aurora"].get("aurora_io_per_million", 0.20))
     db_cost += (float(usage.get("dsql_dpus", 0.0)) / 1_000_000.0) * float(p["rds_aurora"]["dsql_dpu_per_million"])
     db_cost += (
         (float(usage.get("dynamodb_wru", 0.0)) / 1_000_000.0) * float(p["dynamodb"]["on_demand_wru_per_million"])

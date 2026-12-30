@@ -285,8 +285,9 @@ def test_b_opt_2_weighted_async_edges_avoid_10x_overestimate() -> None:
         monolith_hourly_fixed_cost_usd=0.1041,
     )
     preview = estimate_first_order_cost(base, cal, plan, workload=wl, decomposition=b1)
-    # Weighted v_n should be ~2e-6 (well below old unweighted 1.5e-5!)
-    assert preview.v_n_per_req_est_usd < 3.5e-6
+    # Weighted v_n (incl. V13.2 DDB RRU/WRU + GSI write amplification + weighted hops) should be ~3.6e-6
+    # (still well below old unweighted 1.5e-5!)
+    assert preview.v_n_per_req_est_usd < 4.5e-6
 
 
 def test_d_opt_2_and_1_env_readback_guard_catches_silent_missing_queue_url(tmp_path: Path) -> None:

@@ -278,6 +278,7 @@ def estimate_first_order_cost(
     prices: dict[str, Any] | None = None,
     workload: WorkloadProfile | None = None,
     decomposition: DecompositionPlan | None = None,
+    monolith: MonolithProfile | None = None,
 ) -> CostStructurePreview:
     """Compute 1st-order fixed hourly cost (F_m vs F_n) and weighted variable per-request cost (v_n)."""
     p = prices or load_prices()
@@ -337,10 +338,79 @@ def estimate_first_order_cost(
     elif plan.entry.entry_kind == "apigw_rest_front":
         v_n += float(p["api_gateway"]["rest_api_per_request"])
 
-    lambda_units = [opt for opt in plan.selected_units.values() if opt.compute in ("lambda_event", "lambda_web")]
+    lambda_units = [
+        (uid, opt) for uid, opt in plan.selected_units.items() if opt.compute in ("lambda_event", "lambda_web")
+    ]
+    decomp_by_id = {u.unit_id: u for u in decomposition.units} if decomposition else {}
     if lambda_units:
-        # Rough 50ms @ 512MB arm64 per request fan-out
-        v_n += float(p["lambda_event"]["request_price"]) + 0.5 * 0.05 * float(p["lambda_event"]["arm64_gb_second"])
+        # V13.2: Account for per-unit compute tier (heavy/cpu_intensive units -> 1024-2560 MiB)
+        # instead of hardcoding 1 x 50ms @ 512MB, plus weighted multi-hop fan-out across edges.
+        lam_req_price = float(p["lambda_event"]["request_price"])
+        lam_gbs_price = float(p["lambda_event"]["arm64_gb_second"])
+        edge_weights_tmp = _estimate_edge_trigger_weights(plan, workload=workload, decomposition=decomposition)
+        primary_units = [(uid, opt) for uid, opt in lambda_units if opt.routing != "no_external_route"]
+        if not primary_units:
+            primary_units = [lambda_units[0]]
+        heavy_count = sum(
+            1
+            for uid, _ in primary_units
+            if (uid in decomp_by_id and (decomp_by_id[uid].cpu_intensive or decomp_by_id[uid].heavy_dependencies))
+        )
+        heavy_share = heavy_count / max(len(primary_units), 1)
+        avg_mem_gb = 0.5 * (1.0 - heavy_share) + 2.0 * heavy_share
+        avg_dur_s = 0.05 * (1.0 - heavy_share) + 0.12 * heavy_share
+        v_n += lam_req_price + avg_mem_gb * avg_dur_s * lam_gbs_price
+
+        # Add weighted downstream Lambda invocations (fan-out hops)
+        for idx, edge in enumerate(plan.edges):
+            w = edge_weights_tmp.get(idx, 0.0)
+            if w <= 0.0:
+                continue
+            callee_opt = plan.selected_units.get(edge.callee)
+            if callee_opt and callee_opt.compute in ("lambda_event", "lambda_web"):
+                callee_u = decomp_by_id.get(edge.callee)
+                c_mem_gb = 1.5 if (callee_u and (callee_u.cpu_intensive or callee_u.heavy_dependencies)) else 0.5
+                c_dur_s = 0.10 if (callee_u and (callee_u.cpu_intensive or callee_u.heavy_dependencies)) else 0.05
+                v_n += w * (lam_req_price + c_mem_gb * c_dur_s * lam_gbs_price)
+
+    # V13.2: Account for DynamoDB On-Demand RRU/WRU, GSI write amplification, and read/scan amplification
+    is_primary_ddb = (
+        (monolith is not None and monolith.database.engine_family == "dynamodb")
+        or baseline.db_engine.lower() == "dynamodb"
+    )
+    uses_ddb = (
+        any(opt.externalized_state_store == "dynamodb_state" or opt.storage == "dynamodb" for opt in plan.selected_units.values())
+        or is_primary_ddb
+    )
+    ddb_rru_cost = 0.0
+    ddb_wru_cost = 0.0
+    if uses_ddb:
+        ddb_p = p.get("dynamodb") or {"on_demand_wru_per_million": 0.625, "on_demand_rru_per_million": 0.125}
+        w_read = 0.0
+        w_write = 0.0
+        w_browse = 0.0
+        if workload is not None:
+            for cat in workload.categories:
+                cw = float(cat.weight)
+                if cat.is_write:
+                    w_write += cw
+                else:
+                    w_read += cw
+                    cid_low = cat.category_id.lower()
+                    if any(tok in cid_low for tok in ("list", "browse", "search", "catalog", "scan")):
+                        w_browse += cw
+        if w_read + w_write <= 0.0:
+            w_read, w_write = 0.8, 0.2
+        # Primary DDB tables typically carry 1-2 GSIs + multi-item reads on browse/list routes
+        est_gsi_count = 2.0 if is_primary_ddb else 0.0
+        avg_read_rru = 1.0 if is_primary_ddb else 0.5
+        browse_extra_rru = 4.0 * w_browse if is_primary_ddb else 0.0
+        avg_write_wcu = 1.0
+        est_rru_per_req = (w_read * avg_read_rru) + browse_extra_rru
+        est_wru_per_req = w_write * (1.0 + est_gsi_count) * avg_write_wcu
+        ddb_rru_cost = (est_rru_per_req / 1_000_000.0) * float(ddb_p["on_demand_rru_per_million"])
+        ddb_wru_cost = (est_wru_per_req / 1_000_000.0) * float(ddb_p["on_demand_wru_per_million"])
+        v_n += ddb_rru_cost + ddb_wru_cost
 
     edge_weights = _estimate_edge_trigger_weights(plan, workload=workload, decomposition=decomposition)
     for idx, edge in enumerate(plan.edges):
@@ -512,7 +582,7 @@ def validate_b4_global_consistency(
 
     # Class ④: Fixed component (F_n) amortization imbalance
     cost_preview = estimate_first_order_cost(
-        baseline, calibration, plan, workload=workload, decomposition=decomposition
+        baseline, calibration, plan, workload=workload, decomposition=decomposition, monolith=monolith
     )
     if cost_preview.fixed_cost_warning:
         soft.append(

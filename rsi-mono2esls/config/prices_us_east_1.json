@@ -55,6 +55,8 @@
     "db.r6g.xlarge_hourly": 0.52,
     "db.m6g.large_hourly": 0.171,
     "aurora_acu_hourly": 0.12,
+    "aurora_io_opt_acu_hourly": 0.156,
+    "aurora_io_per_million": 0.20,
     "rds_proxy_vcpu_hourly": 0.015,
     "dsql_dpu_per_million": 1.20,
     "storage_gb_month": 0.10

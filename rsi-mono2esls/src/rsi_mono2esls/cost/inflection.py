@@ -206,6 +206,9 @@ def select_fair_winner_and_ablation(
     diagnostic_point: str | None = None,
     d_local_rounds_by_variant: dict[str, int] | None = None,
     retained_rounds_by_variant: dict[str, int] | None = None,
+    target_scenario: str | None = None,
+    calibration: CalibrationReport | None = None,
+    defaults: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compare all completed variants FAIRLY on their post-D-local `tuned` versions (tuned vs tuned).
 
@@ -303,15 +306,49 @@ def select_fair_winner_and_ablation(
             min_r = min(slo_stats[r.variant_id][3] for r in pool)
             selection_pool = [r for r in pool if slo_stats[r.variant_id][3] <= max(min_r * 1.25, min_r + 0.5)]
 
+    # V13.2: Objective-Evaluation Alignment — compute MonthlyCost(W_target) across billing profiles
+    # when target_scenario and calibration L4 RPS are supplied so 'bursty' runs do not pick a
+    # high-floor container winner solely on steady L4 unit cost.
+    cfg = defaults or load_defaults()
+    b_profiles = cfg.get("billing_profiles") or {}
+    r_l4_rps: float | None = None
+    if calibration is not None:
+        r_l4_rps = float((calibration.load_points_rps or {}).get("L4") or 0.0) or None
+    target_profile_name = (
+        "burst_daily" if target_scenario == "bursty" else ("constant_24x7" if target_scenario == "steady" else None)
+    )
+    monthly_cost_by_variant: dict[str, dict[str, float]] = {}
+    if r_l4_rps and r_l4_rps > 0.0:
+        for r in candidates:
+            f_hr = float(r.fixed_hourly_cost_usd) if r.fixed_hourly_cost_usd is not None else None
+            if f_hr is None:
+                continue
+            total_l4_hr = float(r.target_unit_outcome_cost_usd) * 3600.0 * r_l4_rps
+            v_req = max(0.0, (total_l4_hr - f_hr) / (3600.0 * r_l4_rps))
+            prof_map: dict[str, float] = {}
+            for pname, pcfg in b_profiles.items():
+                h_bill = float(pcfg.get("hours_per_month", 730.0))
+                h_act = float(pcfg.get("monolith_active_hours", h_bill))
+                n_month = 3600.0 * r_l4_rps * h_act
+                prof_map[pname] = round(f_hr * h_bill + v_req * n_month, 4)
+            monthly_cost_by_variant[r.variant_id] = prof_map
+
+    def _primary_cost(rep: DiagnosticEvalReport) -> float:
+        if target_profile_name and rep.variant_id in monthly_cost_by_variant:
+            val = monthly_cost_by_variant[rep.variant_id].get(target_profile_name)
+            if val is not None:
+                return float(val)
+        return float(rep.target_unit_outcome_cost_usd)
+
     best = selection_pool[0]
     for cand in selection_pool[1:]:
-        rel_diff = abs(cand.target_unit_outcome_cost_usd - best.target_unit_outcome_cost_usd) / max(
-            best.target_unit_outcome_cost_usd, 1e-12
-        )
+        b_cost = _primary_cost(best)
+        c_cost = _primary_cost(cand)
+        rel_diff = abs(c_cost - b_cost) / max(b_cost, 1e-12)
         if rel_diff <= cost_tie_band:
             if cand.bottleneck_p99_ms < best.bottleneck_p99_ms:
                 best = cand
-        elif cand.target_unit_outcome_cost_usd < best.target_unit_outcome_cost_usd:
+        elif c_cost < b_cost:
             best = cand
 
     v0_tuned = tuned_reports.get("v0")
@@ -459,6 +496,14 @@ def select_fair_winner_and_ablation(
     return {
         "winner_variant_id": best.variant_id,
         "comparison_basis": "post_d_local_tuned_vs_tuned",
+        "selection_objective": (
+            f"monthly_cost:{target_profile_name}"
+            if target_profile_name and monthly_cost_by_variant
+            else "l4_unit_outcome_cost"
+        ),
+        "target_scenario": target_scenario,
+        "target_profile": target_profile_name,
+        "monthly_cost_by_variant": monthly_cost_by_variant,
         "outcome_denominator": common_denom,
         "pareto_tradeoff": pareto_tradeoff,
         "pareto_frontier_variants": pareto_frontier,

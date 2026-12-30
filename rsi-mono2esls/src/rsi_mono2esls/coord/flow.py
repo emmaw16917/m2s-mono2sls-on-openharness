@@ -1267,6 +1267,7 @@ class HybridMigrationFlow:
         # hard gates on every composed plan before mounting.
         dse_raw = _read_json(dispatcher.ws / "storage" / "design_space.json")
         dse_audit: dict[str, Any] | None = None
+        dse_primary_candidates: list[Any] = []
         if isinstance(dse_raw, dict) and dse_raw.get("options"):
             from rsi_mono2esls.engine.dse import recompose_optimal_vectors
             from rsi_mono2esls.engine.seeds import SeedRegistry
@@ -1293,11 +1294,13 @@ class HybridMigrationFlow:
                     cal,
                     DecompositionPlan.model_validate(dec_raw),
                     SeedRegistry.load(),
+                    target_scenario=self.target_scenario or plan.selected_scenario,
                 )
                 dse_audit = dse_res.to_dict()
                 write_json_atomic(dispatcher.ws / "eval" / "dse_recompose_decision.json", dse_audit)
                 if dse_res.composed_candidates:
-                    plan.d_arch_candidates = list(dse_res.composed_candidates) + list(plan.d_arch_candidates)
+                    dse_primary_candidates = list(dse_res.composed_candidates)
+                    plan.d_arch_candidates = list(dse_primary_candidates) + list(plan.d_arch_candidates)
 
         # V5-OPT-5: Reconcile D-arch candidates against live v0 deployment_manifest before mounting
         manifest_raw = (
@@ -1326,15 +1329,30 @@ class HybridMigrationFlow:
             )
             return CheckResult("d_arch_decide", True, "D-arch skipped by --max-arch-variants 0; proceeding with v0-tuned")
 
-        prefer_orth = bool((self.defaults.get("stage_d_controls") or {}).get("d_arch_enable_compose", True))
-        chosen, ranking_details, attr_summary = self._rank_d_arch_candidates_with_details(
-            reconciled_cands,
-            v0_tuned,
-            cost_above_masg=cond_cost,
-            max_vars=max_vars,
-            cal=cal,
-            prefer_orthogonal_axis=prefer_orth,
-        )
+        # V13.2: Close dual-track redundancy — when DSE produced valid full-axis vectors,
+        # use them directly instead of re-ranking against flat legacy single-axis candidates.
+        if dse_primary_candidates:
+            dse_ids = {c.variant_id for c in dse_primary_candidates}
+            chosen = [c for c in reconciled_cands if c.variant_id in dse_ids][:max_vars]
+            ranking_details = [
+                {
+                    "variant_id": c.variant_id,
+                    "source": "v13_2_dse_primary",
+                    "expected_f_n_delta_hourly_usd": c.expected_f_n_delta_hourly_usd,
+                }
+                for c in chosen
+            ]
+            attr_summary = {"dse_primary_used": True, "dse_variants_selected": [c.variant_id for c in chosen]}
+        else:
+            prefer_orth = bool((self.defaults.get("stage_d_controls") or {}).get("d_arch_enable_compose", True))
+            chosen, ranking_details, attr_summary = self._rank_d_arch_candidates_with_details(
+                reconciled_cands,
+                v0_tuned,
+                cost_above_masg=cond_cost,
+                max_vars=max_vars,
+                cal=cal,
+                prefer_orthogonal_axis=prefer_orth,
+            )
         if not chosen:
             write_json_atomic(
                 dispatcher.ws / "eval" / "d_arch_decision.json",
@@ -1453,6 +1471,10 @@ class HybridMigrationFlow:
             if "retained_round" in st and st["retained_round"] is not None:
                 retained_rounds[vid] = int(st["retained_round"])
 
+        plan_raw_for_scen = _read_json(dispatcher.ws / "storage" / "migration_plan.json") or {}
+        eff_target_scenario = self.target_scenario or plan_raw_for_scen.get("selected_scenario")
+        cal_obj = CalibrationReport.model_validate(cal_raw) if cal_raw else None
+
         summary = select_fair_winner_and_ablation(
             tuned_reports,
             init_reports,
@@ -1465,6 +1487,8 @@ class HybridMigrationFlow:
             pareto_preference=pareto_pref,
             d_local_rounds_by_variant=d_local_rounds,
             retained_rounds_by_variant=retained_rounds,
+            target_scenario=eff_target_scenario,
+            calibration=cal_obj,
         )
         write_json_atomic(dispatcher.ws / "eval" / "winner_selection.json", summary)
 
@@ -1663,9 +1687,11 @@ class HybridMigrationFlow:
                                 skipped_task="D_LOCAL_v0",
                             )
 
-        # 3. V10.3: After all Round 1 D-arch teardowns finish, compose top-2 orthogonal winners once
-        if spec.stage == "TEARDOWN" and not (spec.variant or "").startswith("DA-COMPOSE-"):
-            self._maybe_mount_d_arch_compose(spec, dispatcher)
+        # 3. V10.3: Legacy Round 2 A+B compose (fallback ONLY when V13 DSE did not already emit full vectors)
+        if spec.stage == "TEARDOWN" and not (spec.variant or "").startswith(("DA-COMPOSE-", "DA-DSE-")):
+            existing_dse = any(tid.startswith("C1_DA-DSE-") for tid in dispatcher.board.tasks())
+            if not existing_dse:
+                self._maybe_mount_d_arch_compose(spec, dispatcher)
 
     def extra_checks(self, spec: TaskSpec, dispatcher: "Dispatcher") -> list[CheckResult]:
         if spec.stage != "D_LOCAL":
