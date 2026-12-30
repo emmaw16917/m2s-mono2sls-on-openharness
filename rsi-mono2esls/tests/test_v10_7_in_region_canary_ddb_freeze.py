@@ -244,3 +244,16 @@ def test_v10_7_export_eval_suite_rejects_degraded_or_missing_canaries(tmp_path: 
     )
     manifest = export_eval_suite(ws, tmp_path / "suite_ok")
     assert manifest["frozen"] is True
+
+
+def test_v10_7_1_ensure_in_region_probe_skips_matching_sha() -> None:
+    import base64
+    import hashlib
+    from rsi_mono2esls.aws_ops.in_region_loadgen import _build_probe_zip, ensure_in_region_probe
+
+    sha = base64.b64encode(hashlib.sha256(_build_probe_zip()).digest()).decode("ascii")
+    lam = MagicMock()
+    lam.get_function.return_value = {"Configuration": {"CodeSha256": sha}}
+    fn = ensure_in_region_probe("demo", lambda_client=lam, iam_client=MagicMock())
+    assert fn == "rsi-loadprobe-demo"
+    lam.update_function_code.assert_not_called()

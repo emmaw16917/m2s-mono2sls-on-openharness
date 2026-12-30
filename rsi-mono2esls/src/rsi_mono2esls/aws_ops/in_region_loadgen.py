@@ -7,15 +7,20 @@ cleanup in E5). Also queries real 1-minute CloudWatch EC2/ALB/Lambda metrics and
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import io
 import json
 import math
+import threading
 import time
 import zipfile
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from rsi_mono2esls.metrics.cloudwatch import parse_lambda_report_lines
+
+_PROBE_ENSURE_LOCK = threading.Lock()
 
 _PROBE_CODE = """\
 import concurrent.futures
@@ -461,41 +466,71 @@ def _build_probe_zip() -> bytes:
     return buf.getvalue()
 
 
-def ensure_in_region_probe(run_tag: str, region: str = "us-east-1") -> str:
-    """Create or reuse the ephemeral in-region open-loop load-probe Lambda in `us-east-1`."""
+def ensure_in_region_probe(run_tag: str, region: str = "us-east-1", *, lambda_client: Any | None = None, iam_client: Any | None = None) -> str:
+    """Create or reuse the ephemeral in-region open-loop load-probe Lambda in `us-east-1`.
+
+    V10.7.1: Thread-safe via module lock, skips redundant ``update_function_code`` when ``CodeSha256``
+    already matches local zip bytes, and retries transient ``ResourceConflictException`` races.
+    """
     import boto3
 
     safe_tag = "".join(c if c.isalnum() or c == "-" else "-" for c in run_tag)[:32].strip("-")
     fn_name = f"rsi-loadprobe-{safe_tag}"
     role_name = f"rsi-loadprobe-role-{safe_tag}"
 
-    iam = boto3.client("iam", region_name=region)
-    lam = boto3.client("lambda", region_name=region)
+    with _PROBE_ENSURE_LOCK:
+        iam = iam_client or boto3.client("iam", region_name=region)
+        lam = lambda_client or boto3.client("lambda", region_name=region)
 
-    trust = {
-        "Version": "2012-10-17",
-        "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}],
-    }
-    try:
-        role_arn = iam.get_role(RoleName=role_name)["Role"]["Arn"]
-    except iam.exceptions.NoSuchEntityException:
-        resp = iam.create_role(
-            RoleName=role_name,
-            AssumeRolePolicyDocument=json.dumps(trust),
-            Tags=[{"Key": "rsi:run", "Value": run_tag}],
-        )
-        role_arn = resp["Role"]["Arn"]
-        iam.attach_role_policy(
-            RoleName=role_name,
-            PolicyArn="arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
-        )
-        time.sleep(8)  # allow IAM role propagation
+        zip_bytes = _build_probe_zip()
+        local_sha = base64.b64encode(hashlib.sha256(zip_bytes).digest()).decode("ascii")
 
-    zip_bytes = _build_probe_zip()
-    try:
-        lam.get_function(FunctionName=fn_name)
-        lam.update_function_code(FunctionName=fn_name, ZipFile=zip_bytes)
-    except lam.exceptions.ResourceNotFoundException:
+        fn_exists = False
+        remote_sha = ""
+        try:
+            info = lam.get_function(FunctionName=fn_name)
+            fn_exists = True
+            remote_sha = str(((info or {}).get("Configuration") or {}).get("CodeSha256") or "")
+        except Exception as exc:
+            if "ResourceNotFoundException" not in type(exc).__name__ and "ResourceNotFoundException" not in str(exc):
+                raise
+
+        if fn_exists:
+            if remote_sha != local_sha:
+                for attempt in range(4):
+                    try:
+                        lam.update_function_code(FunctionName=fn_name, ZipFile=zip_bytes)
+                        break
+                    except Exception as exc:
+                        if "ResourceConflictException" not in type(exc).__name__ and "ResourceConflictException" not in str(exc):
+                            raise
+                        if attempt == 3:
+                            raise
+                        time.sleep(2.0 * (attempt + 1))
+                lam.get_waiter("function_updated_v2").wait(FunctionName=fn_name)
+            return fn_name
+
+        trust = {
+            "Version": "2012-10-17",
+            "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}],
+        }
+        try:
+            role_arn = iam.get_role(RoleName=role_name)["Role"]["Arn"]
+        except Exception as exc:
+            if "NoSuchEntity" not in type(exc).__name__ and "NoSuchEntity" not in str(exc):
+                raise
+            resp = iam.create_role(
+                RoleName=role_name,
+                AssumeRolePolicyDocument=json.dumps(trust),
+                Tags=[{"Key": "rsi:run", "Value": run_tag}],
+            )
+            role_arn = resp["Role"]["Arn"]
+            iam.attach_role_policy(
+                RoleName=role_name,
+                PolicyArn="arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+            )
+            time.sleep(8)  # allow IAM role propagation
+
         for attempt in range(4):
             try:
                 lam.create_function(
@@ -515,9 +550,8 @@ def ensure_in_region_probe(run_tag: str, region: str = "us-east-1") -> str:
                     raise
                 time.sleep(4)
 
-    waiter = lam.get_waiter("function_active_v2")
-    waiter.wait(FunctionName=fn_name)
-    return fn_name
+        lam.get_waiter("function_active_v2").wait(FunctionName=fn_name)
+        return fn_name
 
 
 def destroy_in_region_probe(run_tag: str, region: str = "us-east-1") -> dict[str, Any]:
