@@ -533,11 +533,14 @@ def check_cdk_compliance(
     cdk_out_path: str,
     allow_h5_db_replacement: bool = False,
     output_path: str = "",
+    allow_fast_scaling: bool = False,
 ) -> str:
-    """Validate synthesized CDK templates against H1, Q1.1, Q1.6, Q1.7 and save verdict JSON (A-OPT-4: supports custom output_path)."""
+    """Validate synthesized CDK templates against H1, Q1.1, Q1.6, Q1.7 and save verdict JSON (V13.1: allow_fast_scaling unlocks D-stage step/request scaling)."""
     ws = _ws()
     base = BaselineSpec.model_validate_json((ws / "storage" / "baseline_spec.json").read_text(encoding="utf-8"))
-    verdict = check_cdk_out_directory(Path(cdk_out_path), base, allow_h5_db_replacement)
+    verdict = check_cdk_out_directory(
+        Path(cdk_out_path), base, allow_h5_db_replacement, allow_fast_scaling=allow_fast_scaling
+    )
     if output_path:
         out_p = Path(output_path)
         if not out_p.is_absolute():

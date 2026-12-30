@@ -16,8 +16,17 @@ def check_cfn_template_compliance(
     baseline: BaselineSpec,
     allow_h5_db_replacement: bool = False,
     defaults: dict[str, Any] | None = None,
+    allow_fast_scaling: bool = False,
 ) -> dict[str, Any]:
-    """Deterministically check a synthesized CloudFormation/CDK template against H1, Q1.1, Q1.6, Q1.7."""
+    """Deterministically check a synthesized CloudFormation/CDK template against H1, Q1.1, Q1.6, Q1.7.
+
+    Two-tier fairness contract (V13.1):
+      - `v0` (Track A vs M-asg): `allow_h5_db_replacement=False`, `allow_fast_scaling=False`.
+      - `D` stage (Track B frontier): may enable `allow_h5_db_replacement=True` and/or
+        `allow_fast_scaling=True` (must be reported as `+fast_scaling`).
+      - Across ALL stages: H1 single-AZ (`MultiAZ=False`, <=1 NAT), Q1.1 no burstable `t` family
+        (both EC2 and RDS), H3/H7, and H8 On-Demand remain hard-enforced.
+    """
     cfg = defaults or load_defaults()
     forbidden_families = tuple(cfg["sizing"]["forbidden_families"])
     expected_target_util = float(cfg["autoscaling"]["target_utilization_pct"])
@@ -59,18 +68,31 @@ def check_cfn_template_compliance(
             tt = props.get("TargetTrackingScalingPolicyConfiguration") or {}
             tv = tt.get("TargetValue")
             predef = ((tt.get("PredefinedMetricSpecification") or {}).get("PredefinedMetricType")) or ""
-            if "CPUUtilization" in predef and isinstance(tv, (int, float)) and abs(float(tv) - expected_target_util) > 1e-3:
+            if (
+                not allow_fast_scaling
+                and "CPUUtilization" in predef
+                and isinstance(tv, (int, float))
+                and abs(float(tv) - expected_target_util) > 1e-3
+            ):
                 violations.append(
-                    f"[Q1.6] {logical_id} ECS TargetValue={tv}% != {expected_target_util}%"
+                    f"[Q1.6] {logical_id} ECS TargetValue={tv}% != {expected_target_util}% "
+                    "(v0 须严格对齐 Q1.6；仅 D 阶段可传 allow_fast_scaling=True 探索并标注 +fast_scaling)"
                 )
 
-        # Q1.7: Same-tier managed DB instance class (unless H5 D-arch data-layer replacement is active)
-        if rtype == "AWS::RDS::DBInstance" and not allow_h5_db_replacement:
+        # H1/Q1.1 (ALL stages, even H5 D-arch): ban MultiAZ redundancy & burstable db.t* families
+        if rtype == "AWS::RDS::DBInstance":
             db_cls = props.get("DBInstanceClass")
-            if isinstance(db_cls, str) and db_cls != baseline.db_instance_class:
-                violations.append(
-                    f"[Q1.7] {logical_id} DBInstanceClass={db_cls} 与单体基线 {baseline.db_instance_class} 不同档"
-                )
+            if isinstance(db_cls, str):
+                parts = db_cls.split(".")
+                fam = parts[1] if len(parts) >= 2 and parts[0] == "db" else parts[0]
+                if fam in forbidden_families:
+                    violations.append(
+                        f"[Q1.1] {logical_id} DBInstanceClass={db_cls} 使用了禁用的突发实例族 {fam}"
+                    )
+                if not allow_h5_db_replacement and db_cls != baseline.db_instance_class:
+                    violations.append(
+                        f"[Q1.7] {logical_id} DBInstanceClass={db_cls} 与单体基线 {baseline.db_instance_class} 不同档"
+                    )
             if props.get("MultiAZ") is True:
                 violations.append(f"[H1/H7] {logical_id} 开启了 MultiAZ=True（本流水线按单主 AZ 口径禁用多 AZ 冗余）")
 
@@ -142,13 +164,19 @@ def check_cfn_template_compliance(
                     f"ReservedConcurrentExecutions={rce}，突发时将引发同步 Throttling / ELB 5XX（并发上限仅允许用于异步消费函数）"
                 )
 
-    return {"passed": not violations, "violations": violations, "resource_count": len(resources)}
+    return {
+        "passed": not violations,
+        "violations": violations,
+        "resource_count": len(resources),
+        "scaling_mode": "fast_scaling_unlocked" if allow_fast_scaling else "q1_6_locked_70pct",
+    }
 
 
 def check_cdk_out_directory(
     cdk_out_dir: Path,
     baseline: BaselineSpec,
     allow_h5_db_replacement: bool = False,
+    allow_fast_scaling: bool = False,
 ) -> dict[str, Any]:
     templates = sorted(cdk_out_dir.glob("*.template.json"))
     if not templates:
@@ -157,10 +185,18 @@ def check_cdk_out_directory(
     total_res = 0
     for tpl_path in templates:
         data = json.loads(tpl_path.read_text(encoding="utf-8"))
-        verdict = check_cfn_template_compliance(data, baseline, allow_h5_db_replacement)
+        verdict = check_cfn_template_compliance(
+            data, baseline, allow_h5_db_replacement, allow_fast_scaling=allow_fast_scaling
+        )
         total_res += int(verdict["resource_count"])
         all_violations.extend([f"{tpl_path.name}: {v}" for v in verdict["violations"]])
-    return {"passed": not all_violations, "violations": all_violations, "templates": len(templates), "resources": total_res}
+    return {
+        "passed": not all_violations,
+        "violations": all_violations,
+        "templates": len(templates),
+        "resources": total_res,
+        "scaling_mode": "fast_scaling_unlocked" if allow_fast_scaling else "q1_6_locked_70pct",
+    }
 
 
 class CdkRunner:

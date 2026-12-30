@@ -505,7 +505,54 @@ def check_b4_migration_plan(ws: Path) -> CheckResult:
             detail=res.to_dict(),
             relay="B4 全局一致性硬冲突未消除：\n" + "\n".join(res.hard_conflicts),
         )
-    return CheckResult("check_b4_migration_plan", True, f"migration_plan valid ({len(plan.selected_units)} units)", detail=res.to_dict())
+
+    # V13.1: Require factorized 5-axis design_space.json with valid Seed citations on every option
+    from rsi_mono2esls.engine.dse import ALL_AXES
+    from rsi_mono2esls.schemas import DesignSpaceTable
+
+    ds_path = ws / "storage" / "design_space.json"
+    ds, r_ds = _validate_model(ds_path, DesignSpaceTable, "check_b4_migration_plan")
+    if not r_ds.ok:
+        return CheckResult(
+            "check_b4_migration_plan",
+            False,
+            "missing or invalid storage/design_space.json",
+            detail=res.to_dict(),
+            relay=(
+                "V13.1 必填：未找到合法的 WS/storage/design_space.json（5 轴组件选项表："
+                "entry/compute/network/data_layer/async，每轴至少含 1 个 is_baseline_v0=true 选项及合法 seed_ids）。\n"
+                + (r_ds.relay or r_ds.summary)
+            ),
+        )
+    present_axes = {o.axis for o in ds.options}
+    missing_axes = [a for a in ALL_AXES if a not in present_axes]
+    if missing_axes:
+        return CheckResult(
+            "check_b4_migration_plan",
+            False,
+            f"design_space.json missing axes: {missing_axes}",
+            relay=f"WS/storage/design_space.json 缺少必填正交轴：{missing_axes}（要求覆盖全部 5 轴：{list(ALL_AXES)}）。",
+        )
+    valid_seeds = reg.valid_ids()
+    bad_opts = [
+        f"{o.option_id}: {[s for s in o.seed_ids if s not in valid_seeds] or ['<empty>']}"
+        for o in ds.options
+        if (not o.seed_ids) or any(s not in valid_seeds for s in o.seed_ids)
+    ]
+    if bad_opts:
+        return CheckResult(
+            "check_b4_migration_plan",
+            False,
+            f"design_space.json invalid seed citations: {bad_opts[:5]}",
+            relay=f"WS/storage/design_space.json 以下选项引用了空或不存在的 Seed ID：{bad_opts}",
+        )
+
+    return CheckResult(
+        "check_b4_migration_plan",
+        True,
+        f"migration_plan valid ({len(plan.selected_units)} units, design_space {len(ds.options)} options / 5 axes)",
+        detail=res.to_dict(),
+    )
 
 
 # --------------------------------------------------------------------------- Stage C, D, E checks

@@ -293,3 +293,79 @@ def test_v13_dse_blocks_no_nat_when_fixed_egress_ip_required() -> None:
     )
     burst = res.composed_candidates[0].replacement_summary["selected_options_by_axis"]
     assert burst["network"] == "net-nat-internal-alb"
+
+
+def test_v13_1_check_b4_requires_valid_5_axis_design_space(tmp_path) -> None:
+    import json
+    from rsi_mono2esls.coord.checks import check_b4_migration_plan
+
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    monolith, workload, baseline, cal, decomp, plan, ds, _ = _linkding_fixtures()
+    (storage / "monolith_profile.json").write_text(monolith.model_dump_json(), encoding="utf-8")
+    (storage / "workload_profile.json").write_text(workload.model_dump_json(), encoding="utf-8")
+    (storage / "baseline_spec.json").write_text(baseline.model_dump_json(), encoding="utf-8")
+    (storage / "calibration_report.json").write_text(cal.model_dump_json(), encoding="utf-8")
+    (storage / "b1_units.json").write_text(decomp.model_dump_json(), encoding="utf-8")
+    (storage / "migration_plan.json").write_text(plan.model_dump_json(), encoding="utf-8")
+
+    # Missing design_space.json -> hard fail
+    res_miss = check_b4_migration_plan(tmp_path)
+    assert res_miss.ok is False
+    assert "design_space.json" in res_miss.summary
+
+    # Missing axis -> hard fail
+    partial = DesignSpaceTable(app_id="linkding", options=[o for o in ds.options if o.axis != "network"])
+    (storage / "design_space.json").write_text(partial.model_dump_json(), encoding="utf-8")
+    res_ax = check_b4_migration_plan(tmp_path)
+    assert res_ax.ok is False
+    assert "network" in res_ax.summary
+
+    # Full valid 5-axis design_space.json -> PASS
+    (storage / "design_space.json").write_text(ds.model_dump_json(), encoding="utf-8")
+    res_ok = check_b4_migration_plan(tmp_path)
+    assert res_ok.ok is True
+    assert "5 axes" in res_ok.summary
+
+
+def test_v13_1_cdk_compliance_two_tier_fairness_contract() -> None:
+    from rsi_mono2esls.aws_ops.cdk_runner import check_cfn_template_compliance
+
+    _, _, baseline, _, _, _, _, _ = _linkding_fixtures()
+    tpl_fast = {
+        "Resources": {
+            "ScalePolicy": {
+                "Type": "AWS::ApplicationAutoScaling::ScalingPolicy",
+                "Properties": {
+                    "TargetTrackingScalingPolicyConfiguration": {
+                        "TargetValue": 40.0,
+                        "PredefinedMetricSpecification": {"PredefinedMetricType": "ECSServiceAverageCPUUtilization"},
+                    }
+                },
+            }
+        }
+    }
+    # v0 locked -> rejects 40% CPU TT
+    v0_res = check_cfn_template_compliance(tpl_fast, baseline, allow_h5_db_replacement=False, allow_fast_scaling=False)
+    assert v0_res["passed"] is False
+    assert v0_res["scaling_mode"] == "q1_6_locked_70pct"
+
+    # D stage unlocked -> allows fast scaling & labels mode
+    d_res = check_cfn_template_compliance(tpl_fast, baseline, allow_h5_db_replacement=True, allow_fast_scaling=True)
+    assert d_res["passed"] is True
+    assert d_res["scaling_mode"] == "fast_scaling_unlocked"
+
+    # Red lines (no db.t*, no MultiAZ) stay enforced even when H5 DB replacement is True!
+    tpl_bad_db = {
+        "Resources": {
+            "Db": {
+                "Type": "AWS::RDS::DBInstance",
+                "Properties": {"DBInstanceClass": "db.t4g.small", "MultiAZ": True},
+            }
+        }
+    }
+    bad_res = check_cfn_template_compliance(tpl_bad_db, baseline, allow_h5_db_replacement=True, allow_fast_scaling=True)
+    assert bad_res["passed"] is False
+    assert any("db.t4g.small" in v for v in bad_res["violations"])
+    assert any("MultiAZ" in v for v in bad_res["violations"])
+
