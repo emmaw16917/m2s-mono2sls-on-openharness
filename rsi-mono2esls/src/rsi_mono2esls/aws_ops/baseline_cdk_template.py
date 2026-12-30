@@ -439,24 +439,40 @@ PYEOF`,
       );
     }
 
-    userData.addCommands(
-      `if aws s3 cp "s3://${artifactBucket.bucketName}/${bundleKey}" /tmp/monolith-bundle.zip; then unzip -o /tmp/monolith-bundle.zip -d /opt/monolith; fi`,
+    const bundleFetchLines = [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'if [ -f /opt/monolith/.bundle_ready ]; then exit 0; fi',
+      `aws s3 cp "s3://${artifactBucket.bucketName}/${bundleKey}" /tmp/monolith-bundle.zip`,
+      'unzip -o /tmp/monolith-bundle.zip -d /opt/monolith',
       depsInstallCmd,
+      'touch /opt/monolith/.bundle_ready',
+    ].join('\n');
+
+    userData.addCommands(
+      `cat <<'FETCHEOF' > /usr/local/bin/rsi-fetch-bundle.sh
+${bundleFetchLines}
+FETCHEOF`,
+      'chmod +x /usr/local/bin/rsi-fetch-bundle.sh',
+      '/usr/local/bin/rsi-fetch-bundle.sh >>/var/log/monolith-bundle.log 2>&1 || echo "WARNING: bundle not yet in S3; ExecStartPre will retry"',
     );
 
+    const venvPathExport = useVenv && runtime === 'python' ? 'export PATH=/opt/monolith/.venv/bin:$PATH; ' : '';
     const pathLine = useVenv && runtime === 'python' ? 'Environment=PATH=/opt/monolith/.venv/bin:/usr/local/bin:/usr/bin:/bin\n' : '';
     userData.addCommands(
       `cat <<'EOF' > /etc/systemd/system/monolith.service
 [Unit]
 Description=RSI Monolith Baseline
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 ${pathLine}EnvironmentFile=/etc/monolith.env
 WorkingDirectory=/opt/monolith
-ExecStart=/bin/bash -lc '${escapeBashSingle(startCmd)}'
+ExecStartPre=/usr/local/bin/rsi-fetch-bundle.sh
+ExecStart=/bin/bash -lc '${escapeBashSingle(venvPathExport + startCmd)}'
 Restart=always
-RestartSec=3
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

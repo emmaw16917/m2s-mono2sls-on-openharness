@@ -191,7 +191,7 @@ class Dispatcher:
         self.warm_resume = bool(coord_cfg.get("warm_resume", True)) if warm_resume is None else bool(warm_resume)
         self.resume_max_hops = int(coord_cfg.get("resume_max_hops", 3)) if resume_max_hops is None else int(resume_max_hops)
         self.resume_max_input_tokens = (
-            int(coord_cfg.get("resume_max_input_tokens", 120_000))
+            int(coord_cfg.get("resume_max_input_tokens", 260_000))
             if resume_max_input_tokens is None
             else int(resume_max_input_tokens)
         )
@@ -475,8 +475,98 @@ class Dispatcher:
 
     # ------------------------------------------------------------------ starting tasks
 
+    def _build_disk_checkpoint_summary(self, spec: TaskSpec) -> str:
+        """V10.6: Deterministic compact checkpoint summary built from on-disk artifacts.
+
+        Used when a previous attempt timed out, crashed, or exceeded token limits (so ``last_summary``
+        may be empty). Returns ``""`` when no meaningful artifacts exist yet.
+        """
+        lines: list[str] = []
+        stage = (spec.stage or "").upper()
+        storage = self.ws / "storage"
+
+        if stage in ("A1", "A2", "A3", "A4"):
+            existing_stg = [
+                name
+                for name in ("monolith_profile.json", "workload_profile.json", "baseline_spec.json", "calibration_report.json")
+                if (storage / name).is_file()
+            ]
+            if existing_stg:
+                lines.append(f"- 已有 storage 产物：{', '.join(existing_stg)}")
+            cal_p = storage / "calibration_report.json"
+            if stage == "A4" and cal_p.is_file():
+                try:
+                    cal_d = json.loads(cal_p.read_text(encoding="utf-8"))
+                    lines.append(
+                        f"- 现有 calibration_report：r_max_rps={cal_d.get('r_max_rps')}, "
+                        f"bottleneck={cal_d.get('bottleneck_resource')}, r2={cal_d.get('r_squared')}"
+                    )
+                except Exception:
+                    pass
+            if stage == "A4":
+                masg = self.ws / "eval" / "masg_baseline"
+                std_pts = ("L0", "L1", "L2", "L3", "L4", "L5", "L6_15x", "BURST")
+                done_pts: list[str] = []
+                miss_pts: list[str] = []
+                for lbl in std_pts:
+                    pt_p = masg / lbl / "point.json"
+                    if pt_p.is_file():
+                        try:
+                            pd = json.loads(pt_p.read_text(encoding="utf-8"))
+                            can_n = len(((pd.get("async_canary") or {}).get("by_canary") or {}))
+                            done_pts.append(f"{lbl}(rps={pd.get('target_rps')},can={can_n})")
+                        except Exception:
+                            done_pts.append(lbl)
+                    else:
+                        miss_pts.append(lbl)
+                if done_pts:
+                    lines.append(f"- 已归档 M-asg 点：{', '.join(done_pts)}")
+                    if miss_pts:
+                        lines.append(f"- 缺失 M-asg 点：{', '.join(miss_pts)}")
+                    else:
+                        lines.append("- 全部 8/8 M-asg 标准点已存在（请核对 canary 完整性与 A4.json）")
+                for fg_cand in (
+                    self.ws / "eval" / "tmp" / "a4_report.json",
+                    self.ws / "baseline_infra" / "a4_report.json",
+                ):
+                    if fg_cand.is_file():
+                        try:
+                            fd = json.loads(fg_cand.read_text(encoding="utf-8"))
+                            if isinstance(fd, dict) and ("passed" in fd or "summary" in fd):
+                                lines.append(f"- 功能验收报告 {fg_cand.relative_to(self.ws)}：passed={fd.get('passed')}, total={fd.get('total')}")
+                                break
+                        except Exception:
+                            pass
+        elif spec.variant:
+            v = spec.variant
+            c3_p = storage / "c3_functional_gate.json"
+            if c3_p.is_file() and stage in ("C1", "C2", "C3"):
+                try:
+                    c3 = json.loads(c3_p.read_text(encoding="utf-8"))
+                    lines.append(f"- C3 门禁：passed={c3.get('passed')}, failures={len(c3.get('failures') or [])}")
+                except Exception:
+                    pass
+            for tag, p in (
+                ("init", self.ws / "eval" / "variants" / f"{v}-init.json"),
+                ("tuned", self.ws / "eval" / "variants" / f"{v}-tuned.json"),
+            ):
+                if p.is_file():
+                    lines.append(f"- 已有变体报告：{p.relative_to(self.ws)} ({tag})")
+        elif stage == "E_FULL":
+            ef = self.ws / "eval" / "e_full_metrics_and_cost.json"
+            if ef.is_file():
+                lines.append("- 已有 eval/e_full_metrics_and_cost.json")
+
+        if not lines:
+            return ""
+        return (
+            f"## 磁盘 Checkpoint 摘要（{spec.id}）\n"
+            + "\n".join(lines)
+            + "\n- 提示：优先基于已有合法 Checkpoint 增量续跑（A4 请用 `bench-sweep --resume`），不要从头重跑已完成项。\n"
+        )
+
     def _resolve_warm_resume(self, spec: TaskSpec) -> tuple[str | None, str | None, str]:
-        """V9-OPT-2: Return ``(domain, resume_session_id, compact_handoff_block)`` for ``spec``."""
+        """V9-OPT-2 / V10.6: Return ``(domain, resume_session_id, compact_handoff_block)`` for ``spec``."""
         domain = warm_resume_domain(spec)
         if not self.warm_resume or domain is None:
             return None, None, ""
@@ -488,7 +578,11 @@ class Dispatcher:
             sid = e.get("session_id")
             if sid and (e.get("crashed") or e.get("timed_out") or e.get("idle_hang")):
                 dead_sids.add(str(sid))
-            elif sid and e.get("task") and e.get("attempt"):
+            # V10.6: If resuming a session crashed fast (<=60s), blacklist the source session to avoid 3x crash loops
+            rsid = e.get("resumed_from_session")
+            if rsid and e.get("crashed") and float(e.get("duration_s") or 0.0) <= 60.0:
+                dead_sids.add(str(rsid))
+            if sid and e.get("task") and e.get("attempt"):
                 err_p = self.coord / "run" / f"{e['task']}-a{e['attempt']}" / "stderr.log"
                 try:
                     if err_p.is_file() and "Session not found:" in err_p.read_text(encoding="utf-8", errors="replace"):
@@ -505,8 +599,9 @@ class Dispatcher:
             and not e.get("timed_out")
             and not e.get("idle_hang")
         ]
+        disk_ckpt = self._build_disk_checkpoint_summary(spec)
         if not candidates:
-            return domain, None, ""
+            return domain, None, disk_ckpt
         prev = candidates[-1]
         prev_hops = int(prev.get("resume_hops") or 0)
         prev_tokens = int(prev.get("last_input_tokens") or 0)
@@ -532,6 +627,8 @@ class Dispatcher:
                 f"- 上轮收尾摘要：{summary}\n"
                 f"- 提示：优先基于工作区现有合法 Checkpoint 继续增量修改，不要从头重复扫描全部文件。\n"
             )
+        if disk_ckpt:
+            handoff = f"{handoff}\n{disk_ckpt}" if handoff else disk_ckpt
         return domain, (str(prev_sid) if can_native else None), handoff
 
     def _spawn(self, spec: TaskSpec) -> None:

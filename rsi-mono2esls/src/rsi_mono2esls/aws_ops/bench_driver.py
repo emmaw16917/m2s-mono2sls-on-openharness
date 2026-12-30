@@ -235,6 +235,32 @@ def collect_rds_1m_cpu_metrics(
     }
 
 
+def _is_reusable_point_json(pt_file: Path, label: str, target_rps: float) -> dict[str, Any] | None:
+    """V10.6: Return parsed point.json if it is a complete, matching checkpoint for ``(label, target_rps)``."""
+    if not pt_file.is_file():
+        return None
+    try:
+        data = json.loads(pt_file.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict) or str(data.get("label") or "") != label:
+        return None
+    try:
+        prev_rps = float(data.get("target_rps"))
+    except (TypeError, ValueError):
+        return None
+    tol = max(0.01, 0.01 * max(abs(float(target_rps)), 1.0))
+    if abs(prev_rps - float(target_rps)) > tol:
+        return None
+    load = data.get("load")
+    if not isinstance(load, dict):
+        return None
+    cats = load.get("categories")
+    if float(target_rps) > 0.0 and (not isinstance(cats, dict) or not cats):
+        return None
+    return data
+
+
 def run_standard_load_point(
     *,
     run_tag: str,
@@ -246,6 +272,8 @@ def run_standard_load_point(
     region: str = "us-east-1",
     duration_s: float = 60.0,
     adaptive: bool = False,
+    adaptive_max_duration_s: float | None = None,
+    convergence_rel_tol: float | None = None,
     skip_warmup_slices: int = 0,
     min_healthy_instances: int | None = None,
     scale_wait_timeout_s: float = 360.0,
@@ -309,6 +337,18 @@ def run_standard_load_point(
     def _exec_main_load() -> dict[str, Any]:
         if load_runner is not None:
             return load_runner(point_label, target_rps, duration_s, active_scenarios)
+        if float(target_rps) <= 0.0:
+            # V10.6: Idle point (L0) never needs a 240s adaptive convergence loop
+            idle_dur = min(float(duration_s), 45.0)
+            return run_in_region_open_loop_load(
+                run_tag=run_tag,
+                base_url=base_url,
+                target_rps=0.0,
+                duration_s=idle_dur,
+                scenarios=active_scenarios,
+                region=region,
+                min_samples_for_p99=None,
+            )
         if point_label.upper() == "BURST" and adaptive:
             return run_event_driven_burst_load(
                 run_tag=run_tag,
@@ -319,6 +359,11 @@ def run_standard_load_point(
                 region=region,
             )
         if adaptive:
+            extra_kw: dict[str, Any] = {}
+            if adaptive_max_duration_s is not None:
+                extra_kw["max_duration_s"] = float(adaptive_max_duration_s)
+            if convergence_rel_tol is not None:
+                extra_kw["convergence_rel_tol"] = float(convergence_rel_tol)
             return run_adaptive_steady_load(
                 run_tag=run_tag,
                 base_url=base_url,
@@ -327,6 +372,7 @@ def run_standard_load_point(
                 region=region,
                 min_samples_per_category=min_samples_per_category or 200,
                 skip_warmup_slices=max(0, int(skip_warmup_slices)),
+                **extra_kw,
             )
         return run_in_region_open_loop_load(
             run_tag=run_tag,
@@ -429,6 +475,8 @@ def run_bench_sweep(
     region: str = "us-east-1",
     duration_s: float = 60.0,
     adaptive: bool = False,
+    adaptive_max_duration_s: float | None = None,
+    convergence_rel_tol: float | None = None,
     skip_warmup_slices: int = 0,
     min_healthy_by_point: dict[str, int] | None = None,
     scale_wait_timeout_s: float = 360.0,
@@ -447,14 +495,17 @@ def run_bench_sweep(
     reset_cmd: str | None = None,
     reset_cwd: Path | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
+    resume_existing: bool = False,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-execute a full ladder or 8-point E_FULL sweep in one deterministic call.
+    """A-OPT-3 / E-OPT-1 / V3-OPT-5 / V10.6: Batch-execute a full ladder or 8-point E_FULL sweep.
 
     When ``reuse_from_points`` is supplied (e.g., winner had 0 kept D-local rounds so `tuned == init`),
     matching points are reused verbatim without re-running AWS load windows!
+    When ``resume_existing=True``, already-completed on-disk ``point.json`` files matching ``(label, target_rps)``
+    are skipped idempotently and ``sweep_checkpoint.json`` is updated after every single point.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -464,6 +515,23 @@ def run_bench_sweep(
     results: dict[str, Any] = {}
     reused_labels: list[str] = []
     executed_labels: list[str] = []
+    ckpt_path = out_dir / "sweep_checkpoint.json"
+
+    def _write_checkpoint() -> None:
+        ckpt_path.write_text(
+            json.dumps(
+                {
+                    "run_tag": run_tag,
+                    "points_total": len(points),
+                    "completed_points": list(results.keys()),
+                    "executed_points": executed_labels,
+                    "reused_points": reused_labels,
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
 
     for label, rps in points:
         pt_file = out_dir / label / "point.json"
@@ -474,7 +542,16 @@ def run_bench_sweep(
             pt_file.write_text(json.dumps(cached, ensure_ascii=False, indent=2), encoding="utf-8")
             results[label] = cached
             reused_labels.append(label)
+            _write_checkpoint()
             continue
+
+        if resume_existing:
+            existing = _is_reusable_point_json(pt_file, label, rps)
+            if existing is not None:
+                results[label] = existing
+                reused_labels.append(label)
+                _write_checkpoint()
+                continue
 
         res = run_standard_load_point(
             run_tag=run_tag,
@@ -486,6 +563,8 @@ def run_bench_sweep(
             region=region,
             duration_s=duration_s,
             adaptive=adaptive,
+            adaptive_max_duration_s=adaptive_max_duration_s,
+            convergence_rel_tol=convergence_rel_tol,
             skip_warmup_slices=skip_warmup_slices,
             min_healthy_instances=(min_healthy_by_point or {}).get(label),
             scale_wait_timeout_s=scale_wait_timeout_s,
@@ -508,6 +587,7 @@ def run_bench_sweep(
         )
         results[label] = res
         executed_labels.append(label)
+        _write_checkpoint()
 
     summary = {
         "run_tag": run_tag,

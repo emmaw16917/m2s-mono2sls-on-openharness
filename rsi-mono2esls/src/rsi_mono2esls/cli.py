@@ -256,6 +256,8 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         region=args.region,
         duration_s=args.duration_s,
         adaptive=proto["adaptive"],
+        adaptive_max_duration_s=(float(args.adaptive_max_duration_s) if getattr(args, "adaptive_max_duration_s", None) else None),
+        convergence_rel_tol=(float(args.convergence_rel_tol) if getattr(args, "convergence_rel_tol", None) else None),
         skip_warmup_slices=proto["skip_warmup_slices"],
         min_healthy_by_point=min_healthy_map,
         scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 360.0)),
@@ -263,6 +265,7 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         canary_specs=canary_specs,
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
+        resume_existing=not bool(getattr(args, "no_resume", False)),
         asg_name=args.asg_name or None,
         cw_namespace=args.cw_namespace or None,
     )
@@ -406,6 +409,10 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
     p_sweep.add_argument("--adaptive", action="store_true", default=True, help="Default enabled (V10.2): adaptive p99 convergence + warmup")
     p_sweep.add_argument("--no-adaptive", action="store_true", help="Opt out of adaptive mode (rejected when RSI_EVAL_PROFILE locks adaptive/paper)")
+    p_sweep.add_argument("--adaptive-max-duration-s", type=float, default=None, help="V10.6: Optional cap for adaptive steady-state window duration")
+    p_sweep.add_argument("--convergence-rel-tol", type=float, default=None, help="V10.6: Optional relative p99 convergence tolerance for adaptive early stop")
+    p_sweep.add_argument("--resume", action="store_true", default=True, help="V10.6: Skip completed point.json checkpoints matching (label, target_rps) (default enabled)")
+    p_sweep.add_argument("--no-resume", action="store_true", help="Force re-running all points even when matching point.json exists")
     p_sweep.add_argument("--skip-warmup-slices", type=int, default=1, help="V10.2: Discard N initial 60s warmup slices in adaptive mode (default: 1)")
     p_sweep.add_argument("--min-healthy-l6", type=int, default=2, help="V10.2: Wait until ASG/ALB has >= N healthy instances before measuring L6_15x/L6_20x (default: 2)")
     p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=360.0, help="Max seconds to wait for ASG scale-out readiness")
