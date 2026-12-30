@@ -17,8 +17,8 @@ def test_all_100_seeds_parsed_cleanly() -> None:
         "SEED-COMP-": 21,
         "SEED-INTER-": 16,
         "SEED-DATA-": 15,
-        "SEED-ENTRY-": 14,
-        "SEED-TUNE-": 20,
+        "SEED-ENTRY-": 16,
+        "SEED-TUNE-": 21,
     }
     for prefix, count in expected_prefixes.items():
         hits = reg.query(prefix=prefix)

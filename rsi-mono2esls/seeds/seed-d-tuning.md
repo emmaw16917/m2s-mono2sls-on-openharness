@@ -216,6 +216,7 @@
 - **理由**：Aurora Serverless v2 属于“Serverless Capacity”模型，免改业务 SQL 即可在高度波动负载下自动缩容省钱；但 ACU 动态扩缩存在响应延迟，这也是 A3/Q1.7 基线默认先用固定规格实例、将 Aurora Serverless v2 留到 D-arch 做消融对照的根本原因。
 - **出处**：`merged v2` §1 Choosing an AWS serverless service（L634、L930）、§9 Choosing an AWS database service（L8081、L8084、L8140、L8206）。
 - **被取代的旧出处**：`merged v2` §9 Choosing an AWS database service（L8084 注明 `Amazon Aurora Serverless v1` 已于 2025-03-31 到达生命周期终点 EOL，不再作为候选）。
+- **实测校准注记**：`linkding-pg-v11-01`（`DA-H5-ASV2` 与 `DA-ASV2-COALESCE`）实测表明 **Aurora Serverless v2 的真实计费地板遵循 `min_acu + load_acu(mix, rps)`，不可按 `0.5 ACU` 预测稳态成本**：空载 `0.5 ACU = $0.060/h`，但 `L1 (16 rps)` 已升至 `1.50 ACU ($0.180/h)`、`L4 (136 rps)` 升至 `2.89 ACU ($0.347/h)`、`L6_15x` 升至 `3.40 ACU ($0.408/h)`，峰值均顶到 `4.0 ACU / 100% CPU`（**高于固定规格 `db.m6g.large` `$0.171/h` 达 2.0–2.4×**）。因此仅在低占空比/突发场景推荐，并在 B4 预测中使用保守折扣系数（如 `-0.30`）。
 
 ### SEED-TUNE-20
 - **维度标签**：`D-arch数据层替换`、`数据层`
@@ -224,6 +225,14 @@
 - **倾向**：先过 **C5 兼容性硬门**——仅当目标库**不依赖** PostgreSQL 扩展（如 `pgvector`、`PostGIS`、`pg_trgm`）、存储过程（`CREATE PROCEDURE`）、过程语言函数（`CREATE FUNCTION` 仅支持 SQL 语言）、触发器、单集群多数据库、临时表或非 `C` 排序规则时，才可在 D-arch 试切 **Amazon Aurora DSQL**；试切时还须改造应用适配三项行为差异：① **乐观并发控制（OCC）**冲突在提交时返回序列化错误（而非行锁等待），应用必须实现重试逻辑；② 事务隔离级别固定为 **Repeatable Read**；③ 单事务最多修改 **3,000 行**，大批量写须拆分小事务（主键推荐 UUID，自增序列需设缓存 1 或 ≥65,536）。
 - **理由**：Aurora DSQL 无需配置 VPC 或管理实例、空闲可缩容至零并自动扩展计算/I/O/存储，能显著削减间歇负载下的数据库固定成本 `F_n`；但其 SQL 特性面和并发/事务语义与标准 Aurora PostgreSQL 存在硬性差异，带扩展或重锁竞争的既有单体强切会导致功能失败或重试风暴。
 - **出处**：`merged v2` §9 Choosing an AWS database service（L8080、L8094、L8141–8148、L8194–8195、L8207）。
+
+### SEED-TUNE-21
+- **维度标签**：`D-local容器缩配`、`成本地板`、`计算`
+- **服务标签**：`ECS Fargate / Express Mode`、`EC2`
+- **情境**：容器化在线服务（含凝聚后的 `core-api + sidecar` 任务）在初始部署阶段沿用了与单体等内存的规格（如 `2 vCPU / 8 GiB`），但在 `E_INIT` 或 `D_LOCAL` 多负载点实测中，任务峰值 `MemoryUtilization` 持续 `< 25%`（且无 OOM / 重启）。
+- **倾向**：在保持目标 vCPU 不变（避免在 `L4+` 制造新的 CPU 排队墙）的前提下，于 `D_LOCAL` **下调 Fargate 任务内存至当前 vCPU 合法的最小档位**（如 ARM64 `2 vCPU / 8 GiB → 2 vCPU / 4 GiB`，省 `$0.01424/h ≈ $10.40/mo`），随后复测 `C3` 与 `L4` 验证吞吐/尾延迟不退化。若同时存在 `uwsgi` / 线程槽位不足导致的排队墙，应先调零成本并发形状（如 `2×2 → 5×4`）再缩内存。
+- **理由**：按 Q1.6 对齐 `m7g.large` 的 `8 GiB` 默认内存对轻量 Web/脚本运行时普遍过配；实测下调内存档位可无损削减固定运行地板 `F_n`，且留存超过 **5×** 内存余量。
+- **出处**：`linkding-pg-v11-01` `DA-ASV2-COALESCE` 实测（`eval/da_asv2_coalesce_comparison.json`：`core-api + snapshot-worker` sidecar 合并运行在 `2 vCPU / 4 GiB` ARM64 下，`L1/L4/L6_15x` 峰值内存仅 `15.7%–17.5%` ≈ 650 MiB，98/98 功能通过且 `L4` 达 `131.83 rps`）。
 
 ---
 

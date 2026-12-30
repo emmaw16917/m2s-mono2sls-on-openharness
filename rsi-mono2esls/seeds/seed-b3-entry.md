@@ -145,6 +145,22 @@
 - **理由**：在 H7（安全不弱于单体）与 H3（契约等价）约束下，强行重写或简化高耦合鉴权逻辑极易引入越权漏洞或破坏既有行为；以留存单体作为鉴权边界并配合 Branch by Abstraction 拆出深层计算，可在不削弱安全语义的前提下降低重构风险。
 - **出处**：`decomposing-monoliths.pdf` Branch by abstraction pattern（PDF pp.17–19，正文 pp.14–16）；设计约束 H7（`hybrid-migration-pipeline-design.md` §1、§4.2 B1/B3）。
 
+### SEED-ENTRY-15
+- **维度标签**：`入口拓扑`、`网络边界`、`成本地板`、`服务组凝聚`
+- **服务标签**：`ALB`、`AWS Cloud Map`、`ECS Fargate / Express Mode`、`Lambda Event Functions`
+- **情境**：内部调用方（如同任务 sidecar worker 或 VPC 内异步 Lambda）仅需访问 `core-api` 的受信任 `/internal/*` 通道，且公网入口已通过 `PublicAlb` 显式拦截 `/internal/*` 返回 `404`（满足 H7 安全边界）；同时没有跨服务 L7 路径路由、慢启动或加权灰度需求。
+- **倾向**：**取消独立的 `InternalAlb`**（省 `$0.0225/h ≈ $16.43/mo`）；同任务凝聚的 sidecar 直接通过 **`http://127.0.0.1:<port>`** 回环调用，VPC 内其他服务/Lambda 通过 **AWS Cloud Map 私有 DNS 命名空间**（`$0.00068/h ≈ $0.50/mo`，A 记录指向任务私网 ENI IP）发现并直连，安全组仅放行调用方 SG 访问内部端口。
+- **理由**：第二个常驻 ALB 会白增一份与单体无关的固定运行地板 `F_n`，且在 `core-api` 与 `snapshot-worker` 凝聚后完全失去存在必要；Cloud Map 私有 DNS 保持 `/internal/*` 全程不出 VPC，同时将内部服务发现固定成本降低 **~97%**。
+- **出处**：`linkding-pg-v11-01` `DA-ASV2-COALESCE` 实测消融（`eval/da_asv2_coalesce_comparison.json`：移除 `InternalAlb` 并改用 `linkding-da-asv2-coalesce.local` Cloud Map 私有 DNS，`/internal/*` 公网返回 404，98/98 功能等价通过，月省 `$15.93`）。
+
+### SEED-ENTRY-16
+- **维度标签**：`网络边界`、`VPC/NAT`、`成本地板`、`异步安全`
+- **服务标签**：`NAT Gateway`、`VPC Interface Endpoint`、`VPC Gateway Endpoint`、`ECS Fargate / Express Mode`、`Lambda Event Functions`
+- **情境**：混合/Serverless 栈在 B3/C2 阶段默认创建了主 AZ `NAT Gateway`（`$0.045/h ≈ $32.85/mo`），但应用**不存在**“固定公网出口 IP 白名单”或“计算层禁止公网 IP 合规”硬约束，且私有子网内的 VPC Lambda 仅需访问 S3、DynamoDB、RDS 与 SQS。
+- **倾向**：**消除 `NAT Gateway`**，替换为：① 免费的 **S3 / DynamoDB Gateway Endpoint**（`$0`）；② 1-AZ **SQS VPC Interface Endpoint**（`$0.01/h ≈ $7.30/mo`，仅当私有 VPC Lambda 需要主动 `SendMessage` 时配置；凭据优先经部署期 env 注入避免额外 Secrets Manager VPCE）；③ 需拉取 ECR/日志的 Fargate 服务放入公有子网并启用 `assignPublicIp=true`（安全组严格仅放行 ALB 与内部调用方 SG）。**强制伴随护栏**：无 NAT 私有子网中的 VPC Lambda **必须显式关闭不可达的外部 HTTP 抓取**（如 favicon/网页外链拉取开关置 `0`），防止连接超时挂死至函数 `timeout` 造成计费暴涨与队列积压。
+- **理由**：单台 NAT Gateway 的 `$32.85/mo` 固定费足以吞掉中小应用几乎全部缩零收益；用 1-AZ SQS VPCE + 免费 Gateway Endpoints 可保留私网安全边界并将网络固定成本削减 **~78%**（`-$25.55/mo`）。实测同时证明：若遗漏关闭外网抓取，无 NAT Lambda 会稳定挂死 `180 s` 超时（`t1.gstatic.com` ConnectTimeout）。
+- **出处**：`linkding-pg-v11-01` `DA-ASV2-COALESCE` 实测消融（`eval/da_asv2_coalesce_comparison.json`：移除 NAT 改用 1-AZ SQS VPCE + `LD_ENABLE_REFRESH_FAVICONS=0`，98/98 功能等价通过、`F_n` 降至 `$125.69/mo` 含网络辅助）。
+
 ---
 
 ## 三、B3 维度覆盖与本地文档依据评估
