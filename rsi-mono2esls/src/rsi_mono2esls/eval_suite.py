@@ -119,6 +119,30 @@ def export_eval_suite(
     wp = WorkloadProfile.model_validate_json((dst / "storage" / "workload_profile.json").read_text(encoding="utf-8"))
     cal = CalibrationReport.model_validate_json((dst / "storage" / "calibration_report.json").read_text(encoding="utf-8"))
 
+    # V10.5: Prevent silently freezing a stale/partial A4.json report that disagrees with calibration_report.json
+    a4_path = dst / "storage" / "stage_reports" / "A4.json"
+    if not skip_checks and a4_path.is_file():
+        try:
+            a4_raw = json.loads(a4_path.read_text(encoding="utf-8"))
+            if isinstance(a4_raw, dict):
+                a4_status = str(a4_raw.get("status") or "").strip().lower()
+                if a4_status in ("partial", "failed", "blocked"):
+                    raise ValueError(
+                        f"[V10.5-FREEZE] Cannot freeze eval suite with A4.json status={a4_raw.get('status')!r}; "
+                        "update storage/stage_reports/A4.json after completing Stage A (or pass skip_checks=True)."
+                    )
+                hl = a4_raw.get("calibration_headline") or {}
+                hl_rmax = hl.get("r_max_rps") if isinstance(hl, dict) else None
+                if hl_rmax is not None and cal.r_max_rps > 0:
+                    rel_diff = abs(float(hl_rmax) - float(cal.r_max_rps)) / float(cal.r_max_rps)
+                    if rel_diff > 0.01:
+                        raise ValueError(
+                            f"[V10.5-FREEZE] A4.json r_max_rps={hl_rmax} disagrees with calibration_report.json "
+                            f"r_max_rps={cal.r_max_rps} (diff={rel_diff*100:.1f}% > 1%). Sync A4.json before freezing."
+                        )
+        except json.JSONDecodeError:
+            pass
+
     masg_dir = dst / "eval" / "masg_baseline"
     archived_pts = (
         sorted(p.name for p in masg_dir.iterdir() if p.is_dir() and (p / "point.json").is_file())

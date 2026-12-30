@@ -133,6 +133,24 @@ def check_a2_workload(ws: Path) -> CheckResult:
                     "请改为不依赖外网抓取的内部确定性异步副作用探针（或调 report_blocked 由人工决定是否改用 --sync-only）。"
                 ),
             )
+    # V10.5-CANARY: Reject empty string literals in trigger_body for payload/credential fields
+    empty_body_fields: list[str] = []
+    for c in obj.async_canary_specs:
+        if isinstance(c.trigger_body, dict):
+            for bk, bv in c.trigger_body.items():
+                if isinstance(bv, str) and bv == "":
+                    empty_body_fields.append(f"{c.canary_id}.{bk}")
+    if empty_body_fields:
+        return CheckResult(
+            "check_a2_workload",
+            False,
+            f"[V10.5-CANARY] empty string literal in async_canary trigger_body: {empty_body_fields}",
+            relay=(
+                f"以下异步 Canary 的 trigger_body 含空字符串字面量（不会自动替换 trigger_pool 同名字段，运行时会被后端 400/500 拒绝）："
+                f"{empty_body_fields}。请改写为占位符格式（如 \"{{password}}\"、\"{{target}}\"），"
+                "并在点前渲染脚本的 trigger_pool 中填入对应键值。"
+            ),
+        )
     # V8-OPT-5: Sanity-check business_flows[].outcomes_per_request_mix against category weights
     cat_weights = {c.category_id: c.weight for c in obj.categories}
     skewed_flows: list[str] = []

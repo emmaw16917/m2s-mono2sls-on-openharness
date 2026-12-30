@@ -82,11 +82,21 @@ def build_subprocess_reset_hook(reset_cmd: str, cwd: Path | None = None, timeout
     return _hook
 
 
-def _padded_utc_window(raw_load: dict[str, Any], pad_s: int = 60) -> tuple[str | None, str | None]:
+def _padded_utc_window(
+    raw_load: dict[str, Any],
+    pad_s: int = 60,
+    *,
+    pad_before_s: int = 15,
+    pad_after_s: int = 45,
+) -> tuple[str | None, str | None]:
+    """V10.5: Asymmetric window padding (default -15s / +45s) avoids pulling pre-window fixture spikes
+    into the first 1-2 CloudWatch 1-min buckets while still capturing the tail bucket."""
     ws_s = raw_load.get("window_start_utc")
     we_s = raw_load.get("window_end_utc")
     if not ws_s or not we_s:
         return ws_s, we_s
+    before = pad_before_s if pad_s == 60 else pad_s
+    after = pad_after_s if pad_s == 60 else pad_s
     try:
         dt_s = datetime.fromisoformat(str(ws_s).replace("Z", "+00:00"))
         dt_e = datetime.fromisoformat(str(we_s).replace("Z", "+00:00"))
@@ -94,9 +104,26 @@ def _padded_utc_window(raw_load: dict[str, Any], pad_s: int = 60) -> tuple[str |
             dt_s = dt_s.replace(tzinfo=timezone.utc)
         if dt_e.tzinfo is None:
             dt_e = dt_e.replace(tzinfo=timezone.utc)
-        return (dt_s - timedelta(seconds=pad_s)).isoformat(), (dt_e + timedelta(seconds=pad_s)).isoformat()
+        return (dt_s - timedelta(seconds=before)).isoformat(), (dt_e + timedelta(seconds=after)).isoformat()
     except Exception:
         return str(ws_s), str(we_s)
+
+
+def enable_asg_detailed_monitoring(asg_name: str, region: str = "us-east-1") -> list[str]:
+    """V10.5: Best-effort enable 1-min EC2 DetailedMonitoring on all InService ASG instances."""
+    try:
+        import boto3
+
+        asg = boto3.client("autoscaling", region_name=region)
+        groups = asg.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name]).get("AutoScalingGroups") or []
+        if not groups:
+            return []
+        iids = [i["InstanceId"] for i in (groups[0].get("Instances") or []) if i.get("LifecycleState") == "InService"]
+        if iids:
+            boto3.client("ec2", region_name=region).monitor_instances(InstanceIds=iids)
+        return iids
+    except Exception:
+        return []
 
 
 def wait_for_asg_healthy(
@@ -266,6 +293,8 @@ def run_standard_load_point(
     )
 
     scale_readiness: dict[str, Any] | None = None
+    if asg_name and cpu_collector is None:
+        enable_asg_detailed_monitoring(str(asg_name), region=region)
     if min_healthy_instances is not None and min_healthy_instances > 0 and (asg_name or asg_waiter):
         if asg_waiter is not None:
             scale_readiness = asg_waiter(asg_name or "", int(min_healthy_instances))

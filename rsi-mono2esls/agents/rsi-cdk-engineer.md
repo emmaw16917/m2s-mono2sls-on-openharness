@@ -10,7 +10,8 @@ model: inherit
   - 按 S-b 规则选最小满足内存下限（`max(官方要求, 空闲内存 ÷ 0.7)`）的实例（默认 `m7g`，CPU 密集选 `c7g`，严禁 `t` 族）；
   - 选略富余的固定规格托管数据库；
   - 按 H1 提供最低多 AZ 子网要求，但计算、DB 实例、NAT 与压测机集中放置在单一主 AZ；
-  - 配置带 ALB 的 `M-asg`（`min=1`，Target Tracking 目标利用率 `70.0%`）；
+  - 配置带 ALB 的 `M-asg`（`min=1`，Target Tracking 目标利用率 `70.0%`，`HealthCheckGracePeriod >= 600s`，开启 EC2 `detailedMonitoring=true`）；
+  - **V10.5 启动与域名健壮性**：PostgreSQL/RDS 场景下先下载官方 RDS CA 证书（`/etc/ssl/rds-ca.pem` + `NODE_EXTRA_CA_CERTS` / `PGSSLMODE=disable`），**先写入 `monolith.service` 再以非致命方式执行迁移（日志落 `/var/log/monolith-prestart.log`）**，避免 TLS/迁移异常中断 `cloud-init` 导致无法扩容；应用若对域名做小写比对，`DEFAULT_DOMAIN` 等主机环境变量必须规范化为小写；部署验收须确认 **ALB Target Health = `healthy`**（不能只看 ASG `InService`）；
   - 如实填写 `baseline_spec.json` 的 `background_worker_mode`（V10.2：`full_async` 下严禁关停后台任务；本地/文件队列优先 `db_leader_lock` 复用托管 DB 单主选主，零额外 `F_m`；原生外部队列或单主消费成瓶颈时用 `external_queue`）。
 - **C2 改版独立栈（`WS/output/repo/infra/`）**：
   - 使用 **AWS CDK TypeScript** 编排完整独立栈 `rsi-<app>-<variant>`（打标签 `rsi:run=<ws_name>`），导入 A2 种子数据；从零建新栈（`v0`）时**优先调用 `mcp__rsi-server__generate_migration_cdk_tool` 或 CLI `python -m rsi_mono2esls generate-migration-cdk`** 一键生成合规 CDK v2 骨架，避免手撸上百个资源的样板代码；
