@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { recordEndpointHit } = require('./security-utils');
 const { buildPath, buildUrl, config, contract, getTimeout } = require('./setup');
 
 function getByPath(value, path) {
@@ -49,6 +50,8 @@ async function request(method, endpointPath, options = {}) {
     timeout: getTimeout('requestTimeoutMs', 30000),
     validateStatus: () => true,
   });
+
+  recordEndpointHit(method, endpointPath);
 
   return {
     ...response,
@@ -166,6 +169,24 @@ async function cancelBooking(session, bookingId) {
   });
 }
 
+async function confirmBooking(session, bookingId) {
+  const endpoint = getEndpointContract('TC-21');
+  return request('post', buildPath(endpoint.semanticPath, { booking_id: bookingId }), {
+    session,
+    headers: { 'Content-Type': 'application/json' },
+    data: {},
+  });
+}
+
+async function addLoyaltyPoints(session, customerId, points) {
+  const endpoint = getEndpointContract('TC-22');
+  return request('post', buildPath(endpoint.semanticPath, { customer_id: customerId }), {
+    session,
+    headers: { 'Content-Type': 'application/json' },
+    data: { points },
+  });
+}
+
 async function listCustomerBookings(session, customerId) {
   const endpoint = getEndpointContract('TC-09');
   return request('get', buildPath(endpoint.semanticPath, { customer_id: customerId }), { session });
@@ -223,9 +244,11 @@ module.exports = {
   getFlight,
   createBooking,
   getBooking,
+  confirmBooking,
   cancelBooking,
   listCustomerBookings,
   getLoyalty,
+  addLoyaltyPoints,
   pollUntil,
   sleep,
   getCustomerId,

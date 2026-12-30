@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { recordEndpointHit } = require('./security-utils');
 const { buildUrl, contract } = require('./setup');
 
 function getByPath(value, path) {
@@ -29,7 +30,7 @@ async function request(method, endpointPath, options = {}) {
     mergedHeaders.Authorization = session.authHeader;
   }
 
-  return axios({
+  const res = await axios({
     method,
     url: buildUrl(endpointPath),
     data,
@@ -37,6 +38,8 @@ async function request(method, endpointPath, options = {}) {
     headers: mergedHeaders,
     validateStatus: () => true,
   });
+  recordEndpointHit(method, endpointPath);
+  return res;
 }
 
 function extractTodo(responseData, endpointContract) {

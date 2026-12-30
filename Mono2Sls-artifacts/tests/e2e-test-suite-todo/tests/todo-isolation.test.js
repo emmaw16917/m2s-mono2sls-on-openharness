@@ -3,8 +3,10 @@ const {
   createTodo,
   deleteTodoIfExists,
   extractList,
+  extractTodo,
   request,
 } = require('./helpers');
+const { getHostileAuthHeaders, assertNoSensitiveLeak } = require('./security-utils');
 
 let userA;
 let userB;
@@ -21,8 +23,8 @@ afterAll(async () => {
   await authProvider.teardown();
 });
 
-describe('TC-07: Authentication Enforcement', () => {
-  test('TC-07: all protected endpoints should require authentication', async () => {
+describe('L-Sec: Authentication Enforcement', () => {
+  test('SEC-01: all protected endpoints should require authentication', async () => {
     const protectedEndpoints = [
       { method: 'get', path: '/item' },
       { method: 'get', path: '/item/fake-id' },
@@ -35,21 +37,30 @@ describe('TC-07: Authentication Enforcement', () => {
     for (const { method, path, data } of protectedEndpoints) {
       const res = await request(method, path, { data });
       expect(contract.validationRules.unauthenticatedStatus).toContain(res.status);
+      assertNoSensitiveLeak(res);
     }
   });
 });
 
-describe('TC-08: Invalid Token Handling', () => {
-  test('TC-08a: should reject request with malformed token', async () => {
-    const res = await request('get', '/item', {
-      headers: { Authorization: 'Bearer invalid.token.here' },
-    });
-
-    expect(contract.validationRules.unauthenticatedStatus).toContain(res.status);
+describe('L-Sec: Hostile Token Handling', () => {
+  test('SEC-02: should reject malformed, alg=none, foreign-signed, and expired tokens', async () => {
+    for (const hostile of getHostileAuthHeaders()) {
+      for (const target of [
+        { method: 'get', path: '/item' },
+        { method: 'post', path: '/item', data: { item: 'blocked' } },
+      ]) {
+        const res = await request(target.method, target.path, {
+          headers: { Authorization: hostile.Authorization },
+          data: target.data,
+        });
+        expect(contract.validationRules.unauthenticatedStatus).toContain(res.status);
+        assertNoSensitiveLeak(res);
+      }
+    }
   });
 });
 
-describe('TC-09: User Data Isolation', () => {
+describe('L-Sec: User Data Isolation', () => {
   test('TC-09a: user B should not see items created by user A', async () => {
     const created = await createTodo(userA, { item: 'User A private todo' });
     userATodoId = created.id;
@@ -63,5 +74,26 @@ describe('TC-09: User Data Isolation', () => {
   test('TC-09b: user B should not retrieve user A item by ID', async () => {
     const res = await request('get', `/item/${userATodoId}`, { session: userB });
     expect(res.status).toBe(404);
+    assertNoSensitiveLeak(res);
+  });
+
+  test('SEC-03: user B PUT/done/DELETE must not mutate user A item', async () => {
+    await request('put', `/item/${userATodoId}`, {
+      session: userB,
+      data: { item: 'Hacked by B', completed: true },
+    });
+    await request('post', `/item/${userATodoId}/done`, {
+      session: userB,
+      data: {},
+    });
+    await request('delete', `/item/${userATodoId}`, {
+      session: userB,
+    });
+
+    const verifyRes = await request('get', `/item/${userATodoId}`, { session: userA });
+    expect(verifyRes.status).toBe(200);
+    const todo = extractTodo(verifyRes.data, contract.businessEndpoints.find((ep) => ep.id === 'TC-GET'));
+    expect(todo.item).toBe('User A private todo');
+    expect(todo.completed).toBe(false);
   });
 });

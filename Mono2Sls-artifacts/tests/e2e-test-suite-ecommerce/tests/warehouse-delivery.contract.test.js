@@ -2,6 +2,7 @@ const {
   prepareTarget,
   contract,
   authProvider,
+  request,
   expectStatus,
   getEndpointContract,
   extractObject,
@@ -9,6 +10,8 @@ const {
   createRoleSession,
   createAuthorizedOrder,
   getOrder,
+  updateOrder,
+  deleteOrder,
   listPackagingRequests,
   getPackagingRequest,
   startPackaging,
@@ -25,6 +28,7 @@ const {
   waitForOrderStatus,
   waitForPaymentNotAuthorized,
 } = require('./helpers');
+const { getHostileAuthHeaders, assertNoSensitiveLeak } = require('./security-utils');
 
 describe('Warehouse And Delivery Contract', () => {
   let userSession;
@@ -50,6 +54,68 @@ describe('Warehouse And Delivery Contract', () => {
   test('ROB-02: should deny delivery access to a normal shopper', async () => {
     const res = await listDeliveries(userSession);
     expectStatus(res, contract.validationRules.forbiddenStatus);
+  });
+
+  test('SEC-01: all protected order/payment/warehouse/delivery endpoints reject unauthenticated access', async () => {
+    const protectedRequests = [
+      { method: 'get', path: '/orders' },
+      { method: 'get', path: '/orders/fake-id' },
+      { method: 'put', path: '/orders/fake-id', data: {} },
+      { method: 'delete', path: '/orders/fake-id' },
+      { method: 'post', path: '/payment/validate', data: { paymentToken: 'fake', total: 100 } },
+      { method: 'get', path: '/warehouse/packaging-requests' },
+      { method: 'get', path: '/warehouse/packaging-requests/fake-id' },
+      { method: 'post', path: '/warehouse/packaging-requests/fake-id/start', data: {} },
+      { method: 'put', path: '/warehouse/packaging-requests/fake-id/products', data: { productId: 'p', quantity: 1 } },
+      { method: 'post', path: '/warehouse/packaging-requests/fake-id/complete', data: {} },
+      { method: 'post', path: '/warehouse/packaging-requests/fake-id/fail', data: {} },
+      { method: 'get', path: '/delivery/deliveries' },
+      { method: 'get', path: '/delivery/deliveries/fake-id' },
+      { method: 'post', path: '/delivery/deliveries/fake-id/start', data: {} },
+      { method: 'post', path: '/delivery/deliveries/fake-id/complete', data: {} },
+      { method: 'post', path: '/delivery/deliveries/fake-id/fail', data: {} },
+    ];
+
+    for (const req of protectedRequests) {
+      const res = await request(req.method, req.path, {
+        headers: { 'Content-Type': 'application/json' },
+        data: req.data,
+      });
+      expectStatus(res, contract.validationRules.unauthenticatedStatus);
+      assertNoSensitiveLeak(res);
+    }
+  });
+
+  test('SEC-02: hostile bearer tokens should be rejected on protected endpoints', async () => {
+    for (const hostile of getHostileAuthHeaders()) {
+      for (const path of ['/orders', '/warehouse/packaging-requests', '/delivery/deliveries']) {
+        const res = await request('get', path, {
+          headers: { Authorization: hostile.Authorization },
+        });
+        expectStatus(res, contract.validationRules.unauthenticatedStatus);
+        assertNoSensitiveLeak(res);
+      }
+    }
+  });
+
+  test('SEC-04: warehouse and delivery roles cannot access each other endpoints', async () => {
+    const whToDel = await listDeliveries(warehouseSession);
+    expectStatus(whToDel, contract.validationRules.forbiddenStatus);
+    assertNoSensitiveLeak(whToDel);
+
+    const delToWh = await listPackagingRequests(deliverySession);
+    expectStatus(delToWh, contract.validationRules.forbiddenStatus);
+    assertNoSensitiveLeak(delToWh);
+  });
+
+  test('TC-13b: non-existent packaging request and delivery should return 404', async () => {
+    const missingPkg = await getPackagingRequest(warehouseSession, 'no-such-order-99999');
+    expectStatus(missingPkg, 404);
+    assertNoSensitiveLeak(missingPkg);
+
+    const missingDel = await getDelivery(deliverySession, 'no-such-order-99999');
+    expectStatus(missingDel, 404);
+    assertNoSensitiveLeak(missingDel);
   });
 
   describe('Successful warehouse to delivery flow', () => {
@@ -155,6 +221,16 @@ describe('Warehouse And Delivery Contract', () => {
       const paymentRes = await waitForPaymentNotAuthorized(orderData.paymentToken, orderData.total);
       expectStatus(paymentRes, 200);
       expect(paymentRes.data.ok).toBe(false);
+    });
+
+    test('STRICT-01: should reject modifying or deleting a non-NEW (COMPLETED) order', async () => {
+      const updateRes = await updateOrder(userSession, orderData.order.orderId, { deliveryPrice: 0 });
+      expectStatus(updateRes, 400);
+      assertNoSensitiveLeak(updateRes);
+
+      const deleteRes = await deleteOrder(userSession, orderData.order.orderId);
+      expectStatus(deleteRes, 400);
+      assertNoSensitiveLeak(deleteRes);
     });
   });
 

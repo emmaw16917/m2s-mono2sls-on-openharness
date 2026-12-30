@@ -2,6 +2,17 @@ const fs = require('fs');
 const path = require('path');
 
 class JsonReporter {
+  onRunStart() {
+    const covFile = getCoverageLogPath();
+    try {
+      if (fs.existsSync(covFile)) {
+        fs.unlinkSync(covFile);
+      }
+    } catch (_) {
+      // Ignore cleanup errors.
+    }
+  }
+
   onRunComplete(testContexts, results) {
     const target = process.env.TARGET || 'unknown';
     const timestamp = new Date().toISOString();
@@ -22,6 +33,8 @@ class JsonReporter {
       }
     }
 
+    const endpointCoverage = computeEndpointCoverage();
+
     const summary = {
       target,
       timestamp,
@@ -32,9 +45,12 @@ class JsonReporter {
       applicable: results.numPassedTests + results.numFailedTests,
       passRate: rate(results.numPassedTests, results.numPassedTests + results.numFailedTests),
       core: summarizeCategory(testResults, 'core'),
+      security: summarizeCategory(testResults, 'security'),
+      strict: summarizeCategory(testResults, 'strict'),
       authCompatibility: summarizeCategory(testResults, 'auth'),
       asyncSemantics: summarizeCategory(testResults, 'async'),
       robustness: summarizeCategory(testResults, 'robustness'),
+      endpointCoverage,
       duration: results.testResults.reduce((sum, suite) => sum + (suite.perfStats?.runtime || 0), 0),
       tests: testResults,
     };
@@ -47,14 +63,102 @@ class JsonReporter {
     const outFile = path.join(outDir, `${target}_${timestamp.replace(/[:.]/g, '-')}.json`);
     fs.writeFileSync(outFile, JSON.stringify(summary, null, 2));
     console.log(`Results written to: ${outFile}`);
+    if (endpointCoverage) {
+      console.log(
+        `Endpoint coverage: ${endpointCoverage.covered}/${endpointCoverage.total} (${endpointCoverage.coverageRate}%)`
+      );
+      if (endpointCoverage.uncoveredEndpoints.length > 0) {
+        console.warn(`Uncovered endpoints: ${endpointCoverage.uncoveredEndpoints.join(', ')}`);
+        if (process.env.STRICT_COVERAGE === '1') {
+          process.exitCode = 2;
+        }
+      }
+    }
   }
+}
+
+function getCoverageLogPath() {
+  const target = process.env.TARGET || 'unknown';
+  return path.resolve(__dirname, '../results', `.coverage_${target}.jsonl`);
+}
+
+function templateToRegex(template) {
+  const normalized = normalizePath(template);
+  const escaped = normalized
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\\\{[^}]+\\\}/g, '[^/]+');
+  return new RegExp(`^${escaped}$`);
+}
+
+function normalizePath(p) {
+  const raw = String(p || '').split('?')[0].trim();
+  const prefixed = raw.startsWith('/') ? raw : `/${raw}`;
+  return prefixed.length > 1 ? prefixed.replace(/\/+$/, '') : prefixed;
+}
+
+function computeEndpointCoverage() {
+  const contractPath = path.resolve(__dirname, '../config/normalized_business_contract.json');
+  const covFile = getCoverageLogPath();
+  let hits = [];
+
+  try {
+    if (fs.existsSync(covFile)) {
+      const lines = fs.readFileSync(covFile, 'utf8').split(/\r?\n/).filter(Boolean);
+      hits = lines.map((line) => JSON.parse(line));
+      fs.unlinkSync(covFile);
+    }
+  } catch (_) {
+    // Keep going with whatever hits were parsed.
+  }
+
+  let contract;
+  try {
+    contract = require(contractPath);
+  } catch (_) {
+    return null;
+  }
+
+  const seen = new Set();
+  const templates = [];
+  for (const ep of contract.businessEndpoints || []) {
+    const key = `${String(ep.method).toUpperCase()} ${normalizePath(ep.semanticPath)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      templates.push({
+        key,
+        method: String(ep.method).toUpperCase(),
+        regex: templateToRegex(ep.semanticPath),
+      });
+    }
+  }
+
+  const covered = [];
+  const uncoveredEndpoints = [];
+  for (const tpl of templates) {
+    const hit = hits.some(
+      (h) => String(h.method).toUpperCase() === tpl.method && tpl.regex.test(normalizePath(h.path))
+    );
+    if (hit) {
+      covered.push(tpl.key);
+    } else {
+      uncoveredEndpoints.push(tpl.key);
+    }
+  }
+
+  return {
+    total: templates.length,
+    covered: covered.length,
+    missing: uncoveredEndpoints.length,
+    coverageRate: rate(covered.length, templates.length),
+    uncoveredEndpoints,
+  };
 }
 
 function extractTcId(text) {
   if (!text) {
     return null;
   }
-  const match = text.match(/(?:TC|AUTH|ASYNC|ROB)-\d+[a-z]?/);
+  const match = text.match(/(?:TC|SEC|STRICT|AUTH|ASYNC|ROB)(?:-NEG)?-\d+[a-z]?/);
   return match ? match[0] : null;
 }
 
@@ -62,6 +166,12 @@ function inferCategory(title, ancestorTitles) {
   const merged = [title, ...(ancestorTitles || [])].join(' ');
   if (merged.includes('AUTH-')) {
     return 'auth';
+  }
+  if (merged.includes('SEC-')) {
+    return 'security';
+  }
+  if (merged.includes('STRICT-')) {
+    return 'strict';
   }
   if (merged.includes('ASYNC-')) {
     return 'async';

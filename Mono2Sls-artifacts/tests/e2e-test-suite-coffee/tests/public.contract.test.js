@@ -1,6 +1,7 @@
 const {
   prepareTarget,
   testEventId,
+  request,
   expectStatus,
   getEndpointContract,
   extractObject,
@@ -10,6 +11,7 @@ const {
   getAllConfigs,
   getOrderJourney,
 } = require('./helpers');
+const { assertNoSensitiveLeak } = require('./security-utils');
 
 describe('Public Contract', () => {
   beforeAll(async () => {
@@ -48,5 +50,15 @@ describe('Public Contract', () => {
     expect(journey.orderId).toBe(orderId);
     expect(Array.isArray(journey.events)).toBe(true);
     expect(journey.eventCount).toBe(0);
+  });
+
+  test('STRICT-01: GET /config should return 400 without eventId and 404 for unknown eventId', async () => {
+    const missingRes = await request('get', '/config');
+    expectStatus(missingRes, 400);
+    assertNoSensitiveLeak(missingRes);
+
+    const unknownRes = await getConfig(null, `no-such-event-${Date.now()}`);
+    expectStatus(unknownRes, 404);
+    assertNoSensitiveLeak(unknownRes);
   });
 });

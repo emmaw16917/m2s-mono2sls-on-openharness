@@ -6,6 +6,7 @@ const {
   extractObject,
   assertPaymentShape,
 } = require('./helpers');
+const { assertNoSensitiveLeak } = require('./security-utils');
 
 describe('Payments Contract', () => {
   test('TC-16a: should collect payment with a valid charge id without authentication', async () => {
@@ -60,5 +61,12 @@ describe('Payments Contract', () => {
       data: {},
     });
     expectStatus(refundRes, contract.validationRules.badRequestStatus);
+    assertNoSensitiveLeak(refundRes);
+  });
+
+  test('TC-18b: should return 400/404 for unknown charge id lookup', async () => {
+    const res = await request('get', '/payments/ch_no_such_charge_99999');
+    expectStatus(res, getEndpointContract('TC-18').notFoundStatus);
+    assertNoSensitiveLeak(res);
   });
 });

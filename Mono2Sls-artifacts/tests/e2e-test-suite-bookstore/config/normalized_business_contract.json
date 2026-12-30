@@ -14,7 +14,7 @@
       "id": "TC-01",
       "method": "GET",
       "semanticPath": "/books",
-      "auth": "none",
+      "auth": "required",
       "successStatus": 200,
       "response": {
         "listLocation": [
@@ -35,7 +35,7 @@
       "id": "TC-02",
       "method": "GET",
       "semanticPath": "/books",
-      "auth": "none",
+      "auth": "required",
       "successStatus": 200,
       "response": {
         "listLocation": [
@@ -49,7 +49,7 @@
       "id": "TC-03",
       "method": "GET",
       "semanticPath": "/books/{book_id}",
-      "auth": "none",
+      "auth": "required",
       "successStatus": 200,
       "notFoundStatus": [
         404
@@ -75,7 +75,7 @@
       "id": "TC-05",
       "method": "GET",
       "semanticPath": "/search",
-      "auth": "none",
+      "auth": "required",
       "successStatus": 200,
       "response": {
         "objectLocation": [
@@ -185,7 +185,7 @@
       "id": "TC-10",
       "method": "GET",
       "semanticPath": "/bestsellers",
-      "auth": "none",
+      "auth": "required",
       "successStatus": 200,
       "response": {
         "listLocation": [

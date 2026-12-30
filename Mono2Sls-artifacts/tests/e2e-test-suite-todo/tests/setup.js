@@ -15,9 +15,10 @@ const contract = require(path.resolve(__dirname, '../config/normalized_business_
 const authProvider = createAuthProvider(config);
 
 function buildUrl(endpointPath) {
-  const baseUrl = config.baseUrl.replace(/\/$/, '');
-  const pathPrefix = config.pathPrefix ? config.pathPrefix.replace(/\/$/, '') : '';
-  return `${baseUrl}${pathPrefix}${endpointPath}`;
+  const baseUrl = String(config.baseUrl).replace(/\/$/, '');
+  const pathPrefix = config.pathPrefix ? `/${String(config.pathPrefix).replace(/^\/|\/$/g, '')}` : '';
+  const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+  return `${baseUrl}${pathPrefix}${normalizedPath}`;
 }
 
 module.exports = { config, contract, authProvider, buildUrl };

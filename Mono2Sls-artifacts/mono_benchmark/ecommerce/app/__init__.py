@@ -28,6 +28,7 @@ def create_app(config_name='default'):
     
     # Initialize extensions
     jwt.init_app(app)
+    register_jwt_error_handlers(jwt)
     CORS(app, origins=app.config['CORS_ORIGINS'])
     
     # Register blueprints (routes)
@@ -45,6 +46,26 @@ def create_app(config_name='default'):
     register_error_handlers(app)
     
     return app
+
+
+def register_jwt_error_handlers(jwt_manager):
+    """Return standard 401 responses for missing/invalid/expired JWTs (instead of Flask-JWT-Extended's default 422)."""
+
+    @jwt_manager.invalid_token_loader
+    def invalid_token_callback(error_string):
+        return {'message': 'Invalid authentication token'}, 401
+
+    @jwt_manager.expired_token_loader
+    def expired_token_callback(jwt_header, jwt_payload):
+        return {'message': 'Authentication token has expired'}, 401
+
+    @jwt_manager.unauthorized_loader
+    def missing_token_callback(error_string):
+        return {'message': 'Authentication required'}, 401
+
+    @jwt_manager.revoked_token_loader
+    def revoked_token_callback(jwt_header, jwt_payload):
+        return {'message': 'Authentication token has been revoked'}, 401
 
 
 def register_error_handlers(app):

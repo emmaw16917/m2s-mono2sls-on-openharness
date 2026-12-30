@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { recordEndpointHit } = require('./security-utils');
 const {
   buildPath,
   buildUrl,
@@ -92,6 +93,8 @@ async function request(method, endpointPath, options = {}) {
     timeout: getTimeout('requestTimeoutMs', 30000),
     validateStatus: () => true,
   });
+
+  recordEndpointHit(method, endpointPath);
 
   if (session) {
     updateSessionCookies(session, response);

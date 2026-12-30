@@ -193,14 +193,19 @@ describe('Cart Contract', () => {
     const sourceProductId = runtimeState.fixtures.primaryProductId;
     const quantity = 4;
 
+    const initialRes = await getCartTotal(sourceProductId);
+    expectStatus(initialRes, getEndpointContract('TC-10').successStatus);
+    const baseline = Number(initialRes.data?.quantity || 0);
+    const expectedTotal = baseline + quantity;
+
     await getCart(anonymous);
     await addToCart(anonymous, sourceProductId, quantity);
 
     const beforeTotal = await pollUntil(
       () => getCartTotal(sourceProductId),
-      (res) => res.status === 200 && res.data && res.data.quantity === quantity
+      (res) => res.status === 200 && res.data && res.data.quantity === expectedTotal
     );
-    expect(beforeTotal.data.quantity).toBe(quantity);
+    expect(beforeTotal.data.quantity).toBe(expectedTotal);
 
     const authenticated = await createSession('tc11-user');
     copyCookies(anonymous, authenticated);
@@ -210,8 +215,35 @@ describe('Cart Contract', () => {
 
     const afterTotal = await pollUntil(
       () => getCartTotal(sourceProductId),
-      (res) => res.status === 200 && res.data && res.data.quantity === quantity
+      (res) => res.status === 200 && res.data && res.data.quantity === expectedTotal
     );
-    expect(afterTotal.data.quantity).toBe(quantity);
+    expect(afterTotal.data.quantity).toBe(expectedTotal);
+
+    const cleanupRes = await checkoutCart(authenticated);
+    expectStatus(cleanupRes, getEndpointContract('TC-09').successStatus);
+  });
+
+  test('TC-12: migration should merge quantities when product already exists in user cart', async () => {
+    const productId = runtimeState.fixtures.tertiaryProductId;
+    const authenticated = await createSession('tc12-user');
+    const addUserRes = await addToCart(authenticated, productId, 1);
+    expectStatus(addUserRes, getEndpointContract('TC-05').successStatus);
+
+    const anonymous = createAnonymousSession('tc12-anon');
+    await getCart(anonymous);
+    const addAnonRes = await addToCart(anonymous, productId, 2);
+    expectStatus(addAnonRes, getEndpointContract('TC-05').successStatus);
+
+    copyCookies(anonymous, authenticated);
+    const migrateRes = await migrateCart(authenticated);
+    expectStatus(migrateRes, getEndpointContract('TC-08').successStatus);
+
+    const migrated = extractList(migrateRes.data, getEndpointContract('TC-08'));
+    const mergedItem = findCartItem(migrated, productId);
+    expect(mergedItem).toBeDefined();
+    expect(mergedItem.quantity).toBe(3);
+
+    const checkoutRes = await checkoutCart(authenticated);
+    expectStatus(checkoutRes, getEndpointContract('TC-09').successStatus);
   });
 });

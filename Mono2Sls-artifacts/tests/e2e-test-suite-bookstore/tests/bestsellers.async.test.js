@@ -39,7 +39,7 @@ describe('Async Bestsellers Semantics', () => {
     expectStatus(createRes, getEndpointContract('TC-08').successStatus);
 
     const finalRes = await pollUntil(
-      async () => getBestsellers(),
+      async () => getBestsellers(session),
       (res) => {
         if (res.status !== 200) {
           return false;
@@ -54,5 +54,9 @@ describe('Async Bestsellers Semantics', () => {
       ? finalRes.data
       : extractList(finalRes.data, endpoint);
     expect(bestsellers.includes(contract.fixtures.primaryBookId)).toBe(true);
+    expect(bestsellers.length).toBeLessThanOrEqual(20);
+    for (const id of bestsellers) {
+      expect(typeof id).toBe('string');
+    }
   });
 });

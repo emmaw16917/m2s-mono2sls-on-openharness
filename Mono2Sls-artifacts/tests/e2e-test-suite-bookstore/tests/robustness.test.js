@@ -1,24 +1,33 @@
 const {
   contract,
+  authProvider,
   prepareTarget,
   expectStatus,
   getEndpointContract,
   extractList,
   extractObject,
-  assertBookShape,
+  createSession,
   listBooks,
   getBook,
   searchBooks,
 } = require('./helpers');
+const { assertNoSensitiveLeak } = require('./security-utils');
 
 describe('Robustness', () => {
+  let session;
+
   beforeAll(async () => {
     await prepareTarget();
+    session = await createSession('bookstore-robustness');
+  });
+
+  afterAll(async () => {
+    await authProvider.teardown();
   });
 
   test('ROB-01: catalog responses should return valid JSON with correct Content-Type', async () => {
     const endpoint = getEndpointContract('TC-01');
-    const res = await listBooks();
+    const res = await listBooks(undefined, session);
 
     expectStatus(res, endpoint.successStatus);
     expect(res.headers['content-type']).toMatch(/application\/json/);
@@ -28,14 +37,14 @@ describe('Robustness', () => {
   test('ROB-02: should handle concurrent book detail requests', async () => {
     const endpoint = getEndpointContract('TC-03');
     const promises = Array.from({ length: 5 }, () =>
-      getBook(contract.fixtures.primaryBookId)
+      getBook(contract.fixtures.primaryBookId, session)
     );
 
     const results = await Promise.all(promises);
     for (const res of results) {
       expectStatus(res, endpoint.successStatus);
-      const book = extractObject(res.data, endpoint);
-      expect(book.id).toBe(contract.fixtures.primaryBookId);
+      const product = extractObject(res.data, endpoint);
+      expect(product.id).toBe(contract.fixtures.primaryBookId);
     }
   });
 
@@ -43,13 +52,13 @@ describe('Robustness', () => {
     const listEndpoint = getEndpointContract('TC-01');
     const getEndpoint = getEndpointContract('TC-03');
 
-    const listRes = await listBooks();
+    const listRes = await listBooks(undefined, session);
     expectStatus(listRes, listEndpoint.successStatus);
     const books = extractList(listRes.data, listEndpoint);
     const fromList = books.find((book) => book.id === contract.fixtures.primaryBookId);
     expect(fromList).toBeDefined();
 
-    const getRes = await getBook(contract.fixtures.primaryBookId);
+    const getRes = await getBook(contract.fixtures.primaryBookId, session);
     expectStatus(getRes, getEndpoint.successStatus);
     const fromGet = extractObject(getRes.data, getEndpoint);
 
@@ -59,7 +68,8 @@ describe('Robustness', () => {
   });
 
   test('ROB-04: search should handle special characters gracefully', async () => {
-    const res = await searchBooks('test<script>alert(1)</script>');
-    expect([200, 400]).toContain(res.status);
+    const res = await searchBooks('test<script>alert(1)</script>', session);
+    expectStatus(res, 200);
+    assertNoSensitiveLeak(res);
   });
 });

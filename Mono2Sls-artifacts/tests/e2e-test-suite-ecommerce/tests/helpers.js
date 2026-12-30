@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { recordEndpointHit } = require('./security-utils');
 const {
   buildPath,
   buildUrl,
@@ -61,6 +62,8 @@ async function request(method, endpointPath, options = {}) {
     timeout: getTimeout('requestTimeoutMs', 30000),
     validateStatus: () => true,
   });
+
+  recordEndpointHit(method, endpointPath);
 
   return {
     ...response,
@@ -165,6 +168,27 @@ async function checkPayment(paymentToken, amount) {
       paymentToken,
       amount,
     },
+  });
+}
+
+async function processPayment(paymentToken) {
+  return request('post', getEndpointContract('TC-24').semanticPath, {
+    headers: { 'Content-Type': 'application/json' },
+    data: { paymentToken },
+  });
+}
+
+async function cancelPayment(paymentToken) {
+  return request('post', getEndpointContract('TC-25').semanticPath, {
+    headers: { 'Content-Type': 'application/json' },
+    data: { paymentToken },
+  });
+}
+
+async function updatePaymentAmount(paymentToken, amount) {
+  return request('post', getEndpointContract('TC-26').semanticPath, {
+    headers: { 'Content-Type': 'application/json' },
+    data: { paymentToken, amount },
   });
 }
 
@@ -407,6 +431,9 @@ module.exports = {
   createRoleSession,
   preauthPayment,
   checkPayment,
+  processPayment,
+  cancelPayment,
+  updatePaymentAmount,
   validatePayment,
   getDeliveryPricing,
   createOrder,

@@ -6,6 +6,7 @@ const {
   extractTodo,
   request,
 } = require('./helpers');
+const { assertNoSensitiveLeak } = require('./security-utils');
 
 const createContract = contract.businessEndpoints.find((ep) => ep.id === 'TC-CREATE');
 const listContract = contract.businessEndpoints.find((ep) => ep.id === 'TC-LIST');
@@ -81,6 +82,13 @@ describe('TC-03: Get Todo by ID', () => {
   test('TC-03b: should return 404 for non-existent ID', async () => {
     const res = await request('get', '/item/non-existent-id-12345', { session });
     expect(res.status).toBe(getContract.notFoundStatus);
+    assertNoSensitiveLeak(res);
+  });
+
+  test('STRICT-01: should reject invalid todo ID format with 400', async () => {
+    const res = await request('get', '/item/bad!id$chars', { session });
+    expect(res.status).toBe(contract.validationRules.invalidIdStatus);
+    assertNoSensitiveLeak(res);
   });
 });
 
@@ -106,6 +114,22 @@ describe('TC-04: Update Todo', () => {
     expect(fetched.item).toBe('Updated E2E Todo');
     expect(fetched.completed).toBe(false);
   });
+
+  test('STRICT-02: PUT /item/{id} should reject missing required fields with 400', async () => {
+    const missingCompleted = await request('put', `/item/${createdTodoId}`, {
+      session,
+      data: { item: 'Only text' },
+    });
+    expect(missingCompleted.status).toBe(400);
+    assertNoSensitiveLeak(missingCompleted);
+
+    const missingItem = await request('put', `/item/${createdTodoId}`, {
+      session,
+      data: { completed: true },
+    });
+    expect(missingItem.status).toBe(400);
+    assertNoSensitiveLeak(missingItem);
+  });
 });
 
 describe('TC-05: Mark Todo Done', () => {
@@ -125,6 +149,16 @@ describe('TC-05: Mark Todo Done', () => {
     const fetched = extractTodo(getRes.data, getContract);
     expect(fetched.completed).toBe(true);
   });
+
+  test('TC-05b: marking an already completed todo done should be idempotent', async () => {
+    const res = await request('post', `/item/${createdTodoId}/done`, {
+      session,
+      data: {},
+    });
+    expect(res.status).toBe(doneContract.successStatus);
+    const todo = extractTodo(res.data, doneContract);
+    expect(todo.completed).toBe(true);
+  });
 });
 
 describe('TC-06: Delete Todo', () => {
@@ -137,5 +171,10 @@ describe('TC-06: Delete Todo', () => {
     const res = await request('get', `/item/${createdTodoId}`, { session });
     expect(res.status).toBe(contract.validationRules.postDeleteGetStatus);
     createdTodoId = null;
+  });
+
+  test('TC-06c: deleting a non-existent todo should be idempotent', async () => {
+    const res = await request('delete', '/item/non-existent-id-12345', { session });
+    expect(res.status).toBe(deleteContract.successStatus);
   });
 });

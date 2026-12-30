@@ -19,7 +19,7 @@
     "supportsAuthCompatibility": false,
     "supportsAdminBootstrap": false,
     "asyncLoyaltyAfterBooking": true,
-    "asyncSeatReleaseAfterCancel": false
+    "asyncSeatReleaseAfterCancel": true
   },
   "timeouts": {
     "requestTimeoutMs": 30000,

@@ -290,8 +290,8 @@ def add_cart_item(pk, product_id, quantity, product_detail, expiration_time):
     # Convert expiration time to Unix timestamp (DynamoDB TTL format)
     ttl = int(expiration_time.timestamp()) if expiration_time else None
     
-    # Serialize product_detail as JSON string
-    product_detail_json = json.dumps(_python_obj_to_dynamodb(product_detail))
+    # Serialize product_detail as JSON string (convert any Decimal values to int/float first)
+    product_detail_json = json.dumps(_dynamodb_to_python_obj(product_detail))
     
     try:
         # Use UpdateItem for atomic increment
@@ -334,8 +334,8 @@ def update_cart_item_quantity(pk, product_id, quantity, product_detail, expirati
     # Convert expiration time to Unix timestamp
     ttl = int(expiration_time.timestamp()) if expiration_time else None
     
-    # Serialize product_detail as JSON string
-    product_detail_json = json.dumps(_python_obj_to_dynamodb(product_detail))
+    # Serialize product_detail as JSON string (convert any Decimal values to int/float first)
+    product_detail_json = json.dumps(_dynamodb_to_python_obj(product_detail))
     
     try:
         if quantity <= 0:

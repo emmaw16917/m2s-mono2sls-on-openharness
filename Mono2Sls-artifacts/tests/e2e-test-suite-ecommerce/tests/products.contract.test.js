@@ -8,6 +8,7 @@ const {
   assertHasFields,
   getFixtureProduct,
 } = require('./helpers');
+const { assertNoSensitiveLeak } = require('./security-utils');
 
 describe('Products Contract', () => {
   beforeAll(async () => {
@@ -44,5 +45,19 @@ describe('Products Contract', () => {
     const products = extractList(res.data, endpoint);
     expect(products.length).toBeGreaterThanOrEqual(2);
     expect(products.every((product) => product.category === 'Electronics')).toBe(true);
+  });
+
+  test('TC-02b: should return 404 for unknown product id', async () => {
+    const res = await request('get', '/products/no-such-product-99999');
+    expectStatus(res, 404);
+    assertNoSensitiveLeak(res);
+  });
+
+  test('TC-03b: should return empty list for unknown category', async () => {
+    const endpoint = getEndpointContract('TC-03');
+    const res = await request('get', '/products/category/NoSuchCategoryXYZ');
+    expectStatus(res, 200);
+    const products = extractList(res.data, endpoint);
+    expect(products).toEqual([]);
   });
 });

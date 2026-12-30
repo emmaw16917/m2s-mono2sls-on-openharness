@@ -24,10 +24,15 @@ def fix_admin_permissions():
     # 1. 查找管理员用户
     try:
         from boto3.dynamodb.conditions import Attr
-        response = table.scan(
-            FilterExpression=Attr('email').eq(admin_email)
-        )
-        items = response.get('Items', [])
+        items = []
+        scan_kwargs = {'FilterExpression': Attr('email').eq(admin_email)}
+        while True:
+            response = table.scan(**scan_kwargs)
+            items.extend(response.get('Items', []))
+            last_key = response.get('LastEvaluatedKey')
+            if not last_key:
+                break
+            scan_kwargs['ExclusiveStartKey'] = last_key
         
         if not items:
             print(f"❌ 未找到用户 {admin_email}")

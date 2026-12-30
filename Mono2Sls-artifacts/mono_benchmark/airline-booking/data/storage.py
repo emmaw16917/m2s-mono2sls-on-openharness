@@ -41,6 +41,19 @@ class DataStorage:
             return [self._python_obj_to_dynamodb(item) for item in obj]
         return obj
     
+    def _scan_all(self, table, **kwargs) -> List[dict]:
+        """Run a paginated DynamoDB scan across all pages (avoids 1 MB truncation)."""
+        items: List[dict] = []
+        scan_kwargs = dict(kwargs)
+        while True:
+            response = table.scan(**scan_kwargs)
+            items.extend(response.get('Items', []))
+            last_key = response.get('LastEvaluatedKey')
+            if not last_key:
+                break
+            scan_kwargs['ExclusiveStartKey'] = last_key
+        return items
+
     def _dynamodb_to_python_obj(self, obj):
         """Convert DynamoDB objects to Python format (Decimal to int/float)"""
         if isinstance(obj, Decimal):
@@ -126,15 +139,14 @@ class DataStorage:
                                 departure_date: str) -> List[dict]:
         """Get flights matching schedule criteria"""
         try:
-            # Use scan with filter expression (for small datasets)
+            # Use paginated scan with filter expression (for small datasets)
             # For production, consider using GSI (Global Secondary Index)
-            response = self.flight_table.scan(
+            items = self._scan_all(
+                self.flight_table,
                 FilterExpression=Attr('departureAirportCode').eq(departure_code) &
                                 Attr('arrivalAirportCode').eq(arrival_code) &
                                 Attr('departureDate').eq(departure_date)
             )
-            
-            items = response.get('Items', [])
             return [self._dynamodb_to_python_obj(item) for item in items]
         except Exception as e:
             print(f"Error searching flights: {str(e)}")
@@ -254,9 +266,7 @@ class DataStorage:
             if status:
                 filter_expr = filter_expr & Attr('status').eq(status)
             
-            response = self.booking_table.scan(FilterExpression=filter_expr)
-            
-            items = response.get('Items', [])
+            items = self._scan_all(self.booking_table, FilterExpression=filter_expr)
             return [self._dynamodb_to_python_obj(item) for item in items]
         except Exception as e:
             print(f"Error getting bookings for customer {customer_id}: {str(e)}")
@@ -284,12 +294,11 @@ class DataStorage:
     def get_loyalty_points(self, customer_id: str) -> int:
         """Get total active loyalty points for a customer"""
         try:
-            response = self.loyalty_table.scan(
+            items = self._scan_all(
+                self.loyalty_table,
                 FilterExpression=Attr('customerId').eq(customer_id) &
                                 Attr('flag').eq('active')
             )
-            
-            items = response.get('Items', [])
             total = 0
             for item in items:
                 points = item.get('points', 0)
@@ -315,10 +324,10 @@ class DataStorage:
     def get_user_by_email(self, email: str) -> Optional[dict]:
         """Get user by email (scan-based lookup)"""
         try:
-            response = self.users_table.scan(
+            items = self._scan_all(
+                self.users_table,
                 FilterExpression=Attr('email').eq(email)
             )
-            items = response.get('Items', [])
             return items[0] if items else None
         except Exception as e:
             print(f"Error getting user by email {email}: {str(e)}")
@@ -352,8 +361,7 @@ class DataStorage:
     def get_all_users(self) -> List[dict]:
         """Get all users"""
         try:
-            response = self.users_table.scan()
-            return response.get('Items', [])
+            return self._scan_all(self.users_table)
         except Exception as e:
             print(f"Error getting all users: {str(e)}")
             return []

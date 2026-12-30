@@ -14,10 +14,10 @@
       "successStatus": 200,
       "response": {
         "listLocation": [
-          "$",
           "products",
           "data.products",
-          "items"
+          "items",
+          "$"
         ],
         "requiredProductFields": [
           "id",
@@ -37,11 +37,11 @@
       ],
       "response": {
         "objectLocation": [
-          "$",
           "product",
           "data.product",
           "item",
-          "Item"
+          "Item",
+          "$"
         ],
         "requiredProductFields": [
           "id",
@@ -58,10 +58,10 @@
       "successStatus": 200,
       "response": {
         "listLocation": [
-          "$",
           "products",
           "data.products",
-          "items"
+          "items",
+          "$"
         ]
       }
     },
@@ -90,10 +90,10 @@
       "successStatus": 200,
       "response": {
         "listLocation": [
-          "$",
           "products",
           "data.products",
-          "items"
+          "items",
+          "$"
         ]
       }
     },
@@ -105,10 +105,10 @@
       "successStatus": 200,
       "response": {
         "listLocation": [
-          "$",
           "products",
           "data.products",
-          "items"
+          "items",
+          "$"
         ]
       }
     },

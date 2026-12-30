@@ -13,6 +13,9 @@ const {
   createUserSession,
   preauthPayment,
   checkPayment,
+  processPayment,
+  cancelPayment,
+  updatePaymentAmount,
   validatePayment,
   getDeliveryPricing,
   createOrder,
@@ -21,13 +24,16 @@ const {
   updateOrder,
   deleteOrder,
 } = require('./helpers');
+const { assertNoSensitiveLeak } = require('./security-utils');
 
 describe('Orders Contract', () => {
   let userSession;
+  let otherUserSession;
 
   beforeAll(async () => {
     await prepareTarget();
     userSession = await createUserSession('orders');
+    otherUserSession = await createUserSession('orders-other');
   });
 
   afterAll(async () => {
@@ -69,6 +75,61 @@ describe('Orders Contract', () => {
 
     expectStatus(res, getEndpointContract('TC-06').response.successStatus);
     expect(res.data.pricing).toBe(0);
+  });
+
+  test('TC-06c: should compute foreign (US) delivery pricing as 1500 cents per box', async () => {
+    const products = buildSelection([{ key: 'laptop', quantity: 1 }]);
+    const res = await getDeliveryPricing(userSession, products, getAddress('foreign'));
+
+    expectStatus(res, getEndpointContract('TC-06').response.successStatus);
+    expect(res.data.pricing).toBe(1500);
+  });
+
+  test('TC-24a: should directly process a pre-authorized payment token', async () => {
+    const preauthRes = await preauthPayment(5000);
+    expectStatus(preauthRes, 200);
+    const token = preauthRes.data.paymentToken;
+
+    const procRes = await processPayment(token);
+    expectStatus(procRes, 200);
+    expect(procRes.data.ok).toBe(true);
+
+    const checkRes = await checkPayment(token, 5000);
+    expectStatus(checkRes, 200);
+    expect(checkRes.data.ok).toBe(false);
+  });
+
+  test('TC-25a: should cancel a payment token idempotently', async () => {
+    const preauthRes = await preauthPayment(5000);
+    expectStatus(preauthRes, 200);
+    const token = preauthRes.data.paymentToken;
+
+    const cancel1 = await cancelPayment(token);
+    expectStatus(cancel1, 200);
+    expect(cancel1.data.ok).toBe(true);
+
+    const cancel2 = await cancelPayment(token);
+    expectStatus(cancel2, 200);
+    expect(cancel2.data.ok).toBe(true);
+
+    const checkRes = await checkPayment(token, 5000);
+    expectStatus(checkRes, 200);
+    expect(checkRes.data.ok).toBe(false);
+  });
+
+  test('TC-26a: should decrease payment amount and reject increasing it', async () => {
+    const preauthRes = await preauthPayment(8000);
+    expectStatus(preauthRes, 200);
+    const token = preauthRes.data.paymentToken;
+
+    const decreaseRes = await updatePaymentAmount(token, 5000);
+    expectStatus(decreaseRes, 200);
+    expect(decreaseRes.data.ok).toBe(true);
+
+    const increaseRes = await updatePaymentAmount(token, 9000);
+    expectStatus(increaseRes, 400);
+    expect(increaseRes.data.ok).toBe(false);
+    assertNoSensitiveLeak(increaseRes);
   });
 
   describe('Authenticated order lifecycle', () => {
@@ -127,6 +188,31 @@ describe('Orders Contract', () => {
       const order = extractObject(res.data, getEndpointContract('TC-08'));
       expect(order.orderId).toBe(orderId);
       expect(order.paymentToken).toBe(paymentToken);
+    });
+
+    test('TC-08b: should return 404 for unknown order id', async () => {
+      const res = await getOrder(userSession, 'no-such-order-99999');
+      expectStatus(res, 404);
+      assertNoSensitiveLeak(res);
+    });
+
+    test('SEC-03: user B cannot GET, PUT, or DELETE user A order or see it in list', async () => {
+      const getRes = await getOrder(otherUserSession, orderId);
+      expectStatus(getRes, 403);
+      assertNoSensitiveLeak(getRes);
+
+      const putRes = await updateOrder(otherUserSession, orderId, { deliveryPrice: 0 });
+      expectStatus(putRes, 403);
+      assertNoSensitiveLeak(putRes);
+
+      const delRes = await deleteOrder(otherUserSession, orderId);
+      expectStatus(delRes, 403);
+      assertNoSensitiveLeak(delRes);
+
+      const listRes = await listOrders(otherUserSession);
+      expectStatus(listRes, 200);
+      const orders = extractList(listRes.data, getEndpointContract('TC-09'));
+      expect(orders.some((order) => order.orderId === orderId)).toBe(false);
     });
 
     test('TC-09a: should list the owner orders', async () => {

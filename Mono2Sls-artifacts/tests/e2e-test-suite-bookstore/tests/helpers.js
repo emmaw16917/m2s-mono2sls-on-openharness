@@ -1,4 +1,5 @@
 const axios = require('axios');
+const { recordEndpointHit } = require('./security-utils');
 const {
   buildPath,
   buildUrl,
@@ -58,6 +59,8 @@ async function request(method, endpointPath, options = {}) {
     validateStatus: () => true,
   });
 
+  recordEndpointHit(method, endpointPath);
+
   return {
     ...response,
     data: parseMaybeJson(response.data),
@@ -112,20 +115,21 @@ async function createSession(label) {
   return authProvider.createSession(label);
 }
 
-async function listBooks(params) {
+async function listBooks(params, session) {
   const endpoint = getEndpointContract('TC-01');
-  return request('get', endpoint.semanticPath, { params });
+  return request('get', endpoint.semanticPath, { params, session });
 }
 
-async function getBook(bookId) {
+async function getBook(bookId, session) {
   const endpoint = getEndpointContract('TC-03');
-  return request('get', buildPath(endpoint.semanticPath, { book_id: bookId }));
+  return request('get', buildPath(endpoint.semanticPath, { book_id: bookId }), { session });
 }
 
-async function searchBooks(q) {
+async function searchBooks(q, session) {
   const endpoint = getEndpointContract('TC-05');
   return request('get', endpoint.semanticPath, {
-    params: q ? { q } : undefined,
+    params: q !== undefined ? { q } : undefined,
+    session,
   });
 }
 
@@ -180,9 +184,9 @@ async function listOrders(session) {
   return request('get', endpoint.semanticPath, { session });
 }
 
-async function getBestsellers() {
+async function getBestsellers(session) {
   const endpoint = getEndpointContract('TC-10');
-  return request('get', endpoint.semanticPath);
+  return request('get', endpoint.semanticPath, { session });
 }
 
 async function pollUntil(fetcher, predicate, options = {}) {
