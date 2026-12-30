@@ -20,8 +20,10 @@ from rsi_mono2esls.aws_ops.in_region_loadgen import (
     collect_cwagent_memory_metrics,
     run_adaptive_steady_load,
     run_event_driven_burst_load,
+    run_in_region_async_canary_probe,
     run_in_region_open_loop_load,
 )
+from rsi_mono2esls.config_loader import load_prices
 from rsi_mono2esls.metrics.k6_parser import evaluate_k6_categories
 from rsi_mono2esls.schemas import CalibrationReport
 
@@ -235,6 +237,75 @@ def collect_rds_1m_cpu_metrics(
     }
 
 
+def collect_dynamodb_consumed_capacity(
+    *,
+    table_names: list[str],
+    region: str = "us-east-1",
+    start_utc: str,
+    end_utc: str,
+    total_sent: int = 0,
+    prices: dict[str, Any] | None = None,
+    cw_client: Any | None = None,
+) -> dict[str, Any]:
+    """V10.7: Collect AWS/DynamoDB ConsumedReadCapacityUnits / ConsumedWriteCapacityUnits (Sum)
+    and compute on-demand variable cost from canonical ``config/prices_us_east_1.json``.
+    """
+    clean_tables = [t.strip() for t in table_names if t and t.strip()]
+    if not clean_tables:
+        return {"tables": {}, "total_rru": 0.0, "total_wru": 0.0, "dynamodb_var_cost_usd": 0.0, "per_request_var_cost_usd": 0.0}
+
+    if cw_client is None:
+        import boto3
+
+        cw = boto3.client("cloudwatch", region_name=region)
+    else:
+        cw = cw_client
+
+    p = prices or load_prices()
+    rru_rate = float(p["dynamodb"]["on_demand_rru_per_million"])
+    wru_rate = float(p["dynamodb"]["on_demand_wru_per_million"])
+
+    by_table: dict[str, dict[str, float]] = {}
+    total_rru = 0.0
+    total_wru = 0.0
+    for tname in clean_tables:
+        t_rru = 0.0
+        t_wru = 0.0
+        for metric_name, target_key in (("ConsumedReadCapacityUnits", "rru"), ("ConsumedWriteCapacityUnits", "wru")):
+            resp = cw.get_metric_statistics(
+                Namespace="AWS/DynamoDB",
+                MetricName=metric_name,
+                Dimensions=[{"Name": "TableName", "Value": tname}],
+                StartTime=start_utc,
+                EndTime=end_utc,
+                Period=60,
+                Statistics=["Sum"],
+            )
+            val = sum(float(d.get("Sum", 0.0)) for d in (resp.get("Datapoints") or []))
+            if target_key == "rru":
+                t_rru = val
+            else:
+                t_wru = val
+        by_table[tname] = {"rru": round(t_rru, 2), "wru": round(t_wru, 2)}
+        total_rru += t_rru
+        total_wru += t_wru
+
+    var_cost = (total_rru / 1_000_000.0) * rru_rate + (total_wru / 1_000_000.0) * wru_rate
+    per_req = (var_cost / float(total_sent)) if total_sent > 0 else 0.0
+    return {
+        "pricing_source": "config/prices_us_east_1.json",
+        "start_utc": start_utc,
+        "end_utc": end_utc,
+        "tables": by_table,
+        "total_rru": round(total_rru, 2),
+        "total_wru": round(total_wru, 2),
+        "on_demand_rru_per_million": rru_rate,
+        "on_demand_wru_per_million": wru_rate,
+        "dynamodb_var_cost_usd": round(var_cost, 6),
+        "per_request_var_cost_usd": round(per_req, 9),
+    }
+
+
 def _is_reusable_point_json(pt_file: Path, label: str, target_rps: float) -> dict[str, Any] | None:
     """V10.6: Return parsed point.json if it is a complete, matching checkpoint for ``(label, target_rps)``."""
     if not pt_file.is_file():
@@ -284,12 +355,15 @@ def run_standard_load_point(
     canary_specs: list[Any] | None = None,
     canary_render_hook: Callable[[str, float, float], list[Any]] | None = None,
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
+    in_region_canary: bool = True,
     asg_name: str | None = None,
     cw_namespace: str | None = None,
     rds_instance_id: str | None = None,
+    dynamodb_tables: list[str] | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
     db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
+    dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
@@ -386,7 +460,12 @@ def run_standard_load_point(
 
     canary_res: dict[str, Any] | None = None
     if active_canaries:
-        c_runner = canary_runner or (lambda url, specs, dur: run_async_canary_probe(url, specs, dur))
+        if canary_runner is not None:
+            c_runner = canary_runner
+        elif in_region_canary and load_runner is None:
+            c_runner = lambda url, specs, dur: run_in_region_async_canary_probe(run_tag, url, specs, dur, region=region)
+        else:
+            c_runner = lambda url, specs, dur: run_async_canary_probe(url, specs, dur)
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pair_pool:
             main_fut = pair_pool.submit(_exec_main_load)
             canary_fut = pair_pool.submit(c_runner, base_url, active_canaries, effective_canary_duration_s)
@@ -423,7 +502,7 @@ def run_standard_load_point(
         result["async_canary"] = canary_res
         result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
 
-    if asg_name or rds_instance_id:
+    if asg_name or rds_instance_id or dynamodb_tables:
         win_s, win_e = _padded_utc_window(raw)
         headroom: dict[str, Any] = {}
         if asg_name:
@@ -443,7 +522,19 @@ def run_standard_load_point(
             db_metrics = db_fn(rds_instance_id=rds_instance_id, region=region, start_utc=win_s, end_utc=win_e)
             headroom["rds_cpu"] = db_metrics
             headroom["db_cpu_1m_pct"] = db_metrics.get("avg_1m_pct") or []
-        result["host_headroom"] = headroom
+        if dynamodb_tables:
+            ddb_fn = dynamodb_collector or collect_dynamodb_consumed_capacity
+            ddb_metrics = ddb_fn(
+                table_names=list(dynamodb_tables),
+                region=region,
+                start_utc=win_s,
+                end_utc=win_e,
+                total_sent=int(raw.get("total_sent") or 0),
+            )
+            result["dynamodb_usage"] = ddb_metrics
+            result["per_request_var_cost_usd"] = ddb_metrics.get("per_request_var_cost_usd", 0.0)
+        if headroom:
+            result["host_headroom"] = headroom
 
     if calibration is not None:
         slos = (
@@ -486,12 +577,15 @@ def run_bench_sweep(
     canary_specs: list[Any] | None = None,
     canary_render_hook: Callable[[str, float, float], list[Any]] | None = None,
     canary_runner: Callable[[str, list[Any], float], dict[str, Any]] | None = None,
+    in_region_canary: bool = True,
     asg_name: str | None = None,
     cw_namespace: str | None = None,
     rds_instance_id: str | None = None,
+    dynamodb_tables: list[str] | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
     db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
+    dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
     reset_cmd: str | None = None,
     reset_cwd: Path | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
@@ -574,12 +668,15 @@ def run_bench_sweep(
             canary_specs=canary_specs,
             canary_render_hook=canary_render_hook,
             canary_runner=canary_runner,
+            in_region_canary=in_region_canary,
             asg_name=asg_name,
             cw_namespace=cw_namespace,
             rds_instance_id=rds_instance_id,
+            dynamodb_tables=dynamodb_tables,
             cpu_collector=cpu_collector,
             mem_collector=mem_collector,
             db_cpu_collector=db_cpu_collector,
+            dynamodb_collector=dynamodb_collector,
             reset_hook=effective_reset,
             render_hook=render_hook,
             load_runner=load_runner,

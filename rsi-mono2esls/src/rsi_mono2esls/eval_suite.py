@@ -161,6 +161,33 @@ def export_eval_suite(
     if eff_async_mode not in ("full_async", "sync_only"):
         eff_async_mode = "full_async"
 
+    # V10.7: Prevent freezing half-old/half-new M-asg archives with missing or degraded async canaries
+    has_internal_canaries = any(not bool(getattr(sp, "requires_external_network", False)) for sp in (wp.async_canary_specs or []))
+    if not skip_checks and eff_async_mode == "full_async" and has_internal_canaries and archived_pts:
+        canary_issues: list[str] = []
+        for lbl in ("L1", "L2", "L3", "L4", "L5", "L6_15x", "BURST"):
+            if lbl not in archived_pts:
+                continue
+            pt_file = masg_dir / lbl / "point.json"
+            try:
+                pd = json.loads(pt_file.read_text(encoding="utf-8"))
+            except Exception:
+                canary_issues.append(f"{lbl}:invalid_json")
+                continue
+            by_can = (pd.get("async_canary") or {}).get("by_canary") or {}
+            if not by_can:
+                canary_issues.append(f"{lbl}:missing_canaries")
+                continue
+            for cid, cm in by_can.items():
+                rate = float(cm.get("async_completion_rate", 0.0))
+                if int(cm.get("triggered", 1)) > 0 and rate < 0.90:
+                    canary_issues.append(f"{lbl}.{cid}={rate:.3f}")
+        if canary_issues:
+            raise ValueError(
+                f"[V10.7-FREEZE] Incomplete/degraded async canary archive under full_async: {canary_issues[:12]}. "
+                "Re-measure those points on a clean reset state before freezing (or pass skip_checks=True)."
+            )
+
     manifest = {
         "schema": "EVAL_SUITE.v1",
         "suite_id": suite_id or dst.name,

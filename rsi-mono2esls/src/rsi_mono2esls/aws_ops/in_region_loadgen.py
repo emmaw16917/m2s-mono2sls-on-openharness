@@ -22,9 +22,277 @@ import concurrent.futures
 import json
 import math
 import random
+import re
 import time
 import urllib.error
 import urllib.request
+
+_UNRENDERED_PLACEHOLDER_RE = re.compile(r"\\{\\{?[A-Za-z_][A-Za-z0-9_]*\\}?\\}")
+_POOL_OVERRIDE_KEYS = frozenset({
+    "trigger_method", "trigger_path", "trigger_headers", "trigger_body",
+    "poll_method", "poll_path_template", "poll_headers",
+    "expect_status", "expect_json_path", "expect_json_equals", "extracted_id",
+})
+
+def _extract_json_path(obj, path):
+    if not path:
+        return obj
+    cur = obj
+    for part in str(path).split("."):
+        if isinstance(cur, list):
+            try:
+                cur = cur[int(part)]
+            except Exception:
+                return None
+        elif isinstance(cur, dict):
+            if part not in cur:
+                return None
+            cur = cur[part]
+        else:
+            return None
+    return cur
+
+def _render_tpl(value, vars_map):
+    if not vars_map:
+        return value
+    if isinstance(value, str):
+        out = value
+        for k, v in vars_map.items():
+            out = out.replace("{{" + k + "}}", v).replace("{" + k + "}", v)
+        return out
+    if isinstance(value, dict):
+        return {k: _render_tpl(v, vars_map) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_render_tpl(v, vars_map) for v in value]
+    return value
+
+def _canary_http(method, url, headers, body, timeout_s):
+    hdrs = dict(headers or {})
+    data = None
+    if body is not None:
+        data = body.encode("utf-8") if isinstance(body, str) else json.dumps(body).encode("utf-8")
+        hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=str(method).upper())
+    try:
+        with urllib.request.urlopen(req, timeout=float(timeout_s)) as resp:
+            return int(resp.status), resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        try:
+            raw = exc.read().decode("utf-8", "replace")
+        except Exception:
+            raw = ""
+        return int(exc.code), raw
+    except Exception as exc:
+        return 0, f"{type(exc).__name__}: {exc}"
+
+def _coerce_num(val):
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, list):
+        return float(len(val))
+    try:
+        return float(val)
+    except Exception:
+        return None
+
+def _canary_pct(vals, q):
+    if not vals:
+        return 0.0
+    s = sorted(vals)
+    if q <= 0.5:
+        return float(s[len(s) // 2])
+    return float(s[min(len(s) - 1, max(0, math.ceil(q * len(s)) - 1))])
+
+def _run_one_canary(base_url, spec, pool_item):
+    vars_map = {}
+    if pool_item:
+        for k, v in pool_item.items():
+            if k not in _POOL_OVERRIDE_KEYS and isinstance(v, (str, int, float, bool)):
+                vars_map[str(k)] = str(v)
+    eff = dict(spec)
+    if pool_item:
+        for key in ("trigger_method", "trigger_path", "poll_method", "poll_path_template", "expect_status", "expect_json_path", "expect_json_equals"):
+            if pool_item.get(key) is not None:
+                eff[key] = pool_item[key]
+        if isinstance(pool_item.get("trigger_headers"), dict):
+            eff["trigger_headers"] = {**(spec.get("trigger_headers") or {}), **pool_item["trigger_headers"]}
+        if isinstance(pool_item.get("poll_headers"), dict):
+            eff["poll_headers"] = {**(spec.get("poll_headers") or {}), **pool_item["poll_headers"]}
+        if "trigger_body" in pool_item:
+            eff["trigger_body"] = pool_item["trigger_body"]
+    tpath = _render_tpl(eff.get("trigger_path", "/"), vars_map)
+    ppath_tpl = _render_tpl(eff.get("poll_path_template", "/"), vars_map)
+    thdrs = _render_tpl(eff.get("trigger_headers") or {}, vars_map)
+    phdrs = _render_tpl(eff.get("poll_headers") or {}, vars_map)
+    tbody = _render_tpl(eff.get("trigger_body"), vars_map)
+    pool_id = None
+    if pool_item:
+        for ik in ("extracted_id", "id", "order_id"):
+            if pool_item.get(ik) is not None:
+                pool_id = pool_item[ik]
+                break
+        if pool_id is None and len(vars_map) == 1:
+            pool_id = next(iter(vars_map.values()))
+    if _UNRENDERED_PLACEHOLDER_RE.search(str(tpath)):
+        return {"completed": False, "outcome": "trigger_rejected", "latency_s": None, "requests": 0, "error": "unrendered_trigger_placeholder"}
+
+    base = base_url.rstrip("/")
+    reqs = 0
+    timeout_s = float(eff.get("timeout_s", 60.0))
+    expect_status = int(eff.get("expect_status", 200))
+    expect_jpath = eff.get("expect_json_path") or ""
+    expect_eq = eff.get("expect_json_equals")
+    expect_contains = bool(eff.get("expect_json_contains_id", False))
+    expect_delta = bool(eff.get("expect_numeric_delta", False))
+    extract_id_path = eff.get("extract_id_path") or ""
+    interval_s = max(0.05, float(eff.get("poll_interval_ms", 500.0)) / 1000.0)
+
+    baseline_val = None
+    can_prepoll = ("{id}" not in str(ppath_tpl)) or (pool_id is not None and not extract_id_path)
+    if expect_delta and can_prepoll:
+        pre_path = str(ppath_tpl).replace("{id}", str(pool_id)) if (pool_id is not None and "{id}" in str(ppath_tpl)) else str(ppath_tpl)
+        st0, b0 = _canary_http(eff.get("poll_method", "GET"), base + "/" + pre_path.lstrip("/"), {**phdrs, "X-RSI-Canary": "1"}, None, min(10.0, timeout_s))
+        reqs += 1
+        if st0 == expect_status:
+            try:
+                p0 = json.loads(b0)
+                v0 = _extract_json_path(p0, expect_jpath) if expect_jpath else p0
+                baseline_val = _coerce_num(v0)
+            except Exception:
+                baseline_val = 0.0
+        if baseline_val is None:
+            baseline_val = 0.0
+
+    t0 = time.perf_counter()
+    st_t, body_t = _canary_http(eff.get("trigger_method", "POST"), base + "/" + str(tpath).lstrip("/"), {**thdrs, "X-RSI-Canary": "1"}, tbody, min(15.0, timeout_s))
+    reqs += 1
+    if st_t < 200 or st_t >= 300:
+        return {"completed": False, "outcome": "trigger_rejected", "latency_s": None, "requests": reqs, "error": f"trigger_status_{st_t}"}
+
+    extracted_id = pool_id
+    if extract_id_path:
+        try:
+            extracted_id = _extract_json_path(json.loads(body_t), extract_id_path)
+        except Exception:
+            extracted_id = None
+        if extracted_id is None:
+            return {"completed": False, "outcome": "trigger_rejected", "latency_s": None, "requests": reqs, "error": f"missing_extract_id:{extract_id_path}"}
+
+    poll_path = str(ppath_tpl).replace("{id}", str(extracted_id)) if extracted_id is not None else str(ppath_tpl)
+    if _UNRENDERED_PLACEHOLDER_RE.search(poll_path):
+        return {"completed": False, "outcome": "trigger_rejected", "latency_s": None, "requests": reqs, "error": "unrendered_poll_placeholder"}
+    poll_url = base + "/" + poll_path.lstrip("/")
+    deadline = t0 + timeout_s
+
+    while True:
+        st_p, body_p = _canary_http(eff.get("poll_method", "GET"), poll_url, {**phdrs, "X-RSI-Canary": "1"}, None, min(10.0, timeout_s))
+        reqs += 1
+        elapsed = max(0.0, time.perf_counter() - t0)
+        ok = False
+        if st_p == expect_status:
+            need_json = bool(expect_jpath or expect_eq is not None or expect_contains or expect_delta)
+            if not need_json:
+                ok = True
+            else:
+                try:
+                    parsed = json.loads(body_p)
+                    tgt = _extract_json_path(parsed, expect_jpath) if expect_jpath else parsed
+                    if expect_eq is not None:
+                        ok = tgt == expect_eq
+                    elif expect_contains:
+                        ok = extracted_id is not None and (str(extracted_id) in json.dumps(tgt, ensure_ascii=False))
+                    elif expect_delta:
+                        cn = _coerce_num(tgt)
+                        ok = baseline_val is not None and cn is not None and cn > baseline_val
+                    else:
+                        ok = tgt is not None
+                except Exception:
+                    ok = False
+        if ok:
+            return {"completed": True, "outcome": "completed", "latency_s": round(elapsed, 4), "requests": reqs}
+        rem = deadline - time.perf_counter()
+        if rem <= 0:
+            return {"completed": False, "outcome": "timeout", "latency_s": None, "requests": reqs, "error": "timeout"}
+        time.sleep(min(interval_s, rem))
+
+def _handle_async_canary(event):
+    base_url = event["base_url"].rstrip("/")
+    specs = list(event.get("canary_specs") or [])
+    duration_s = float(event.get("duration_s", 60.0))
+    if not specs or duration_s <= 0:
+        return {"by_category": {}, "by_canary": {}, "q2_canary_requests_total": 0, "execution_location": "in_region_lambda"}
+    tasks = []
+    t0 = time.perf_counter()
+    for sp in specs:
+        rate = max(0.05, float(sp.get("canary_rps", 0.5)))
+        pool = list(sp.get("trigger_pool") or [])
+        n_trig = max(1, int(round(rate * duration_s)))
+        if pool:
+            n_trig = min(n_trig, len(pool))
+        interval = 1.0 / rate
+        for i in range(n_trig):
+            tasks.append((i * interval, sp, pool[i] if pool else None))
+    tasks.sort(key=lambda x: x[0])
+
+    def _run_scheduled(item):
+        offset_s, sp, pitem = item
+        wait = (t0 + offset_s) - time.perf_counter()
+        if wait > 0:
+            time.sleep(wait)
+        res = _run_one_canary(base_url, sp, pitem)
+        return sp["canary_id"], sp["category_id"], res
+
+    max_w = min(64, max(4, len(tasks)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as ex:
+        rows = list(ex.map(_run_scheduled, tasks))
+
+    by_canary_raw = {}
+    by_cat_raw = {}
+    total_reqs = 0
+    for canary_id, cat_id, res in rows:
+        total_reqs += int(res.get("requests", 0))
+        by_canary_raw.setdefault(canary_id, {"cat": cat_id, "rows": []})["rows"].append(res)
+        by_cat_raw.setdefault(cat_id, []).append(res)
+
+    def _agg(items):
+        trig = len(items)
+        comp = sum(1 for r in items if r.get("completed"))
+        rej = sum(1 for r in items if r.get("outcome") == "trigger_rejected")
+        acc = max(0, trig - rej)
+        lats = [float(r["latency_s"]) for r in items if r.get("completed") and r.get("latency_s") is not None]
+        errs = {}
+        for r in items:
+            if not r.get("completed") and r.get("error"):
+                ek = str(r["error"])
+                errs[ek] = errs.get(ek, 0) + 1
+        out = {
+            "triggered": trig,
+            "accepted": acc,
+            "rejected": rej,
+            "completed": comp,
+            "async_completion_rate": round(comp / trig, 6) if trig else 0.0,
+            "accepted_completion_rate": round(comp / acc, 6) if acc else 0.0,
+            "async_completion_p50_s": round(_canary_pct(lats, 0.50), 4) if lats else None,
+            "async_completion_p95_s": round(_canary_pct(lats, 0.95), 4) if lats else None,
+            "async_completion_p99_s": round(_canary_pct(lats, 0.99), 4) if lats else None,
+            "canary_http_requests": sum(int(r.get("requests", 0)) for r in items),
+        }
+        if errs:
+            out["error_breakdown"] = errs
+        return out
+
+    by_canary = {}
+    for cid, meta in by_canary_raw.items():
+        agg = _agg(meta["rows"])
+        agg["category_id"] = meta["cat"]
+        by_canary[cid] = agg
+    by_category = {cat_id: _agg(items) for cat_id, items in by_cat_raw.items()}
+    return {
+        "by_category": by_category,
+        "by_canary": by_canary,
+        "q2_canary_requests_total": total_reqs,
+        "execution_location": "in_region_lambda",
+    }
 
 def _parse_cold_header(headers_obj):
     if not headers_obj:
@@ -70,6 +338,8 @@ def _one_call(req_spec):
     return req_spec["category_id"], dur_ms, err, status, is_cold
 
 def handler(event, context):
+    if event.get("mode") == "async_canary":
+        return _handle_async_canary(event)
     base_url = event["base_url"].rstrip("/")
     rps = float(event["target_rps"])
     duration_s = float(event.get("duration_s", 60.0))
@@ -119,8 +389,8 @@ def handler(event, context):
 
     elapsed = max(time.perf_counter() - t_start, 0.001)
     by_cat = {}
-    for cid, dur, err, _st, is_cold in records:
-        by_cat.setdefault(cid, []).append((dur, err, is_cold))
+    for cid, dur, err, st, is_cold in records:
+        by_cat.setdefault(cid, []).append((dur, err, st, is_cold))
 
     def _cap_samples(sorted_vals, cap=20000):
         m = len(sorted_vals)
@@ -138,8 +408,13 @@ def handler(event, context):
             continue
         durs = sorted(x[0] for x in items)
         errs = sum(1 for x in items if x[1])
-        warm_durs = sorted(x[0] for x in items if x[2] is False)
-        cold_durs = sorted(x[0] for x in items if x[2] is True)
+        err_codes = {}
+        for x in items:
+            if x[1]:
+                k = str(x[2])
+                err_codes[k] = err_codes.get(k, 0) + 1
+        warm_durs = sorted(x[0] for x in items if x[3] is False)
+        cold_durs = sorted(x[0] for x in items if x[3] is True)
         n = len(durs)
         tagged_n = len(warm_durs) + len(cold_durs)
         # D-OPT-3 & V2-OPT-1: Return per-shard overall, warm, and cold samples for exact global percentile merge
@@ -153,6 +428,8 @@ def handler(event, context):
             "count": n,
             "samples_ms": _cap_samples(durs, 20000),
         }
+        if err_codes:
+            cat_out["error_status_counts"] = err_codes
         if tagged_n > 0:
             cat_out["warm_count"] = len(warm_durs)
             cat_out["cold_count"] = len(cold_durs)
@@ -408,6 +685,12 @@ def merge_shard_category_metrics(
                 entry["warm_samples_ms"] = _cap_samples(warm_samples, 40000)
             if cold_samples:
                 entry["cold_samples_ms"] = _cap_samples(cold_samples, 10000)
+        err_status_agg: dict[str, int] = {}
+        for p in parts:
+            for code, cnt_c in (p.get("error_status_counts") or {}).items():
+                err_status_agg[str(code)] = err_status_agg.get(str(code), 0) + int(cnt_c)
+        if err_status_agg:
+            entry["error_status_counts"] = err_status_agg
         merged_cats[cid] = entry
 
     return merged_cats
@@ -527,6 +810,69 @@ def run_in_region_open_loop_load(
         "window_end_utc": win_end.isoformat(),
         "categories": merged_cats,
     }
+
+
+def run_in_region_async_canary_probe(
+    run_tag: str,
+    base_url: str,
+    canary_specs: list[Any],
+    duration_s: float,
+    *,
+    region: str = "us-east-1",
+    max_retries: int = 2,
+    lambda_client: Any | None = None,
+) -> dict[str, Any]:
+    """V10.7: Run low-rate C4 async canary probes inside the `us-east-1` probe Lambda (<2 ms RTT).
+
+    Eliminates the ~1.9s p50 / ~13.5s p99 cross-ocean measurement floor observed when running
+    `run_async_canary_probe` from a remote control machine.
+    """
+    import time as _time
+    import boto3
+    from botocore.config import Config as BotoConfig
+    from botocore.exceptions import ConnectionClosedError, EndpointConnectionError, ReadTimeoutError
+
+    norm_specs: list[dict[str, Any]] = []
+    for sp in canary_specs:
+        if hasattr(sp, "model_dump"):
+            norm_specs.append(sp.model_dump())
+        else:
+            norm_specs.append(dict(sp))
+
+    if not norm_specs or duration_s <= 0:
+        return {"by_category": {}, "by_canary": {}, "q2_canary_requests_total": 0, "execution_location": "in_region_lambda"}
+
+    fn_name = ensure_in_region_probe(run_tag, region=region) if lambda_client is None else f"rsi-loadprobe-{run_tag}"
+    lam = lambda_client or boto3.client(
+        "lambda",
+        region_name=region,
+        config=BotoConfig(
+            read_timeout=max(330, int(duration_s + 120)),
+            connect_timeout=30,
+            tcp_keepalive=True,
+            retries={"max_attempts": 1},
+        ),
+    )
+    payload = json.dumps({
+        "mode": "async_canary",
+        "base_url": base_url,
+        "duration_s": float(duration_s),
+        "canary_specs": norm_specs,
+    }).encode("utf-8")
+    attempts = max(1, int(max_retries) + 1)
+    for att in range(1, attempts + 1):
+        try:
+            resp = lam.invoke(FunctionName=fn_name, Payload=payload)
+            out = json.loads(resp["Payload"].read().decode("utf-8"))
+            if isinstance(out, dict) and "errorMessage" in out:
+                raise RuntimeError(f"in-region canary lambda error: {out['errorMessage']}")
+            out.setdefault("execution_location", "in_region_lambda")
+            return out
+        except (ConnectionClosedError, EndpointConnectionError, ReadTimeoutError, OSError):
+            if att >= attempts:
+                raise
+            _time.sleep(min(15.0, 4.0 * att))
+    raise RuntimeError("unreachable")
 
 
 def run_adaptive_steady_load(

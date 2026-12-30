@@ -263,11 +263,13 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 360.0)),
         min_samples_per_category=proto["min_samples"] if proto["min_samples"] > 0 else None,
         canary_specs=canary_specs,
+        in_region_canary=not bool(getattr(args, "local_canary", False)),
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
         resume_existing=not bool(getattr(args, "no_resume", False)),
         asg_name=args.asg_name or None,
         cw_namespace=args.cw_namespace or None,
+        dynamodb_tables=[t.strip() for t in str(getattr(args, "dynamodb_tables", "") or "").split(",") if t.strip()] or None,
     )
     print(json.dumps({"executed": res["executed_points"], "reused": res["reused_points"]}, ensure_ascii=False, indent=2))
     return EXIT_DONE
@@ -418,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=360.0, help="Max seconds to wait for ASG scale-out readiness")
     p_sweep.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
     p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
+    p_sweep.add_argument("--local-canary", action="store_true", help="V10.7: Run async canaries locally instead of in-region Lambda (not recommended)")
+    p_sweep.add_argument("--dynamodb-tables", default="", help="V10.7: Comma-separated DynamoDB table names to collect RRU/WRU variable cost")
     p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
     p_sweep.add_argument("--asg-name", default="", help="V3-OPT-5: Auto-collect 1m ASG CPUUtilization for each load point window")
     p_sweep.add_argument("--cw-namespace", default="", help="V3-OPT-5: CloudWatch Agent namespace for auto-collecting mem_used_percent/mem_free")
