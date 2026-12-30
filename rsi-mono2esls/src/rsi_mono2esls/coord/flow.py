@@ -1262,6 +1262,43 @@ class HybridMigrationFlow:
             )
             return CheckResult("d_arch_decide", True, "D-arch not triggered; proceeding with v0-tuned")
 
+        # V13: If Stage B emitted a factorized 5-axis design_space.json, recompose regime-specific
+        # full vectors (DA-DSE-BURST / DA-DSE-STEADY) from measured v0 telemetry and run exact Stage B
+        # hard gates on every composed plan before mounting.
+        dse_raw = _read_json(dispatcher.ws / "storage" / "design_space.json")
+        dse_audit: dict[str, Any] | None = None
+        if isinstance(dse_raw, dict) and dse_raw.get("options"):
+            from rsi_mono2esls.engine.dse import recompose_optimal_vectors
+            from rsi_mono2esls.engine.seeds import SeedRegistry
+            from rsi_mono2esls.schemas import (
+                BaselineSpec,
+                DecompositionPlan,
+                DesignSpaceTable,
+                MonolithProfile,
+                WorkloadProfile,
+            )
+
+            mono_raw = _read_json(dispatcher.ws / "storage" / "monolith_profile.json")
+            wl_raw = _read_json(dispatcher.ws / "storage" / "workload_profile.json")
+            base_raw = _read_json(dispatcher.ws / "storage" / "baseline_spec.json")
+            dec_raw = _read_json(dispatcher.ws / "storage" / "b1_units.json")
+            if mono_raw and wl_raw and base_raw and dec_raw:
+                dse_res = recompose_optimal_vectors(
+                    DesignSpaceTable.model_validate(dse_raw),
+                    v0_tuned,
+                    plan,
+                    MonolithProfile.model_validate(mono_raw),
+                    WorkloadProfile.model_validate(wl_raw),
+                    BaselineSpec.model_validate(base_raw),
+                    cal,
+                    DecompositionPlan.model_validate(dec_raw),
+                    SeedRegistry.load(),
+                )
+                dse_audit = dse_res.to_dict()
+                write_json_atomic(dispatcher.ws / "eval" / "dse_recompose_decision.json", dse_audit)
+                if dse_res.composed_candidates:
+                    plan.d_arch_candidates = list(dse_res.composed_candidates) + list(plan.d_arch_candidates)
+
         # V5-OPT-5: Reconcile D-arch candidates against live v0 deployment_manifest before mounting
         manifest_raw = (
             _read_json(dispatcher.ws / "output" / "repo" / "infra" / "deployment_manifest.json")

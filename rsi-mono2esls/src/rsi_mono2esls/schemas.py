@@ -432,6 +432,36 @@ class MigrationPlan(BaseModel):
     d_arch_candidates: list[DArchCandidateSpec] = Field(default_factory=list)
 
 
+# --------------------------------------------------------------------------- V13 Factorized DSE
+
+DesignAxis = Literal["entry", "compute", "network", "data_layer", "async"]
+
+
+class DesignSpaceOption(BaseModel):
+    """One component/axis option card emitted by Stage B for D-stage factorized recomposition."""
+
+    option_id: str
+    axis: DesignAxis
+    summary: str
+    applicable_regime: Literal["idle_bursty", "steady_high", "all"] = "all"
+    expected_f_n_delta_hourly_usd: float = 0.0
+    expected_v_n_delta_per_req_usd: float = 0.0
+    requires: list[str] = Field(default_factory=list)
+    conflicts_with: list[str] = Field(default_factory=list)
+    seed_ids: list[str] = Field(default_factory=list)
+    rationale: str = ""
+    is_baseline_v0: bool = False
+    overrides: dict[str, Any] = Field(default_factory=dict)
+
+
+class DesignSpaceTable(BaseModel):
+    """Optional Stage B deliverable: storage/design_space.json (5 orthogonal axes)."""
+
+    app_id: str
+    base_variant_id: str = "v0"
+    options: list[DesignSpaceOption] = Field(default_factory=list)
+
+
 # --------------------------------------------------------------------------- Stage D & E
 
 class CategoryMetricResult(BaseModel):
