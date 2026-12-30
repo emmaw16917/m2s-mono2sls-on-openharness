@@ -179,12 +179,17 @@ def evaluate_entry_topology(
     return GateVerdict(passed=not v, violations=v)
 
 
+import re
+
+_SEED_TOKEN_RE = re.compile(r"\bSEED-[A-Z]+-\d+\b")
+
+
 def verify_seed_citations(
     registry: SeedRegistry,
     recommendations: UnitRecommendations | None = None,
     plan: MigrationPlan | None = None,
 ) -> GateVerdict:
-    """Enforce O2 / O7 L1: 100% of recommendations and decisions must cite valid Seed IDs."""
+    """Enforce O2 / O7 L1: 100% of recommendations and decisions (structured + prose) must cite valid Seed IDs."""
     valid = registry.valid_ids()
     v: list[str] = []
 
@@ -196,18 +201,32 @@ def verify_seed_citations(
         if unknown:
             v.append(f"[O2/O7-L1] {context_label} 引用了不存在的 Seed ID: {unknown}")
 
+    def _check_prose(context_label: str, text: str | None) -> None:
+        if not text:
+            return
+        found = list(dict.fromkeys(_SEED_TOKEN_RE.findall(str(text))))
+        unknown = [sid for sid in found if sid not in valid]
+        if unknown:
+            v.append(f"[O2/O7-L1] {context_label} 散文引用了不存在的 Seed ID: {unknown}")
+
     if recommendations is not None:
         for item in recommendations.items:
             if not item.top_k:
                 v.append(f"[B2] 单位 {item.unit_id} 的 Top-k 候选为空")
             for cand in item.top_k:
                 _check_ids(f"B2 单位 {item.unit_id} 候选 {cand.option_id}", cand.seed_ids)
+                _check_prose(f"B2 单位 {item.unit_id} 候选 {cand.option_id}", getattr(cand, "rationale", None))
 
     if plan is not None:
         _check_ids("B3 入口拓扑决策", plan.entry.seed_ids)
+        _check_prose("B3 入口拓扑决策", plan.entry.rationale)
         for uid, cand in plan.selected_units.items():
             _check_ids(f"B4 选定单位 {uid} ({cand.option_id})", cand.seed_ids)
+            _check_prose(f"B4 选定单位 {uid} ({cand.option_id})", getattr(cand, "rationale", None))
         for d_cand in plan.d_arch_candidates:
             _check_ids(f"B4 d_arch_candidate {d_cand.variant_id}", d_cand.seed_ids)
+            _check_prose(f"B4 d_arch_candidate {d_cand.variant_id}", getattr(d_cand, "description", None))
+        for idx, cr in enumerate(plan.conflict_resolutions or []):
+            _check_prose(f"B4 conflict_resolutions[{idx}]", str(cr))
 
     return GateVerdict(passed=not v, violations=v)

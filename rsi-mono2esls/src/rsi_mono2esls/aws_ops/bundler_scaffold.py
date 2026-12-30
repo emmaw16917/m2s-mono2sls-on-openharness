@@ -460,6 +460,38 @@ def main() -> int:
             "stdlibExcluded": sorted(stdlib_used),
         })
 
+    # V12.1: Optional offline Lambda import smoke (--smoke-import) catches `pip install --no-deps`
+    # missing transitive deps (e.g. typing_extensions, certifi) before deploying to AWS.
+    if "--smoke-import" in sys.argv[1:]:
+        import os
+        import subprocess
+        for entry in entries:
+            name = str(entry.get("name") or entry.get("id") or "unnamed")
+            mod_name = str(entry.get("importModule") or "")
+            asset_dir = (REPO_ROOT / (entry.get("assetDir") or entry.get("outDir") or f"dist/{name}")).resolve()
+            if not mod_name:
+                entry_rel = str(entry.get("entry") or "")
+                if entry_rel.endswith(".py"):
+                    mod_name = Path(entry_rel).stem
+            if not mod_name or not asset_dir.is_dir():
+                continue
+            env = dict(os.environ)
+            env["AWS_EC2_METADATA_DISABLED"] = "true"
+            env["PYTHONPATH"] = str(asset_dir) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+            proc = subprocess.run(
+                [sys.executable, "-c", f"import importlib; importlib.import_module({mod_name!r})"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if proc.returncode != 0:
+                violations.append({
+                    "entry": name,
+                    "type": "smoke_import_failed",
+                    "message": (proc.stderr or proc.stdout).strip()[:500],
+                })
+
     report = {
         "ok": len(violations) == 0,
         "runtime": "python",
@@ -528,4 +560,66 @@ def generate_bundler_scaffold(
         "files": [f"tools/{script_name}", "tools/bundle-manifest.json"],
         "run_cmd": run_cmd,
         "check_cmd": check_cmd,
+    }
+
+
+def check_pip_dep_closure(asset_dir: Path, *, ignored_packages: set[str] | None = None) -> dict[str, Any]:
+    """V12.1: Statically inspect ``*.dist-info/METADATA`` in a staged Python Lambda asset dir.
+
+    Catches missing transitive dependencies omitted by ``pip install --no-deps`` (e.g.
+    ``typing_extensions`` or ``certifi``) in milliseconds without importing handler code.
+    """
+    import re
+
+    root = Path(asset_dir)
+    if not root.is_dir():
+        return {"ok": False, "asset_dir": str(root), "installed": [], "missing": [], "error": "directory not found"}
+
+    def _norm(pkg: str) -> str:
+        return re.sub(r"[-_.]+", "-", pkg.strip()).lower()
+
+    ignored = {_norm(p) for p in (ignored_packages or set(DEFAULT_PYTHON_NEVER_BUNDLE))}
+    installed: set[str] = set()
+    requires: list[tuple[str, str]] = []
+
+    for dist in sorted(root.glob("*.dist-info")):
+        meta = dist / "METADATA"
+        if not meta.is_file():
+            continue
+        text = meta.read_text(encoding="utf-8", errors="ignore")
+        pkg_name = dist.name.split("-")[0]
+        for line in text.splitlines():
+            if line.startswith("Name:"):
+                pkg_name = line.split(":", 1)[1].strip()
+                break
+        norm_pkg = _norm(pkg_name)
+        installed.add(norm_pkg)
+        for line in text.splitlines():
+            if not line.startswith("Requires-Dist:"):
+                continue
+            spec = line.split(":", 1)[1].strip()
+            # Skip optional extras and conditional markers (e.g., python_version < "3.8")
+            if ";" in spec:
+                spec_pkg, marker = spec.split(";", 1)
+                if "extra" in marker.lower():
+                    continue
+                spec = spec_pkg.strip()
+            m = re.match(r"([A-Za-z0-9][A-Za-z0-9._-]*)", spec)
+            if m:
+                requires.append((norm_pkg, _norm(m.group(1))))
+
+    missing_map: dict[str, list[str]] = {}
+    for parent, dep in requires:
+        if dep in installed or dep in ignored:
+            continue
+        missing_map.setdefault(dep, [])
+        if parent not in missing_map[dep]:
+            missing_map[dep].append(parent)
+
+    missing = [{"package": k, "required_by": v} for k, v in sorted(missing_map.items())]
+    return {
+        "ok": len(missing) == 0,
+        "asset_dir": str(root),
+        "installed": sorted(installed),
+        "missing": missing,
     }

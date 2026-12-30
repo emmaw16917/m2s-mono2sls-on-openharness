@@ -251,12 +251,15 @@ def select_fair_winner_and_ablation(
         for vid, ir in (init_reports or {}).items()
     }
 
-    # Detect Pareto tradeoff among non-all-pass candidates (D-OPT-5)
+    # Detect Pareto tradeoff among non-all-pass candidates (D-OPT-5 + V12.1 E5-F8 worst_slo_ratio gap)
     pareto_tradeoff = False
     pareto_frontier: list[str] = []
+    infeasible_tradeoff_warning: str | None = None
+    recommended_review_variant: str | None = None
     if not feasible and len(pool) >= 2:
         best_cost_v = min(pool, key=lambda r: (r.target_unit_outcome_cost_usd, r.bottleneck_p99_ms))
         best_slo_v = max(pool, key=lambda r: (slo_stats[r.variant_id][0], -r.target_unit_outcome_cost_usd))
+        best_ratio_v = min(pool, key=lambda r: (slo_stats[r.variant_id][3], r.target_unit_outcome_cost_usd))
         if best_cost_v.variant_id != best_slo_v.variant_id:
             slo_gap = slo_stats[best_slo_v.variant_id][0] - slo_stats[best_cost_v.variant_id][0]
             cost_gap = (
@@ -266,10 +269,39 @@ def select_fair_winner_and_ablation(
                 pareto_tradeoff = True
                 pareto_frontier = [best_cost_v.variant_id, best_slo_v.variant_id]
 
+        # V12.1 (E5-F8): Even when weighted pass ratios are both near 0%, a >=2x worst_slo_ratio gap
+        # (e.g., 3.36 vs 59.10) is a material infeasibility tradeoff that must be disclosed instead
+        # of silently claiming pareto_tradeoff=False.
+        if best_cost_v.variant_id != best_ratio_v.variant_id:
+            r_cost = float(slo_stats[best_cost_v.variant_id][3])
+            r_best = float(slo_stats[best_ratio_v.variant_id][3])
+            cost_gap_r = (
+                best_ratio_v.target_unit_outcome_cost_usd - best_cost_v.target_unit_outcome_cost_usd
+            ) / max(best_cost_v.target_unit_outcome_cost_usd, 1e-12)
+            if r_cost >= 2.0 * max(r_best, 1e-6) and (r_cost - r_best) >= 2.0:
+                pareto_tradeoff = True
+                if not pareto_frontier:
+                    pareto_frontier = [best_cost_v.variant_id, best_ratio_v.variant_id]
+                elif best_ratio_v.variant_id not in pareto_frontier:
+                    pareto_frontier.append(best_ratio_v.variant_id)
+                recommended_review_variant = best_ratio_v.variant_id
+                infeasible_tradeoff_warning = (
+                    f"[V12.1/E5-F8] 无全绿变体且存在显著尾部权衡：{best_ratio_v.variant_id} "
+                    f"(worst_slo_ratio={r_best:.4f}, p99={best_ratio_v.bottleneck_p99_ms:.1f}ms, "
+                    f"F_n={best_ratio_v.fixed_hourly_cost_usd}) 显著优于 {best_cost_v.variant_id} "
+                    f"(worst_slo_ratio={r_cost:.4f}, p99={best_cost_v.bottleneck_p99_ms:.1f}ms, "
+                    f"F_n={best_cost_v.fixed_hourly_cost_usd})，单位成本仅差 {cost_gap_r * 100:.1f}%；"
+                    "建议人工复核或使用 pareto_preference='slo_ratio_first'。"
+                )
+
     selection_pool = list(pool)
-    if not feasible and pareto_preference == "slo_first" and len(pool) >= 2:
-        top_w = max(slo_stats[r.variant_id][0] for r in pool)
-        selection_pool = [r for r in pool if (top_w - slo_stats[r.variant_id][0]) < slo_tier_band]
+    if not feasible and len(pool) >= 2:
+        if pareto_preference == "slo_first":
+            top_w = max(slo_stats[r.variant_id][0] for r in pool)
+            selection_pool = [r for r in pool if (top_w - slo_stats[r.variant_id][0]) < slo_tier_band]
+        elif pareto_preference == "slo_ratio_first":
+            min_r = min(slo_stats[r.variant_id][3] for r in pool)
+            selection_pool = [r for r in pool if slo_stats[r.variant_id][3] <= max(min_r * 1.25, min_r + 0.5)]
 
     best = selection_pool[0]
     for cand in selection_pool[1:]:
@@ -419,6 +451,11 @@ def select_fair_winner_and_ablation(
                 "单点评估易受热点夹具偏斜影响，建议保留最低 F_n 可行变体至 E_FULL 对照突发/低占空比工况。"
             )
 
+    # V12.1 (E5-F2): Report D-local round budget parity so skipped v0 arms are never conflated with tuned arms
+    recorded_rounds = {vid: rounds_map[vid] for vid in sorted(tuned_reports.keys()) if vid in rounds_map}
+    budget_parity_equal = len(set(recorded_rounds.values())) <= 1 if len(recorded_rounds) >= 2 else True
+    untested_arms = sorted(vid for vid, rnd in recorded_rounds.items() if rnd == 0)
+
     return {
         "winner_variant_id": best.variant_id,
         "comparison_basis": "post_d_local_tuned_vs_tuned",
@@ -426,6 +463,8 @@ def select_fair_winner_and_ablation(
         "pareto_tradeoff": pareto_tradeoff,
         "pareto_frontier_variants": pareto_frontier,
         "pareto_preference_applied": pareto_preference,
+        "infeasible_tradeoff_warning": infeasible_tradeoff_warning,
+        "recommended_review_variant": recommended_review_variant,
         "winner_worst_slo_ratio": winner_worst_ratio,
         "winner_marginal_compliance": winner_marginal,
         "marginal_compliance_warning": marginal_warning,
@@ -444,6 +483,9 @@ def select_fair_winner_and_ablation(
             "unconstrained_cost_regret_pct": unconstrained_cost_regret_pct,
             "unconstrained_best_slo_ratio_variant": best_ratio_unconstrained.variant_id,
             "worst_slo_ratio_regret": worst_slo_ratio_regret,
+            "d_local_rounds_by_variant": recorded_rounds,
+            "budget_parity_equal": budget_parity_equal,
+            "untested_arms": untested_arms,
         },
         "ablation_2x2_table": ablation_rows,
     }

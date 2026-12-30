@@ -121,12 +121,15 @@ def ensure_scale_to_zero_db_candidate(
             target_db = "aurora_serverless_v2"
             desc = (
                 "V7-OPT-2 自动保底候选：保留原 SQL 引擎语义并将常开固定规格库替换为 Aurora Serverless v2"
-                "（依据 SEED-DATA-15, SEED-DATA-01）。"
+                "（注意 E5-F3：实测地板按 min_acu + 负载 ACU(mix, rps) 计费，而非标称 min_acu；"
+                "依据 SEED-DATA-15, SEED-DATA-01）。"
             )
             seeds = ["SEED-DATA-15", "SEED-DATA-01"]
     else:
         return False, ""
 
+    # V12.1 (E5-F3): Conservative discount for Aurora Serverless v2 (load ACU erodes idle savings)
+    fn_factor = -0.30 if target_db == "aurora_serverless_v2" else -0.50
     plan.d_arch_candidates.append(
         DArchCandidateSpec(
             variant_id=auto_id,
@@ -137,7 +140,7 @@ def ensure_scale_to_zero_db_candidate(
             source_reason="h5_data_candidate",
             seed_ids=seeds,
             priority=2,
-            expected_f_n_delta_hourly_usd=round(-cost_preview.f_n_hourly_usd * 0.5, 4) if cost_preview.f_n_hourly_usd > 0 else 0.0,
+            expected_f_n_delta_hourly_usd=round(cost_preview.f_n_hourly_usd * fn_factor, 4) if cost_preview.f_n_hourly_usd > 0 else 0.0,
         )
     )
     return True, auto_id

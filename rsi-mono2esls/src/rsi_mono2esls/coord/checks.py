@@ -583,6 +583,45 @@ def check_e_full(ws: Path) -> CheckResult:
             "eval/e_full_metrics_and_cost.json missing or incomplete",
             relay="缺少全量负载点三层指标与拐点计算结果 eval/e_full_metrics_and_cost.json。",
         )
+
+    # V12.1 (E5-F9): Verify root mirror contract fields agree with verdict.all_slo_passed_by_point
+    # and headline diagnostic point category metrics.
+    contract_issues: list[str] = []
+    verdict = data.get("verdict") if isinstance(data.get("verdict"), dict) else {}
+    by_pt = verdict.get("all_slo_passed_by_point") if isinstance(verdict.get("all_slo_passed_by_point"), dict) else {}
+    if by_pt and "all_slo_passed" in data:
+        expected_all = all(bool(v) for v in by_pt.values())
+        actual_all = bool(data.get("all_slo_passed"))
+        if actual_all != expected_all:
+            failing_pts = [k for k, v in by_pt.items() if not v]
+            contract_issues.append(
+                f"root all_slo_passed={actual_all} contradicts verdict.all_slo_passed_by_point "
+                f"(expected {expected_all}; failing_points={failing_pts})"
+            )
+
+    headline_pt = str(verdict.get("headline_load_point") or data.get("diagnostic_point") or "")
+    if headline_pt and "headline_bottleneck_p99_ms" in verdict and "bottleneck_p99_ms" in data:
+        try:
+            if abs(float(data["bottleneck_p99_ms"]) - float(verdict["headline_bottleneck_p99_ms"])) > 1.0:
+                contract_issues.append(
+                    f"root bottleneck_p99_ms={data['bottleneck_p99_ms']} != "
+                    f"verdict.headline_bottleneck_p99_ms={verdict['headline_bottleneck_p99_ms']}"
+                )
+        except (TypeError, ValueError):
+            pass
+
+    if contract_issues:
+        return CheckResult(
+            "check_e_full",
+            False,
+            f"E_FULL report contract mismatch: {'; '.join(contract_issues)}",
+            relay=(
+                "eval/e_full_metrics_and_cost.json 根镜像字段与逐点 verdict 矛盾（E5-F9）：\n"
+                + "\n".join(contract_issues)
+                + "\n请确保 root.all_slo_passed == all(verdict.all_slo_passed_by_point.values()) "
+                "且 root.bottleneck_p99_ms 与 verdict.headline_bottleneck_p99_ms 一致（并另记 headline_max_category_p99_ms）。"
+            ),
+        )
     return CheckResult("check_e_full", True, f"E_FULL complete (inflection={data['inflection'].get('status')})")
 
 

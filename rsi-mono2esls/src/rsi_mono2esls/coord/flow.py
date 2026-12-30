@@ -382,10 +382,15 @@ class HybridMigrationFlow:
         from rsi_mono2esls.cost.inflection import resolve_diagnostic_point_key
 
         ca = v0_tuned.component_attribution if isinstance(v0_tuned.component_attribution, dict) else {}
+        pt_key = resolve_diagnostic_point_key(v0_tuned.points, v0_tuned.diagnostic_point)
 
         # --- 1. Measured hourly cost breakdown -> canonical domain shares ---
         raw_components: dict[str, float] = {}
         cost_block = ca.get("cost") if isinstance(ca.get("cost"), dict) else {}
+        ppcu = ca.get("per_point_cost_and_usage") if isinstance(ca.get("per_point_cost_and_usage"), dict) else {}
+        ppcu_pt = ppcu.get(pt_key) if (pt_key and isinstance(ppcu.get(pt_key), dict)) else {}
+        ppcu_cost = ppcu_pt.get("cost") if isinstance(ppcu_pt.get("cost"), dict) else {}
+        fixed_cost_block = ca.get("fixed_hourly_cost") if isinstance(ca.get("fixed_hourly_cost"), dict) else {}
         cand_dicts: list[Any] = [
             (cost_block.get("fully_measured_this_round") or {}).get("component_hourly_usd")
             if isinstance(cost_block.get("fully_measured_this_round"), dict)
@@ -394,7 +399,10 @@ class HybridMigrationFlow:
             (cost_block.get("method_identical_primary") or {}).get("component_hourly_usd")
             if isinstance(cost_block.get("method_identical_primary"), dict)
             else None,
+            ppcu_cost.get("component_hourly_usd"),
+            ppcu_pt.get("component_hourly_usd"),
             ca.get("component_hourly_usd"),
+            fixed_cost_block.get("component_hourly_usd"),
         ]
         for d in cand_dicts:
             if isinstance(d, dict) and d:
@@ -456,7 +464,6 @@ class HybridMigrationFlow:
         f_m_hourly = float(cal.monolith_hourly_fixed_cost_usd) if cal is not None else None
 
         # --- 2. Measured performance attribution (failing/marginal categories, tail causes, error/async breaches) ---
-        pt_key = resolve_diagnostic_point_key(v0_tuned.points, v0_tuned.diagnostic_point)
         cat_rows = list(v0_tuned.points.get(pt_key, [])) if pt_key else []
         failing_cats: list[dict[str, Any]] = []
         marginal_cats: list[dict[str, Any]] = []
@@ -618,6 +625,7 @@ class HybridMigrationFlow:
         cost_above_masg: bool,
         max_vars: int,
         cal: CalibrationReport | None = None,
+        prefer_orthogonal_axis: bool = True,
     ) -> tuple[list[Any], list[dict[str, Any]], dict[str, Any]]:
         """V6-OPT-2: Rank D-arch candidates using BOTH measured cost attribution and measured performance attribution."""
         attr = cls._extract_v0_measured_attribution(v0_tuned, cal=cal)
@@ -840,23 +848,58 @@ class HybridMigrationFlow:
         scored_entries.sort(key=lambda item: item[0])
         picked: list[Any] = []
         picked_ids: set[str] = set()
-        for _, cand, _ in scored_entries:
-            if len(picked) >= max_vars:
-                break
+        orthogonal_promoted_ids: set[str] = set()
+
+        def _add_with_dep(cand: Any) -> bool:
+            if len(picked) >= max_vars or cand.variant_id in picked_ids:
+                return False
             dep_id = getattr(cand, "depends_on_variant", None)
             if dep_id and dep_id in by_id and dep_id not in picked_ids:
                 if len(picked) + 1 <= max_vars:
                     picked.append(by_id[dep_id])
                     picked_ids.add(dep_id)
                 if len(picked) >= max_vars:
-                    break
+                    return False
             if cand.variant_id not in picked_ids:
                 picked.append(cand)
                 picked_ids.add(cand.variant_id)
+                return True
+            return False
+
+        # V12.1: Pick #1 strictly by highest score, then for slot #2 prefer an orthogonal axis
+        # (enabling V10.3 D_ARCH_COMPOSE to compose orthogonal levers like ASV2 + COALESCE instead of
+        # spending both Round 1 slots on mutually exclusive same-axis DB variants).
+        if scored_entries:
+            _add_with_dep(scored_entries[0][1])
+
+        if prefer_orthogonal_axis and len(picked) < max_vars and picked:
+            picked_axes = {str(getattr(c, "axis", "") or "").lower() for c in picked}
+            for _, cand, row in scored_entries:
+                if len(picked) >= max_vars:
+                    break
+                if cand.variant_id in picked_ids:
+                    continue
+                cand_axis = str(getattr(cand, "axis", "") or "").lower()
+                if cand_axis and cand_axis not in picked_axes and float(row.get("total_score", 0.0)) > 0.0:
+                    if _add_with_dep(cand):
+                        picked_axes.add(cand_axis)
+                        orthogonal_promoted_ids.add(cand.variant_id)
+
+        for _, cand, _ in scored_entries:
+            if len(picked) >= max_vars:
+                break
+            _add_with_dep(cand)
 
         final_picked = picked[:max_vars]
         final_ids = {c.variant_id for c in final_picked}
-        ranking_details = [{**row, "selected": row["variant_id"] in final_ids} for _, _, row in scored_entries]
+        ranking_details = [
+            {
+                **row,
+                "selected": row["variant_id"] in final_ids,
+                "orthogonal_promoted": row["variant_id"] in orthogonal_promoted_ids,
+            }
+            for _, _, row in scored_entries
+        ]
         return final_picked, ranking_details, attr
 
     @classmethod
@@ -1246,8 +1289,14 @@ class HybridMigrationFlow:
             )
             return CheckResult("d_arch_decide", True, "D-arch skipped by --max-arch-variants 0; proceeding with v0-tuned")
 
+        prefer_orth = bool((self.defaults.get("stage_d_controls") or {}).get("d_arch_enable_compose", True))
         chosen, ranking_details, attr_summary = self._rank_d_arch_candidates_with_details(
-            reconciled_cands, v0_tuned, cost_above_masg=cond_cost, max_vars=max_vars, cal=cal
+            reconciled_cands,
+            v0_tuned,
+            cost_above_masg=cond_cost,
+            max_vars=max_vars,
+            cal=cal,
+            prefer_orthogonal_axis=prefer_orth,
         )
         if not chosen:
             write_json_atomic(
