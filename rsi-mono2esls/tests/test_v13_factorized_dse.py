@@ -369,3 +369,20 @@ def test_v13_1_cdk_compliance_two_tier_fairness_contract() -> None:
     assert any("db.t4g.small" in v for v in bad_res["violations"])
     assert any("MultiAZ" in v for v in bad_res["violations"])
 
+
+def test_v13_1_b4_scope_includes_design_space_json(tmp_path) -> None:
+    from pathlib import Path
+    import yaml
+    from rsi_mono2esls.coord.tools import _check_json_bom_in_scope
+
+    tpl_path = Path(__file__).resolve().parents[1] / "templates" / "hybrid_ae.yaml"
+    tpl = yaml.safe_load(tpl_path.read_text(encoding="utf-8"))
+    b4 = next(t for t in tpl["tasks"] if t["id"] == "B4")
+    assert "storage/design_space.json" in b4["scope"]
+
+    ds_file = tmp_path / "storage" / "design_space.json"
+    ds_file.parent.mkdir(parents=True)
+    ds_file.write_bytes(b"\xef\xbb\xbf{}")
+    assert "storage/design_space.json" in _check_json_bom_in_scope(tmp_path, "B4")
+
+

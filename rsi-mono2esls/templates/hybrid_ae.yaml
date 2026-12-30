@@ -88,7 +88,7 @@ tasks:
     role: rsi-architect
     stage: B4
     deps: [B3]
-    scope: [storage/migration_plan.json, storage/DECISIONS.md, storage/stage_reports/B4.json]
+    scope: [storage/migration_plan.json, storage/design_space.json, storage/DECISIONS.md, storage/stage_reports/B4.json]
     check: [check_b4_migration_plan]
     on_stale: rerun
     max_turns: 250

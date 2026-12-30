@@ -455,7 +455,7 @@ class DesignSpaceOption(BaseModel):
 
 
 class DesignSpaceTable(BaseModel):
-    """Optional Stage B deliverable: storage/design_space.json (5 orthogonal axes)."""
+    """Required Stage B4 deliverable (V13.1): storage/design_space.json (5 orthogonal axes)."""
 
     app_id: str
     base_variant_id: str = "v0"

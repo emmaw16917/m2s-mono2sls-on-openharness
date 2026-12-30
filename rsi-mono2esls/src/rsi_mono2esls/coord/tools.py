@@ -74,7 +74,7 @@ def _check_json_bom_in_scope(ws: Path, task_id: str) -> list[str]:
         "B1": ("storage/b1_units.json",),
         "B2": ("storage/b2_recommendations.json",),
         "B3": ("storage/b3_entry.json",),
-        "B4": ("storage/migration_plan.json",),
+        "B4": ("storage/migration_plan.json", "storage/design_space.json"),
     }
     for rel in task_json_map.get(task_id, ()):
         candidates.append(ws / rel)
