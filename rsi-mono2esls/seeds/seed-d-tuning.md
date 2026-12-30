@@ -216,7 +216,7 @@
 - **理由**：Aurora Serverless v2 属于“Serverless Capacity”模型，免改业务 SQL 即可在高度波动负载下自动缩容省钱；但 ACU 动态扩缩存在响应延迟，这也是 A3/Q1.7 基线默认先用固定规格实例、将 Aurora Serverless v2 留到 D-arch 做消融对照的根本原因。
 - **出处**：`merged v2` §1 Choosing an AWS serverless service（L634、L930）、§9 Choosing an AWS database service（L8081、L8084、L8140、L8206）。
 - **被取代的旧出处**：`merged v2` §9 Choosing an AWS database service（L8084 注明 `Amazon Aurora Serverless v1` 已于 2025-03-31 到达生命周期终点 EOL，不再作为候选）。
-- **实测校准注记**：`linkding-pg-v11-01`（`DA-H5-ASV2` 与 `DA-ASV2-COALESCE`）实测表明 **Aurora Serverless v2 的真实计费地板遵循 `min_acu + load_acu(mix, rps)`，不可按 `0.5 ACU` 预测稳态成本**：空载 `0.5 ACU = $0.060/h`，但 `L1 (16 rps)` 已升至 `1.50 ACU ($0.180/h)`、`L4 (136 rps)` 升至 `2.89 ACU ($0.347/h)`、`L6_15x` 升至 `3.40 ACU ($0.408/h)`，峰值均顶到 `4.0 ACU / 100% CPU`（**高于固定规格 `db.m6g.large` `$0.171/h` 达 2.0–2.4×**）。因此仅在低占空比/突发场景推荐，并在 B4 预测中使用保守折扣系数（如 `-0.30`）。
+- **实测校准注记**：`linkding-pg-v11-01`（`DA-H5-ASV2` 与 `DA-ASV2-COALESCE`）实测表明 **Aurora Serverless v2 的真实计费地板遵循 `min_acu + load_acu(mix, rps)`，不可按 `0.5 ACU` 预测稳态成本**：空载 `0.5 ACU = $0.060/h`，但 `L1 (16 rps)` 已升至 `1.50 ACU ($0.180/h)`、`L4 (136 rps)` 升至 `2.89 ACU ($0.347/h)`、`L6_15x` 升至 `3.40 ACU ($0.408/h)`，峰值均顶到 `4.0 ACU / 100% CPU`（**高于固定规格 `db.m6g.large` `$0.171/h` 达 2.0–2.4×**）。因此仅在低占空比/突发场景推荐，并在 B4 预测中使用保守折扣系数（如 `-0.30`）。此外，**`max_acu` 不增加任何闲置固定地板 `F_n`**（纯弹性上限参数，100% 公平），不应过早锁死在 `4.0 ACU`；若实测 CPU 触顶，可在 `D_LOCAL` 放开至 `8–16 ACU`（如 GPT `agent-perf-linkding` 设 `max_acu=16` 后 `L4/L6_15x` DB CPU 峰值降至 `33.9%–37.6%` 且零错误）。
 
 ### SEED-TUNE-20
 - **维度标签**：`D-arch数据层替换`、`数据层`
