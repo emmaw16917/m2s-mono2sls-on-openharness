@@ -1,0 +1,23 @@
+{
+  "method": "agent-perf",
+  "app_id": "ecommerce",
+  "run_tag": "agent-perf-ecommerce",
+  "region": "us-east-1",
+  "base_url": "https://gar3jztb62h7zsswnyo3lllg3u0gsumd.lambda-url.us-east-1.on.aws",
+  "stack_names": [
+    "agent-perf-ecommerce"
+  ],
+  "architecture_summary": "SAM-managed regional HTTPS Lambda Function URL with ARM64 Python 3.12 Flask and JWT, five DynamoDB on-demand tables and an immutable product catalog. Related fulfillment and simulated payment transitions commit synchronously using DynamoDB transactions. No asynchronous queue or worker is needed.",
+  "optimizations_applied": [
+    "Bundled all five static products to remove catalog and validation database calls. Seeded four sample accounts with unique transactional email lookups.",
+    "Embedded packaging products in a single item, replaced pending-work scans with sparse indexes, and reused strong reads within each request.",
+    "Applied conditional writes for single changes and transactional revision checks with bounded retries across tables.",
+    "Second deployment precompiled Python modules, deferred DynamoDB initialization and restored decimal catalog serialization. Sampled maximum Lambda initialization fell from 1274 ms to 386 ms."
+  ],
+  "functional_verification": "Live initial suite passed 146 HTTP checks. Final us-east-1 suite passed 147 checks covering all 30 route/method combinations including JWT access and refresh, role restrictions, ownership, error paths, catalog, pricing, orders, packaging, delivery, cancellations, failure handling and payment settlement. Six-way races confirmed one registration and one capture. Five final load samples completed 13260 jobs including 995 confirmed settlements and 331 cancellations with zero reported errors. These short runs do not guarantee capacity under arbitrary bursts.",
+  "teardown_commands": [
+    "aws cloudformation delete-stack --stack-name agent-perf-ecommerce --region us-east-1",
+    "aws cloudformation wait stack-delete-complete --stack-name agent-perf-ecommerce --region us-east-1",
+    "aws s3 rb s3://agent-perf-ecommerce-882112174488-build --force --region us-east-1"
+  ]
+}
