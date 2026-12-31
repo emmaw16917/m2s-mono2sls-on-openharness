@@ -948,7 +948,7 @@ def run_adaptive_steady_load(
     steady_start_utc: str | None = None
     steady_end_utc: str | None = None
 
-    max_slices = max(1, math.ceil(max_duration_s / max(slice_s, 1.0)))
+    max_slices = max(1, skip_warmup_slices + math.ceil(max_duration_s / max(slice_s, 1.0)))
     for idx in range(max_slices):
         res = runner(target_rps, slice_s)
         slices.append(res)
@@ -982,7 +982,9 @@ def run_adaptive_steady_load(
         if buckets_ok and samples_ok and converged:
             stop_reason = "converged_and_sampled"
             break
-        if elapsed_total >= max_duration_s:
+        # V10.7.2: Compare steady_elapsed (excluding warmup slices) against max_duration_s
+        # so warmup never starves min_aligned_cw_buckets or prevents convergence checks.
+        if steady_elapsed >= max_duration_s:
             stop_reason = "max_duration_reached"
             break
 

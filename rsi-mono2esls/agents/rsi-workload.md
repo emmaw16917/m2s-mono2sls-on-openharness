@@ -10,7 +10,8 @@ model: inherit
 2. **冻结业务请求类别、混合比与异步 Canary 契约（Q3.2 / V2-OPT-2 / V6-OPT-1）**：一级分类为业务请求本身（非简单读写），权重之和严格等于 `1.0`，按优先级（官方套件 → 同类公开基准 → 核心业务流合成；Track B 固定用 `synthesized_core_flow`）确定后设 `frozen: true`，全程不可更改；对所有异步边在 `async_canary_specs` 中声明单跳 C4 合规轮询契约（供高载背景下 1–2 rps 并发实测 `async_completion_p50/p95/p99_s`）：
    - 自建实体的边（如 `POST /api/orders`）用 `extract_id_path` 提取新建 ID 并在 `poll_path_template` 中使用 `{id}`；
    - **一次性/破坏性状态跃迁边**（如 `complete` / `fail` / `start` / `PUT` / `DELETE`）严禁把单个静态 `{order_id}` 反复重放几十次，必须在点前渲染脚本中预置对应数量的独立夹具写入 `trigger_pool`（如 `[{"order_id": "..."}, ...]`），`run_async_canary_probe` 会按次消费且上限封顶于 `len(trigger_pool)`；
-   - **有界列表/Top-K 保护（V8-OPT-1）**：优先按提取 ID 点查而非共享 Top-K 榜单；若必须轮询共享有界视图，须填写 `bounded_view_capacity` 且同一视图下所有 Canary 合计 `canary_rps <= 0.5`。
+   - **有界列表/Top-K 保护（V8-OPT-1 / V10.7.2）**：优先按提取 ID 点查（如 `GET /order-journey/{order_id}`）而非共享 Top-K/有界列表（如 `maxItems=100`）；若必须轮询共享有界视图，须填写 `bounded_view_capacity` 且同一视图下所有 Canary 合计 `canary_rps <= 0.5`。
+   - **短 TTL / 时间桶 token 纪律（V10.7.2）**：对于按时钟桶轮换的短 TTL token（如 5 min QR 码），严禁在 `prepare_point.py` 预先批量渲染后跨窗失效，必须在触发前动态获取或确保压测窗口完整落入同一有效桶内。
    - **内部确定性契约（V10.2 / V10.5）**：如实填写 `requires_external_network`；`full_async` 下（默认，仅用户可通过 `--sync-only` 显式降级），至少须有 1 条不依赖外网抓取/Chromium/`.invalid` 占位域名的内部异步副作用 Canary；**`trigger_body` 中凡需由 `trigger_pool` 填充的字段必须写占位符（如 `"{password}"`、`"{target}"`），严禁留空字符串 `""`**；自跳 URL target 必须带显式协议头（如 `http://<host>./...`，严禁协议相对 `//<host>`）；若应用使用高成本纯 JS/阻塞式密码哈希（如 `bcryptjs` cost-12），认证/密码保护类请求权重应贴合真实业务比例（如合计 `1%–2%`），避免人为制造事件循环稻草人瓶颈。
    - `expect_json_equals`、`expect_json_contains_id`、`expect_numeric_delta` 三者严格互斥；启用 `expect_json_contains_id: true` 时必须提供非空 `extract_id_path`（或在 `trigger_pool` 中提供 `id`/`order_id`）。
 3. **业务结果单位与参考流量形态（Q3.3 / Q3.5 / O8）**：定义核心业务流的完成单位及扇出关系（核对 `outcomes_per_request_mix` 与对应请求类别权重和量级一致），标注常见部署参考流量形态（`steady` 或 `bursty`）。

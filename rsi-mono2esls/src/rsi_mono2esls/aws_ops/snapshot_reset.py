@@ -220,16 +220,35 @@ def reset_postgres_via_sql(
     return {"ok": True, "truncated_tables": safe_tables, "seed_reloaded": bool(seed_sql_path and seed_sql_path.is_file())}
 
 
+def _lookup_table_map(mapping: dict[str, Any], logical_name: str) -> str | None:
+    """V10.7.2: Match table keys exactly, case-insensitively, or across singular/plural variants."""
+    if logical_name in mapping and mapping[logical_name]:
+        return str(mapping[logical_name])
+    target_l = logical_name.strip().lower()
+    variants = {target_l, target_l.rstrip("s"), f"{target_l}s"}
+    for k, v in mapping.items():
+        if not v:
+            continue
+        kl = str(k).strip().lower()
+        if kl in variants or kl.rstrip("s") == target_l.rstrip("s"):
+            return str(v)
+    return None
+
+
 def resolve_table_name(logical_name: str, table_prefix: str = "", table_map: dict[str, str] | None = None) -> str:
-    """V8-OPT-3: Resolve heterogeneous artifact table name via explicit map, RSI_TABLE_MAP_JSON, or prefix."""
-    if table_map and logical_name in table_map:
-        return table_map[logical_name]
+    """V8-OPT-3 / V10.7.2: Resolve heterogeneous artifact table name via explicit map, RSI_TABLE_MAP_JSON, or prefix."""
+    if table_map:
+        hit = _lookup_table_map(table_map, logical_name)
+        if hit is not None:
+            return hit
     raw_env = os.environ.get("RSI_TABLE_MAP_JSON", "").strip()
     if raw_env:
         try:
             env_map = json.loads(raw_env)
-            if isinstance(env_map, dict) and logical_name in env_map:
-                return str(env_map[logical_name])
+            if isinstance(env_map, dict):
+                hit = _lookup_table_map(env_map, logical_name)
+                if hit is not None:
+                    return hit
         except Exception:
             pass
     return f"{table_prefix}{logical_name}" if table_prefix else logical_name

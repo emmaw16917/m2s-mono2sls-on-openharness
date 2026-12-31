@@ -317,6 +317,31 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                     f"[V8-OPT-5] incomplete masg_baseline archives: missing {missing_arch}",
                     relay=f"eval/masg_baseline/ 已归档 {sorted(archived_pts)}，但缺少必需基线点 {missing_arch}；请补测完整后再结束 A4。",
                 )
+            # V10.7.2: For DynamoDB monoliths, ensure non-zero per_request_var_cost_usd collected in L2..L5
+            # is aggregated into calibration_report.monolith_per_request_var_cost_usd (never silently left 0.0).
+            bs_raw = _read_json(ws / "storage" / "baseline_spec.json") or {}
+            if str(bs_raw.get("db_engine") or "").lower() == "dynamodb" and float(obj.monolith_per_request_var_cost_usd or 0.0) <= 0.0:
+                obs_vars: list[float] = []
+                for lbl in ("L2", "L3", "L4", "L5"):
+                    pd = _read_json(masg_dir / lbl / "point.json") or {}
+                    try:
+                        vc = float(pd.get("per_request_var_cost_usd") or 0.0)
+                        if vc > 0.0:
+                            obs_vars.append(vc)
+                    except (TypeError, ValueError):
+                        pass
+                if obs_vars:
+                    avg_vc = round(sum(obs_vars) / len(obs_vars), 9)
+                    return CheckResult(
+                        "check_a4_calibration",
+                        False,
+                        f"[V10.7.2-VARCOST] calibration_report monolith_per_request_var_cost_usd=0.0 despite measured DynamoDB cost ({avg_vc}/req)",
+                        relay=(
+                            f"eval/masg_baseline/L2..L5 已采到真实 DynamoDB 变额成本均值 {avg_vc}/req，"
+                            "但 calibration_report.json 的 monolith_per_request_var_cost_usd 仍为 0.0。"
+                            "请重新调用 fit_calibration_tool 自动回填后提交。"
+                        ),
+                    )
             # V10.2: When RSI_EVAL_PROFILE locks adaptive/paper, verify archived points actually followed it
             import os as _os
 

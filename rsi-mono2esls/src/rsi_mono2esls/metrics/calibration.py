@@ -384,6 +384,7 @@ def fit_calibration(
     calibration_mode: str | None = None,
     concurrency_config: dict[str, Any] | None = None,
     current_db_class: str = "",
+    monolith_per_request_var_cost_usd: float = 0.0,
 ) -> CalibrationReport:
     """Fit U(R), determine R_max, derive load points L0-L6, and generate steady + burst SLOs.
 
@@ -441,7 +442,16 @@ def fit_calibration(
     tp_ratio = float(cal_cfg["rmax_throughput_ratio_min"])
     core_cats = [c.category_id for c in workload.categories if c.critical_path] or [workload.categories[0].category_id]
 
-    low_step = ordered_steps[0]
+    # V10.7.2: Pick the lowest valid steady step (>=10% CPU when available) as base_p99 anchor
+    # so an ultra-low-load probe (e.g. 20 rps @ 20 ms) doesn't trigger a spurious 3.0x wall.
+    valid_anchor_cands = [
+        s
+        for s in ordered_steps
+        if s.error_rate < err_limit
+        and (s.target_rps <= 0 or s.achieved_rps >= tp_ratio * s.target_rps)
+        and _util_of(s) >= 10.0
+    ]
+    low_step = valid_anchor_cands[0] if valid_anchor_cands else ordered_steps[0]
     base_p99 = low_step.category_p99_ms or {cid: 50.0 for cid in core_cats}
 
     valid_steps: list[StepObservation] = []
@@ -453,7 +463,10 @@ def fit_calibration(
         err_ok = s.error_rate < err_limit
         tp_ok = s.target_rps <= 0 or (s.achieved_rps >= tp_ratio * s.target_rps)
         cur_p99 = s.category_p99_ms or base_p99
-        lat_ok = all(cur_p99.get(cid, 0.0) <= p99_mult * base_p99.get(cid, 50.0) for cid in core_cats)
+        lat_ok = all(
+            cur_p99.get(cid, 0.0) <= max(p99_mult * base_p99.get(cid, 50.0), base_p99.get(cid, 50.0) + 50.0)
+            for cid in core_cats
+        )
         if err_ok and tp_ok and lat_ok:
             valid_steps.append(s)
         else:
@@ -590,6 +603,7 @@ def fit_calibration(
         steady_slos_by_point=steady_slos,
         burst_slos_anchored_l4=burst_slos,
         monolith_hourly_fixed_cost_usd=round(monolith_hourly_fixed_cost_usd, 6),
+        monolith_per_request_var_cost_usd=round(float(monolith_per_request_var_cost_usd or 0.0), 9),
         degraded_anchor_overrides=degraded_overrides,
         calibration_mode=mode,  # type: ignore[arg-type]
         concurrency_config=dict(concurrency_config or {}),

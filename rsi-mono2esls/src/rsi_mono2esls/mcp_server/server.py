@@ -474,6 +474,7 @@ def fit_calibration_tool(
     current_db_class: str = "",
     use_canonical_prices: bool = True,
     db_storage_gb: float = 20.0,
+    monolith_per_request_var_cost_usd: float = -1.0,
 ) -> str:
     """Fit U(R), solve R_max, derive L0-L6 rates and steady+burst SLOs, and save WS/storage/calibration_report.json.
 
@@ -494,6 +495,22 @@ def fit_calibration_tool(
             pass
     raw_steps = json.loads(steps_json)
     steps = [StepObservation(**item) for item in raw_steps]
+    # V10.7.2: Auto-aggregate measured DynamoDB on-demand per-request variable cost from L2..L5
+    eff_var_cost = float(monolith_per_request_var_cost_usd)
+    if eff_var_cost < 0.0:
+        obs_vars: list[float] = []
+        for lbl in ("L2", "L3", "L4", "L5"):
+            pt_p = ws / "eval" / "masg_baseline" / lbl / "point.json"
+            if pt_p.is_file():
+                try:
+                    pd = json.loads(pt_p.read_text(encoding="utf-8"))
+                    vc = float(pd.get("per_request_var_cost_usd") or 0.0)
+                    if vc > 0.0:
+                        obs_vars.append(vc)
+                except Exception:
+                    pass
+        eff_var_cost = round(sum(obs_vars) / len(obs_vars), 9) if obs_vars else 0.0
+
     rep = fit_calibration(
         steps=steps,
         workload=wl,
@@ -503,6 +520,7 @@ def fit_calibration_tool(
         calibration_mode=calibration_mode,
         concurrency_config=json.loads(concurrency_config_json or "{}"),
         current_db_class=current_db_class,
+        monolith_per_request_var_cost_usd=eff_var_cost,
     )
     coord_tools.write_json_atomic(ws / "storage" / "calibration_report.json", rep.model_dump())
     return json.dumps(rep.model_dump(), ensure_ascii=False)

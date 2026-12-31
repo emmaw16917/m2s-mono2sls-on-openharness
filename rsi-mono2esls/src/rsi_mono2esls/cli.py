@@ -256,7 +256,11 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         region=args.region,
         duration_s=args.duration_s,
         adaptive=proto["adaptive"],
-        adaptive_max_duration_s=(float(args.adaptive_max_duration_s) if getattr(args, "adaptive_max_duration_s", None) else None),
+        adaptive_max_duration_s=(
+            max(120.0, float(args.adaptive_max_duration_s))
+            if (getattr(args, "adaptive_max_duration_s", None) and proto["profile"] in ("adaptive", "paper"))
+            else (float(args.adaptive_max_duration_s) if getattr(args, "adaptive_max_duration_s", None) else None)
+        ),
         convergence_rel_tol=(float(args.convergence_rel_tol) if getattr(args, "convergence_rel_tol", None) else None),
         skip_warmup_slices=proto["skip_warmup_slices"],
         min_healthy_by_point=min_healthy_map,
