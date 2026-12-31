@@ -161,7 +161,9 @@ def export_eval_suite(
     if eff_async_mode not in ("full_async", "sync_only"):
         eff_async_mode = "full_async"
 
-    # V10.7: Prevent freezing half-old/half-new M-asg archives with missing or degraded async canaries
+    # V10.7 / V10.7.3: Prevent freezing half-old/half-new M-asg archives with missing or degraded async canaries.
+    # Steady points L1..L5 require >= 0.90; overload/burst points L6_15x/BURST require >= 0.50 so broken 0.0
+    # fixture bugs are blocked while genuine high-load overload degradation (e.g. 0.76 @ 87% CPU) is preserved.
     has_internal_canaries = any(not bool(getattr(sp, "requires_external_network", False)) for sp in (wp.async_canary_specs or []))
     if not skip_checks and eff_async_mode == "full_async" and has_internal_canaries and archived_pts:
         canary_issues: list[str] = []
@@ -178,10 +180,11 @@ def export_eval_suite(
             if not by_can:
                 canary_issues.append(f"{lbl}:missing_canaries")
                 continue
+            min_rate = 0.50 if lbl in ("L6_15x", "BURST") else 0.90
             for cid, cm in by_can.items():
                 rate = float(cm.get("async_completion_rate", 0.0))
-                if int(cm.get("triggered", 1)) > 0 and rate < 0.90:
-                    canary_issues.append(f"{lbl}.{cid}={rate:.3f}")
+                if int(cm.get("triggered", 1)) > 0 and rate < min_rate:
+                    canary_issues.append(f"{lbl}.{cid}={rate:.3f}(<{min_rate:.2f})")
         if canary_issues:
             raise ValueError(
                 f"[V10.7-FREEZE] Incomplete/degraded async canary archive under full_async: {canary_issues[:12]}. "

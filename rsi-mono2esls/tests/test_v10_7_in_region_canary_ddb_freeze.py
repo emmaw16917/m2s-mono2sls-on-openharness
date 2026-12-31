@@ -232,13 +232,23 @@ def test_v10_7_export_eval_suite_rejects_degraded_or_missing_canaries(tmp_path: 
     with pytest.raises(ValueError, match="V10.7-FREEZE"):
         export_eval_suite(ws, tmp_path / "suite_bad")
 
-    # Fix L1 canary to 1.0 -> passes
+    # Fix L1 canary to 1.0, and verify L6_15x genuine overload (0.76) is allowed while 0.0 is blocked
     (ws / "eval" / "masg_baseline" / "L1" / "point.json").write_text(
         json.dumps({
             "label": "L1",
             "target_rps": 10.0,
             "load": {"mode": "adaptive_steady", "categories": {"book": {"p99_ms": 50.0}}},
             "async_canary": {"by_canary": {"c-book": {"triggered": 30, "async_completion_rate": 1.0}}},
+        }),
+        encoding="utf-8",
+    )
+    (ws / "eval" / "masg_baseline" / "L6_15x" / "point.json").write_text(
+        json.dumps({
+            "label": "L6_15x",
+            "target_rps": 150.0,
+            "load": {"mode": "adaptive_steady", "categories": {"book": {"p99_ms": 120.0}}},
+            "asg_scale_readiness": {"ok": True, "in_service_healthy": 2},
+            "async_canary": {"by_canary": {"c-book": {"triggered": 30, "async_completion_rate": 0.76}}},
         }),
         encoding="utf-8",
     )
