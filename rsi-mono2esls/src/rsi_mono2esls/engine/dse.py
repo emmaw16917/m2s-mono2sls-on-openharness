@@ -398,15 +398,23 @@ def _vector_deltas_deduped(
         raw_score += sc
         total_df += df
         total_dv += dv
-    # V13.3 Fix #2: Never allow negative fixed-cost floors (clamp ΔF_n >= -measured_f_n_hourly_usd),
-    # while preserving `raw_score` as secondary tie-breaker so genuinely cheaper combos still rank ahead.
+    # V13.3 / V13.3.1: Never allow negative fixed floor (F_n + ΔF_n >= 0) OR negative variable
+    # cost slope (v_n + Δv_n >= 0), so predicted total cost can NEVER drop below the new fixed floor!
+    # Preserves `raw_score` as secondary tie-breaker so genuinely cheaper combos still rank ahead.
     clamped_score = raw_score
     if tel.measured_f_n_hourly_usd is not None and tel.measured_f_n_hourly_usd >= 0.0:
         min_df = -float(tel.measured_f_n_hourly_usd)
         if total_df < min_df:
-            excess = min_df - total_df
+            excess_f = min_df - total_df
             total_df = min_df
-            clamped_score += excess
+            clamped_score += excess_f
+    if tel.measured_v_n_per_req_usd is not None and tel.measured_v_n_per_req_usd >= 0.0:
+        min_dv = -float(tel.measured_v_n_per_req_usd)
+        if total_dv < min_dv:
+            excess_v = min_dv - total_dv
+            total_dv = min_dv
+            if diag_rps > 0.0:
+                clamped_score += excess_v * (3600.0 * diag_rps)
     return clamped_score, total_df, total_dv, raw_score
 
 

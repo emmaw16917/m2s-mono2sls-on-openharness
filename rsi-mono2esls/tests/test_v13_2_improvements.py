@@ -413,4 +413,9 @@ def test_v13_3_dse_alb_fargate_switches_lambda_web_and_clamps_floor_and_uses_exa
     assert steady.replacement_summary["selected_options_by_axis"]["entry"] == "entry-alb"
     assert steady.replacement_summary["selected_options_by_axis"]["compute"] == "comp-fg"
     assert steady.replacement_summary["rejected_trials_before_accept"] == 0
+    # V13.3.1: Variable cost slope clamp prevents new_v_n < 0 (so predicted total >= new fixed floor!)
+    assert res.telemetry["measured_v_n_per_req_usd"] + steady.replacement_summary["expected_delta_v_n_per_req_usd"] >= -1e-12
+    new_floor = 0.17374 + steady.replacement_summary["expected_delta_f_n_hourly_usd"]
+    new_total = 0.830969 + steady.replacement_summary["expected_delta_total_hourly_usd"]
+    assert new_total >= new_floor - 1e-4
 
