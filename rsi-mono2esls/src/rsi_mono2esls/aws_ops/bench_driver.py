@@ -128,6 +128,44 @@ def enable_asg_detailed_monitoring(asg_name: str, region: str = "us-east-1") -> 
         return []
 
 
+def reset_asg_to_single_instance(
+    asg_name: str,
+    *,
+    region: str = "us-east-1",
+    timeout_s: float = 180.0,
+    poll_s: float = 10.0,
+) -> dict[str, Any]:
+    """V10.8.1: Scale M-asg back down to DesiredCapacity=1 before BURST so BURST always measures
+    honest cold 1->2 scale-out lag instead of inheriting warm instances from L6_15x."""
+    import boto3
+
+    asg = boto3.client("autoscaling", region_name=region)
+    start = time.monotonic()
+    groups = asg.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name]).get("AutoScalingGroups") or []
+    if not groups:
+        return {"ok": False, "reason": "asg_not_found", "in_service": 0, "desired": 0}
+    g = groups[0]
+    cur_desired = int(g.get("DesiredCapacity", 1))
+    cur_in_svc = sum(1 for i in (g.get("Instances") or []) if i.get("LifecycleState") == "InService")
+    if cur_desired <= 1 and cur_in_svc <= 1:
+        return {"ok": True, "scaled_down": False, "in_service": cur_in_svc, "desired": cur_desired, "elapsed_s": 0.0}
+    try:
+        asg.set_desired_capacity(AutoScalingGroupName=asg_name, DesiredCapacity=1, HonorCooldown=False)
+    except Exception as exc:
+        return {"ok": False, "reason": f"set_desired_failed:{type(exc).__name__}", "in_service": cur_in_svc, "desired": cur_desired}
+    while True:
+        groups = asg.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name]).get("AutoScalingGroups") or []
+        g = groups[0] if groups else {}
+        in_svc = sum(1 for i in (g.get("Instances") or []) if i.get("LifecycleState") == "InService")
+        des = int(g.get("DesiredCapacity", 0))
+        elapsed = time.monotonic() - start
+        if in_svc == 1 and des == 1:
+            return {"ok": True, "scaled_down": True, "in_service": in_svc, "desired": des, "elapsed_s": round(elapsed, 2)}
+        if elapsed >= timeout_s:
+            return {"ok": False, "scaled_down": True, "timed_out": True, "in_service": in_svc, "desired": des, "elapsed_s": round(elapsed, 2)}
+        time.sleep(min(poll_s, max(0.0, timeout_s - elapsed)))
+
+
 def wait_for_asg_healthy(
     asg_name: str,
     *,
@@ -398,6 +436,9 @@ def run_standard_load_point(
     scale_readiness: dict[str, Any] | None = None
     if asg_name and cpu_collector is None:
         enable_asg_detailed_monitoring(str(asg_name), region=region)
+    if point_label.upper() == "BURST" and asg_name and load_runner is None and asg_waiter is None:
+        # V10.8.1: Ensure BURST always starts cold from 1 instance (never inherits 2 warm instances from L6_15x)
+        scale_readiness = reset_asg_to_single_instance(str(asg_name), region=region, timeout_s=180.0)
     if min_healthy_instances is not None and min_healthy_instances > 0 and (asg_name or asg_waiter):
         # V10.8: On CPU-bound monoliths (Target Tracking 70%), waiting idle BEFORE traffic can never
         # trigger scale-out. Check immediately; if below min_healthy, drive concurrent warmup traffic

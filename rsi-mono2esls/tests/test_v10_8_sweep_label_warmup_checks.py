@@ -262,3 +262,28 @@ def test_v10_8_baseline_cdk_template_includes_awscli_and_list_tables(tmp_path: P
     stack_ts = (tmp_path / "infra" / "lib" / "baseline-stack.ts").read_text(encoding="utf-8")
     assert "dnf install -y awscli" in stack_ts
     assert "dynamodb:ListTables" in stack_ts
+
+
+def test_v10_8_1_burst_resets_asg_to_single_instance(monkeypatch):
+    """V10.8.1: reset_asg_to_single_instance scales ASG back to DesiredCapacity=1 before BURST."""
+    from rsi_mono2esls.aws_ops.bench_driver import reset_asg_to_single_instance
+
+    calls = {"set_desired": 0, "desc": 0}
+
+    class _FakeAsg:
+        def describe_auto_scaling_groups(self, AutoScalingGroupNames):
+            calls["desc"] += 1
+            if calls["set_desired"] == 0:
+                return {"AutoScalingGroups": [{"DesiredCapacity": 2, "Instances": [{"LifecycleState": "InService"}, {"LifecycleState": "InService"}]}]}
+            return {"AutoScalingGroups": [{"DesiredCapacity": 1, "Instances": [{"LifecycleState": "InService"}]}]}
+
+        def set_desired_capacity(self, AutoScalingGroupName, DesiredCapacity, HonorCooldown):
+            assert DesiredCapacity == 1 and HonorCooldown is False
+            calls["set_desired"] += 1
+
+    import boto3
+
+    monkeypatch.setattr(boto3, "client", lambda svc, region_name="us-east-1": _FakeAsg())
+    res = reset_asg_to_single_instance("demo-asg", poll_s=0.01, timeout_s=5.0)
+    assert res["ok"] is True and res["scaled_down"] is True and res["in_service"] == 1 and calls["set_desired"] == 1
+
