@@ -323,7 +323,16 @@ def select_fair_winner_and_ablation(
             f_hr = float(r.fixed_hourly_cost_usd) if r.fixed_hourly_cost_usd is not None else None
             if f_hr is None:
                 continue
-            total_l4_hr = float(r.target_unit_outcome_cost_usd) * 3600.0 * r_l4_rps
+            # V13.3: Prefer exact measured per_point_cost.L4.included_total_hourly_usd when present
+            # instead of multiplying per-outcome unit cost by total RPS (avoids outcome-share skew).
+            ca = r.component_attribution if isinstance(r.component_attribution, dict) else {}
+            ppc = ca.get("per_point_cost") if isinstance(ca.get("per_point_cost"), dict) else {}
+            diag_key = r.diagnostic_point or "L4"
+            pt_cost = ppc.get(diag_key) or ppc.get("L4")
+            if isinstance(pt_cost, dict) and isinstance(pt_cost.get("included_total_hourly_usd"), (int, float)):
+                total_l4_hr = float(pt_cost["included_total_hourly_usd"])
+            else:
+                total_l4_hr = float(r.target_unit_outcome_cost_usd) * 3600.0 * r_l4_rps
             v_req = max(0.0, (total_l4_hr - f_hr) / (3600.0 * r_l4_rps))
             prof_map: dict[str, float] = {}
             for pname, pcfg in b_profiles.items():

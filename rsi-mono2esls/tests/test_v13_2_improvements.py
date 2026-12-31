@@ -305,3 +305,112 @@ def test_v13_2_select_winner_aligns_monthly_cost_to_target_scenario() -> None:
     assert win_bursty["selection_objective"] == "monthly_cost:burst_daily"
     assert "burst_daily" in win_bursty["monthly_cost_by_variant"]["sls"]
     assert "constant_24x7" in win_bursty["monthly_cost_by_variant"]["ctr"]
+
+
+def test_v13_3_dse_alb_fargate_switches_lambda_web_and_clamps_floor_and_uses_exact_l4_cost() -> None:
+    mono, wl, base, cal, decomp, plan = _base_fixtures()
+    reg = SeedRegistry.load()
+    ds = DesignSpaceTable(
+        app_id="testapp",
+        options=[
+            DesignSpaceOption(
+                option_id="entry-v0", axis="entry", summary="HTTP API", is_baseline_v0=True, seed_ids=["SEED-ENTRY-01"]
+            ),
+            DesignSpaceOption(
+                option_id="entry-alb",
+                axis="entry",
+                summary="ALB front",
+                applicable_regime="steady_high",
+                expected_f_n_delta_hourly_usd=0.0225,
+                expected_v_n_delta_per_req_usd=-1.0e-6,
+                requires_any=["comp-fg"],
+                conflicts_with=["entry-v0"],
+                overrides={"entry_kind": "alb_front", "auth_carrier": "embedded_jwt_verifier"},
+                seed_ids=["SEED-ENTRY-11"],
+            ),
+            DesignSpaceOption(
+                option_id="entry-fnurl",
+                axis="entry",
+                summary="Function URL",
+                applicable_regime="idle_bursty",
+                expected_f_n_delta_hourly_usd=0.0,
+                expected_v_n_delta_per_req_usd=-1.0e-6,
+                requires=["comp-v0"],
+                conflicts_with=["entry-v0", "entry-alb"],
+                overrides={"entry_kind": "web_function_direct", "auth_carrier": "embedded_jwt_verifier"},
+                seed_ids=["SEED-ENTRY-01", "SEED-COMP-16"],
+            ),
+            DesignSpaceOption(
+                option_id="comp-v0", axis="compute", summary="All Lambda", is_baseline_v0=True, seed_ids=["SEED-COMP-02"]
+            ),
+            DesignSpaceOption(
+                option_id="comp-fg",
+                axis="compute",
+                summary="Core-API Fargate",
+                applicable_regime="steady_high",
+                expected_f_n_delta_hourly_usd=0.079,
+                expected_v_n_delta_per_req_usd=-8.0e-7,
+                conflicts_with=["comp-v0"],
+                overrides={"compute": "ecs_fargate", "service_group": "core-api", "task_memory_mib": 4096},
+                seed_ids=["SEED-COMP-21", "SEED-TUNE-21"],
+            ),
+            DesignSpaceOption(
+                option_id="net-v0", axis="network", summary="No NAT", is_baseline_v0=True, seed_ids=["SEED-ENTRY-16"]
+            ),
+            DesignSpaceOption(
+                option_id="db-v0", axis="data_layer", summary="Fixed RDS", is_baseline_v0=True, seed_ids=["SEED-DATA-01"]
+            ),
+            DesignSpaceOption(
+                option_id="db-ddb",
+                axis="data_layer",
+                summary="DDB overspecified delta",
+                applicable_regime="idle_bursty",
+                expected_f_n_delta_hourly_usd=-0.25,  # exceeds measured_f_n=0.17374 -> must clamp!
+                expected_v_n_delta_per_req_usd=5.6e-7,
+                conflicts_with=["db-v0"],
+                overrides={"db_mode": "dynamodb"},
+                seed_ids=["SEED-DATA-14"],
+            ),
+            DesignSpaceOption(
+                option_id="async-v0", axis="async", summary="SQS ESM", is_baseline_v0=True, seed_ids=["SEED-INTER-16"]
+            ),
+        ],
+    )
+    # Outcome unit is only ~50% of RPS, while exact per_point_cost.L4.included_total_hourly_usd is $0.830969/h
+    v0 = DiagnosticEvalReport(
+        variant_id="v0",
+        stage_tag="tuned",
+        c3_passed=True,
+        all_slo_passed=True,
+        bottleneck_category="list_links",
+        bottleneck_p99_ms=80.0,
+        target_unit_outcome_cost_usd=5.19e-6,  # x 360k would wrongly be $1.87/h!
+        fixed_hourly_cost_usd=0.17374,
+        diagnostic_point="L4",
+        component_attribution={
+            "per_point_cost": {
+                "L4": {
+                    "included_total_hourly_usd": 0.830969,
+                    "component_hourly_usd": {"api_gateway": 0.313, "database": 0.250, "lambda_event": 0.268},
+                }
+            }
+        },
+    )
+    res = recompose_optimal_vectors(ds, v0, plan, mono, wl, base, cal, decomp, reg, target_scenario="bursty")
+    by_vid = {c.variant_id: c for c in res.composed_candidates}
+
+    # Exact L4 total cost used -> v_n = (0.830969 - 0.17374) / 360000 = 1.826e-6 (NOT ~4.7e-6!)
+    assert abs(res.telemetry["measured_v_n_per_req_usd"] - ((0.830969 - 0.17374) / 360_000.0)) < 1e-8
+    assert res.telemetry["cost_shares_by_component"]["api_gateway"] > 0.35
+
+    # Burst picks Function URL + DDB, and clamps ΔF_n at -0.17374 (never negative floor!)
+    burst = by_vid["DA-DSE-BURST"]
+    assert burst.replacement_summary["selected_options_by_axis"]["entry"] == "entry-fnurl"
+    assert burst.expected_f_n_delta_hourly_usd == -0.17374
+
+    # Steady switches lambda_web -> ecs_fargate + alb_target and passes Stage B hard gates with 0 rejections!
+    steady = by_vid["DA-DSE-STEADY"]
+    assert steady.replacement_summary["selected_options_by_axis"]["entry"] == "entry-alb"
+    assert steady.replacement_summary["selected_options_by_axis"]["compute"] == "comp-fg"
+    assert steady.replacement_summary["rejected_trials_before_accept"] == 0
+

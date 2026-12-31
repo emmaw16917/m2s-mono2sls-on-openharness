@@ -166,8 +166,9 @@ def evaluate_entry_topology(
     if entry.entry_kind == "web_function_direct":
         extracted = [opt for opt in chosen_options.values() if opt.extract]
         retained = [opt for opt in chosen_options.values() if not opt.extract]
-        if retained or len(extracted) != 1 or extracted[0].compute != "lambda_web":
-            v.append("[H3/B3] web_function_direct 仅适用于无留存单体且全应用整包迁入单一 Lambda Web Function 的拓扑")
+        externally_routed = [opt for opt in extracted if opt.routing != "no_external_route"]
+        if retained or len(externally_routed) != 1 or externally_routed[0].compute != "lambda_web":
+            v.append("[H3/B3] web_function_direct 仅适用于无留存单体且对外同步流量由单一 Lambda Web Function 承载的拓扑")
 
     if not entry.primary_az_集中:
         v.append("[H1] 必须遵循主 AZ 集中放置原则以规避非必要跨 AZ 流量费与延迟抖动")

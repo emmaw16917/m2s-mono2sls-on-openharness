@@ -130,20 +130,36 @@ def extract_dse_telemetry(
             bn_warm_p99 = row.p99_warm_ms
             break
 
-    # 4. Measured variable cost slope v_n (when L4 RPS and F_n are available)
+    # 4. Measured variable cost slope v_n — V13.3: prefer exact per_point_cost[diag_pt].included_total_hourly_usd
+    # instead of multiplying per-outcome unit cost by total RPS (which inflates by 1 / outcome_share).
     measured_v_n: float | None = None
+    ppc = ca.get("per_point_cost") if isinstance(ca.get("per_point_cost"), dict) else {}
+    pt_cost = ppc.get(diag_pt) or ppc.get("L4")
+    measured_l4_total_hr: float | None = (
+        float(pt_cost["included_total_hourly_usd"])
+        if isinstance(pt_cost, dict) and isinstance(pt_cost.get("included_total_hourly_usd"), (int, float))
+        else None
+    )
     if isinstance(ca.get("measured_v_n_per_req_usd"), (int, float)):
         measured_v_n = float(ca["measured_v_n_per_req_usd"])
     elif cal is not None and v0_report.fixed_hourly_cost_usd is not None:
         r_l4 = float((cal.load_points_rps or {}).get("L4") or 0.0)
         if r_l4 > 0.0:
-            total_hr = float(v0_report.target_unit_outcome_cost_usd) * 3600.0 * r_l4
+            total_hr = (
+                measured_l4_total_hr
+                if measured_l4_total_hr is not None
+                else float(v0_report.target_unit_outcome_cost_usd) * 3600.0 * r_l4
+            )
             measured_v_n = max(0.0, (total_hr - float(v0_report.fixed_hourly_cost_usd)) / (3600.0 * r_l4))
 
     cost_shares: dict[str, float] = {}
     raw_shares = ca.get("cost_shares") or ca.get("cost_shares_by_component")
     if isinstance(raw_shares, dict):
-        cost_shares = {str(k): float(v) for k, v in raw_shares.items() if isinstance(v, (int, float))}
+        cost_shares = {str(k): round(float(v), 4) for k, v in raw_shares.items() if isinstance(v, (int, float))}
+    elif isinstance(pt_cost, dict) and isinstance(pt_cost.get("component_hourly_usd"), dict) and measured_l4_total_hr and measured_l4_total_hr > 0:
+        for k, v in pt_cost["component_hourly_usd"].items():
+            if isinstance(v, (int, float)):
+                cost_shares[str(k)] = round(float(v) / measured_l4_total_hr, 4)
 
     has_online_long = any(
         ep.protocol == "http" and not ep.out_of_band_ops and ep.estimated_max_duration_s > 30.0
@@ -270,10 +286,32 @@ def _apply_vector_to_plan(base_plan: MigrationPlan, chosen: dict[DesignAxis, Des
     comp_opt = chosen.get("compute")
     if comp_opt:
         ov = comp_opt.overrides or {}
-        if ov.get("service_group"):
+        target_compute = str(ov.get("compute") or "").strip()
+        target_group = str(ov.get("service_group") or "").strip()
+        target_unit = str(ov.get("target_unit") or "").strip()
+        if target_compute in ("ecs_fargate", "ecs_express"):
+            # V13.3 Fix #1: Actually switch externally-routed web units (e.g. lambda_web -> ecs_fargate)
+            # and align routing with entry_kind so ALB + Core-API Fargate passes Stage B hard gates!
+            desired_routing = (
+                "alb_target"
+                if plan.entry.entry_kind == "alb_front"
+                else ("apigw_integration" if plan.entry.entry_kind in ("apigw_http_front", "apigw_rest_front") else None)
+            )
+            for uid, u_opt in plan.selected_units.items():
+                if not u_opt.extract:
+                    continue
+                if u_opt.routing != "no_external_route" or u_opt.compute in ("ecs_fargate", "ecs_express", "lambda_web"):
+                    u_opt.compute = target_compute
+                    if target_group:
+                        u_opt.service_group = target_group
+                    if desired_routing and u_opt.routing != "no_external_route":
+                        u_opt.routing = desired_routing
+        elif target_compute == "lambda_event" and target_unit and target_unit in plan.selected_units:
+            plan.selected_units[target_unit].compute = "lambda_event"
+        elif target_group:
             for u_opt in plan.selected_units.values():
                 if u_opt.extract and u_opt.compute in ("ecs_fargate", "ecs_express"):
-                    u_opt.service_group = str(ov["service_group"])
+                    u_opt.service_group = target_group
         if ov.get("drop_rds_proxy"):
             for u_opt in plan.selected_units.values():
                 u_opt.rds_proxy = False
@@ -282,6 +320,18 @@ def _apply_vector_to_plan(base_plan: MigrationPlan, chosen: dict[DesignAxis, Des
             for u_opt in plan.selected_units.values():
                 if u_opt.extract and u_opt.compute in ("ecs_fargate", "ecs_express") and mem_note not in u_opt.rationale:
                     u_opt.rationale += mem_note
+
+    # V13.3: Align web_function_direct (Function URL) validation copy by coalescing externally-routed
+    # lambda_web units onto a single direct entry while keeping no_external_route async workers intact.
+    if plan.entry.entry_kind == "web_function_direct":
+        web_uids = [
+            uid
+            for uid, u_opt in plan.selected_units.items()
+            if u_opt.extract and u_opt.compute == "lambda_web" and u_opt.routing != "no_external_route"
+        ]
+        if web_uids:
+            for extra_uid in web_uids[1:]:
+                plan.selected_units[extra_uid].routing = "no_external_route"
 
     data_opt = chosen.get("data_layer")
     if data_opt:
@@ -329,10 +379,10 @@ def _vector_deltas_deduped(
     regime: str,
     tel: DseTelemetry,
     diag_rps: float,
-) -> tuple[float, float, float]:
-    """Compute (deduped_score, deduped_delta_fn_hr, total_delta_vn_req)."""
+) -> tuple[float, float, float, float]:
+    """Compute (clamped_score, deduped_clamped_delta_fn_hr, total_delta_vn_req, raw_score)."""
     seen_shared: set[str] = set()
-    total_score = 0.0
+    raw_score = 0.0
     total_df = 0.0
     total_dv = 0.0
     for opt in chosen.values():
@@ -341,15 +391,23 @@ def _vector_deltas_deduped(
         dv = float(opt.expected_v_n_delta_per_req_usd)
         if opt.shared_delta_group and opt.shared_delta_hourly_usd is not None:
             if opt.shared_delta_group in seen_shared:
-                # Avoid double-counting the shared delta already attributed to an earlier card
                 sc -= float(opt.shared_delta_hourly_usd)
                 df -= float(opt.shared_delta_hourly_usd)
             else:
                 seen_shared.add(opt.shared_delta_group)
-        total_score += sc
+        raw_score += sc
         total_df += df
         total_dv += dv
-    return total_score, total_df, total_dv
+    # V13.3 Fix #2: Never allow negative fixed-cost floors (clamp ΔF_n >= -measured_f_n_hourly_usd),
+    # while preserving `raw_score` as secondary tie-breaker so genuinely cheaper combos still rank ahead.
+    clamped_score = raw_score
+    if tel.measured_f_n_hourly_usd is not None and tel.measured_f_n_hourly_usd >= 0.0:
+        min_df = -float(tel.measured_f_n_hourly_usd)
+        if total_df < min_df:
+            excess = min_df - total_df
+            total_df = min_df
+            clamped_score += excess
+    return clamped_score, total_df, total_dv, raw_score
 
 
 def _enumerate_best_valid_vector(
@@ -385,17 +443,17 @@ def _enumerate_best_valid_vector(
             capped.append(keep)
         axis_lists = capped
 
-    valid_vectors: list[tuple[float, float, float, dict[DesignAxis, DesignSpaceOption]]] = []
+    valid_vectors: list[tuple[float, float, float, float, dict[DesignAxis, DesignSpaceOption]]] = []
     for combo in product(*axis_lists):
         vec = {axis: opt for axis, opt in zip(present_axes, combo)}
         ok_dep, _ = _check_dependency_constraints(vec)
         if not ok_dep:
             continue
-        sc, df, dv = _vector_deltas_deduped(vec, regime, tel, diag_rps)
-        valid_vectors.append((sc, df, dv, vec))
+        sc, df, dv, raw_sc = _vector_deltas_deduped(vec, regime, tel, diag_rps)
+        valid_vectors.append((sc, raw_sc, df, dv, vec))
 
-    valid_vectors.sort(key=lambda item: (item[0], item[1], tuple(item[3][a].option_id for a in present_axes)))
-    return valid_vectors[:16]
+    valid_vectors.sort(key=lambda item: (item[0], item[1], item[2], tuple(item[4][a].option_id for a in present_axes)))
+    return [(sc, df, dv, vec) for sc, _raw, df, dv, vec in valid_vectors[:16]]
 
 
 def recompose_optimal_vectors(
