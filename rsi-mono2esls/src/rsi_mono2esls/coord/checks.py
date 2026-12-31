@@ -266,6 +266,39 @@ def check_a4_calibration(ws: Path) -> CheckResult:
     missing = sorted(required_pts - set(obj.load_points_rps))
     if missing:
         return CheckResult("check_a4_calibration", False, f"missing load points {missing}", relay=f"缺少负载点：{missing}")
+    # V10.8-FRACTIONS: Enforce canonical slo_relative_load_fractions and forbid BURST inside load_points_rps
+    if "BURST" in obj.load_points_rps:
+        return CheckResult(
+            "check_a4_calibration",
+            False,
+            "[V10.8-FRACTIONS] load_points_rps must not contain BURST (BURST is evaluated separately from L6_15x)",
+            relay="calibration_report.load_points_rps 中禁止包含 BURST 键（BURST 由 bench-sweep 自动基于 L6_15x 派生）；请通过 fit_calibration_tool 重新生成。",
+        )
+    if str(getattr(obj, "calibration_mode", "") or "").strip().lower() == "slo_relative" and float(obj.r_max_rps or 0.0) > 0.0:
+        from rsi_mono2esls.config_loader import load_defaults
+
+        fracs = (load_defaults().get("calibration") or {}).get(
+            "slo_relative_load_fractions",
+            {"L0": 0.0, "L1": 0.10, "L2": 0.40, "L3": 0.65, "L4": 0.85, "L5": 1.00},
+        )
+        mismatched_fracs: list[str] = []
+        for lbl, frac in fracs.items():
+            f = float(frac)
+            expected_rps = 0.0 if f <= 0.0 else round(max(0.1, f * float(obj.r_max_rps)), 3)
+            actual_rps = float(obj.load_points_rps.get(lbl, -1.0))
+            tol = max(0.25, 0.03 * max(expected_rps, 1.0))
+            if abs(actual_rps - expected_rps) > tol:
+                mismatched_fracs.append(f"{lbl}={actual_rps} (expected {expected_rps} = {f}*R_max)")
+        if mismatched_fracs:
+            return CheckResult(
+                "check_a4_calibration",
+                False,
+                f"[V10.8-FRACTIONS] load_points_rps deviates from canonical slo_relative_load_fractions: {mismatched_fracs}",
+                relay=(
+                    f"calibration_mode='slo_relative' 下 load_points_rps 与 config/defaults.yaml 标准比例不符：{mismatched_fracs}。"
+                    "严禁手改 L1..L5 档位（如把 L4 写成 1.0*R_max 或 L5 写成 1.25*R_max），请直接调用 fit_calibration_tool 生成。"
+                ),
+            )
     # V8-OPT-5: Ensure no is_async=True category has max_allowed_async_s=None
     null_async: list[str] = []
     for pt_name, rows in obj.steady_slos_by_point.items():
@@ -407,7 +440,35 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                             f"[V10.4] full_async baseline archive missing async_canary on high-load points: {missing_can}",
                             relay=(
                                 f"full_async 契约下高载/扩容基线点 {missing_can} 缺少 `async_canary` 实测数据。"
-                                "请在 `bench-sweep` 中保留 `--canary-specs storage/workload_profile.json` 覆盖 L1..L6_15x 与 BURST。"
+                                "请在 `bench-sweep` 中保留 `--canary-specs`（支持 `{label}` 模板）覆盖 L1..L6_15x 与 BURST。"
+                            ),
+                        )
+                    # V10.8-CANARY: Reject broken/0% canaries directly at A4 (aligned with V10.7.3 freeze gate)
+                    degraded_can: list[str] = []
+                    for pt_lbl in ("L1", "L2", "L3", "L4", "L5", "L6_15x", "BURST"):
+                        pf = masg_dir / pt_lbl / "point.json"
+                        if not pf.is_file():
+                            continue
+                        try:
+                            pd = json.loads(pf.read_text(encoding="utf-8"))
+                            by_can = (pd.get("async_canary") or {}).get("by_canary") or {}
+                            min_rate = 0.50 if pt_lbl in ("L6_15x", "BURST") else 0.90
+                            for cid, cinfo in by_can.items():
+                                if isinstance(cinfo, dict) and cinfo.get("async_completion_rate") is not None:
+                                    rate = float(cinfo["async_completion_rate"])
+                                    if rate < min_rate:
+                                        degraded_can.append(f"{pt_lbl}.{cid}={rate:.3f}<{min_rate:.2f}")
+                        except Exception:
+                            pass
+                    if degraded_can:
+                        return CheckResult(
+                            "check_a4_calibration",
+                            False,
+                            f"[V10.8-CANARY] full_async baseline archive has degraded/broken canaries: {degraded_can[:6]}",
+                            relay=(
+                                f"eval/masg_baseline 存在损坏或低完成率异步 Canary：{degraded_can[:8]}。"
+                                "请检查是否在 bench-sweep 中误传了静态单点 canary_specs 导致跨点 reset 清空夹具池；"
+                                "请改用 `--canary-specs loadtest/rendered/canary_specs_{label}.json` 配合 `--reset-cmd` 重采。"
                             ),
                         )
     # V10.4: Verify monolith_hourly_fixed_cost_usd matches canonical config/prices_us_east_1.json

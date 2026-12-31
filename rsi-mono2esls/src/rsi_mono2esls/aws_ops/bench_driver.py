@@ -347,8 +347,9 @@ def run_standard_load_point(
     convergence_rel_tol: float | None = None,
     skip_warmup_slices: int = 0,
     min_healthy_instances: int | None = None,
-    scale_wait_timeout_s: float = 360.0,
+    scale_wait_timeout_s: float = 420.0,
     asg_waiter: Callable[[str, int], dict[str, Any]] | None = None,
+    warmup_runner: Callable[[float, float, list[dict[str, Any]]], Any] | None = None,
     burst_baseline_rps: float | None = None,
     burst_canary_duration_s: float | None = None,
     min_samples_per_category: int | None = None,
@@ -398,15 +399,79 @@ def run_standard_load_point(
     if asg_name and cpu_collector is None:
         enable_asg_detailed_monitoring(str(asg_name), region=region)
     if min_healthy_instances is not None and min_healthy_instances > 0 and (asg_name or asg_waiter):
+        # V10.8: On CPU-bound monoliths (Target Tracking 70%), waiting idle BEFORE traffic can never
+        # trigger scale-out. Check immediately; if below min_healthy, drive concurrent warmup traffic
+        # at target_rps while polling until ASG/ALB reaches >= min_healthy and settles!
+        import threading
+
+        def _drive_scale_wait(wait_fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+            should_warmup = (
+                int(min_healthy_instances) >= 2
+                and float(target_rps) > 0.0
+                and bool(active_scenarios)
+                and (warmup_runner is not None or load_runner is None)
+            )
+            if not should_warmup:
+                res = dict(wait_fn())
+                res.setdefault("warmup_traffic_sent", False)
+                res.setdefault("warmup_slices", 0)
+                return res
+
+            stop_ev = threading.Event()
+            slice_counter = [0]
+
+            def _warmup_loop() -> None:
+                while not stop_ev.is_set():
+                    try:
+                        if warmup_runner is not None:
+                            warmup_runner(float(target_rps), 30.0, active_scenarios)
+                        else:
+                            run_in_region_open_loop_load(
+                                run_tag=run_tag,
+                                base_url=base_url,
+                                target_rps=float(target_rps),
+                                duration_s=30.0,
+                                scenarios=active_scenarios,
+                                region=region,
+                                min_samples_for_p99=None,
+                            )
+                        slice_counter[0] += 1
+                    except Exception:
+                        stop_ev.wait(5.0)
+
+            t_warm = threading.Thread(target=_warmup_loop, daemon=True)
+            t_warm.start()
+            try:
+                res = dict(wait_fn())
+            finally:
+                stop_ev.set()
+                t_warm.join(timeout=45.0)
+            res["warmup_traffic_sent"] = True
+            res["warmup_slices"] = slice_counter[0]
+            return res
+
         if asg_waiter is not None:
-            scale_readiness = asg_waiter(asg_name or "", int(min_healthy_instances))
+            scale_readiness = _drive_scale_wait(lambda: asg_waiter(asg_name or "", int(min_healthy_instances)))
         else:
-            scale_readiness = wait_for_asg_healthy(
+            quick = wait_for_asg_healthy(
                 str(asg_name),
                 min_healthy=int(min_healthy_instances),
                 region=region,
-                timeout_s=float(scale_wait_timeout_s),
+                timeout_s=0.0,
             )
+            if quick.get("ok"):
+                quick["warmup_traffic_sent"] = False
+                quick["warmup_slices"] = 0
+                scale_readiness = quick
+            else:
+                scale_readiness = _drive_scale_wait(
+                    lambda: wait_for_asg_healthy(
+                        str(asg_name),
+                        min_healthy=int(min_healthy_instances),
+                        region=region,
+                        timeout_s=float(scale_wait_timeout_s),
+                    )
+                )
 
     def _exec_main_load() -> dict[str, Any]:
         if load_runner is not None:
@@ -570,8 +635,9 @@ def run_bench_sweep(
     convergence_rel_tol: float | None = None,
     skip_warmup_slices: int = 0,
     min_healthy_by_point: dict[str, int] | None = None,
-    scale_wait_timeout_s: float = 360.0,
+    scale_wait_timeout_s: float = 420.0,
     asg_waiter: Callable[[str, int], dict[str, Any]] | None = None,
+    warmup_runner: Callable[[float, float, list[dict[str, Any]]], Any] | None = None,
     burst_canary_duration_s: float | None = None,
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
@@ -663,6 +729,7 @@ def run_bench_sweep(
             min_healthy_instances=(min_healthy_by_point or {}).get(label),
             scale_wait_timeout_s=scale_wait_timeout_s,
             asg_waiter=asg_waiter,
+            warmup_runner=warmup_runner,
             burst_canary_duration_s=burst_canary_duration_s,
             min_samples_per_category=min_samples_per_category,
             canary_specs=canary_specs,

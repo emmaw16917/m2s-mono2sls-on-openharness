@@ -261,6 +261,15 @@ export class MonolithBaselineStack extends cdk.Stack {
       tbl.grantReadWriteData(role);
       createdTables[ts.name] = fullName;
     }
+    if (tableSpecs.length > 0) {
+      // V10.8: Allow monolith startup table discovery (e.g. init_dynamodb() -> ListTables) without AccessDenied
+      role.addToPolicy(
+        new iam.PolicyStatement({
+          actions: ['dynamodb:ListTables'],
+          resources: ['*'],
+        }),
+      );
+    }
 
     // Optional single-AZ managed PostgreSQL (Q1.7 same-tier DB, H1 single primary AZ, 0 NAT Gateway)
     let dbSecretArn = '';
@@ -396,6 +405,8 @@ export class MonolithBaselineStack extends cdk.Stack {
     userData.addCommands(
       'set -euxo pipefail',
       runtimeInstallCmd,
+      // V10.8: Ensure aws CLI is present on AL2023 before secretsmanager/S3 bundle fetch
+      'command -v aws >/dev/null || dnf install -y awscli || true',
       'mkdir -p /opt/monolith /opt/aws/amazon-cloudwatch-agent/etc',
       `cat <<'CWEOF' > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
 ${cwAgentConfig}

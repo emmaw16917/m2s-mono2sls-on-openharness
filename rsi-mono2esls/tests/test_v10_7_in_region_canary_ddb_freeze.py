@@ -229,7 +229,7 @@ def test_v10_7_export_eval_suite_rejects_degraded_or_missing_canaries(tmp_path: 
         if lbl == "L6_15x":
             payload["asg_scale_readiness"] = {"ok": True, "in_service_healthy": 2}
         (pdir / "point.json").write_text(json.dumps(payload), encoding="utf-8")
-    with pytest.raises(ValueError, match="V10.7-FREEZE"):
+    with pytest.raises(ValueError, match="V10\\.7-FREEZE|V10\\.8-CANARY"):
         export_eval_suite(ws, tmp_path / "suite_bad")
 
     # Fix L1 canary to 1.0, and verify L6_15x genuine overload (0.76) is allowed while 0.0 is blocked

@@ -211,6 +211,18 @@ def _cmd_freeze_eval_suite(args: argparse.Namespace) -> int:
     return EXIT_DONE
 
 
+def _resolve_point_file(path_template: str, label: str, ws: Path) -> Path:
+    """V10.8: Resolve a scenario/canary path with optional ``{label}`` placeholder."""
+    rendered = path_template.replace("{label}", label)
+    p = Path(rendered)
+    return p if p.is_absolute() else (ws / p)
+
+
+def _load_canary_specs_file(path: Path) -> list[dict[str, Any]]:
+    raw_c = json.loads(path.read_text(encoding="utf-8"))
+    return raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
+
+
 def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
     from rsi_mono2esls.schemas import CalibrationReport
@@ -218,23 +230,50 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     ws = Path(args.ws).resolve()
     cal_path = ws / "storage" / "calibration_report.json"
     cal = CalibrationReport.model_validate_json(cal_path.read_text(encoding="utf-8")) if cal_path.is_file() else None
-    scenarios = json.loads(Path(args.scenarios).read_text(encoding="utf-8"))
+    scenarios_tpl = str(args.scenarios)
+    has_label_sc = "{label}" in scenarios_tpl
+    scenarios = [] if has_label_sc else json.loads(_resolve_point_file(scenarios_tpl, "", ws).read_text(encoding="utf-8"))
     if args.points:
         points: list[tuple[str, float]] = []
         for item in args.points.split(","):
             lbl, rps = item.split(":", 1)
             points.append((lbl.strip(), float(rps)))
     elif cal is not None:
-        points = [(k, float(v)) for k, v in cal.load_points_rps.items() if k != "L6_20x"]
+        points = [(k, float(v)) for k, v in cal.load_points_rps.items() if k not in ("L6_20x", "BURST")]
         points.append(("BURST", float(cal.load_points_rps.get("L6_15x", cal.r_max_rps * 1.5))))
     else:
         print("Provide --points or ensure storage/calibration_report.json exists", file=sys.stderr)
         return EXIT_ERROR
 
+    canary_tpl = str(getattr(args, "canary_specs", "") or "")
+    has_label_ca = "{label}" in canary_tpl
     canary_specs = None
-    if getattr(args, "canary_specs", ""):
-        raw_c = json.loads(Path(args.canary_specs).read_text(encoding="utf-8"))
-        canary_specs = raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
+    if canary_tpl and not has_label_ca:
+        canary_specs = _load_canary_specs_file(_resolve_point_file(canary_tpl, "", ws))
+
+    # V10.8: Reload per-point scenarios & canary_specs AFTER reset_cmd runs when {label} is used
+    # or when --reset-cmd regenerates fixtures/pools on disk (prevents stale static P40 pools!).
+    render_hook = None
+    if has_label_sc or bool(args.reset_cmd):
+        def _reload_scenarios(lbl: str, _rps: float, _dur: float) -> list[dict[str, Any]]:
+            p = _resolve_point_file(scenarios_tpl, lbl, ws)
+            if p.is_file():
+                return json.loads(p.read_text(encoding="utf-8"))
+            if scenarios:
+                return scenarios
+            raise FileNotFoundError(f"Per-point scenarios file not found after reset for {lbl}: {p}")
+        render_hook = _reload_scenarios
+
+    canary_render_hook = None
+    if canary_tpl and (has_label_ca or bool(args.reset_cmd)):
+        def _reload_canaries(lbl: str, _rps: float, _dur: float) -> list[dict[str, Any]]:
+            p = _resolve_point_file(canary_tpl, lbl, ws)
+            if p.is_file():
+                return _load_canary_specs_file(p)
+            if canary_specs is not None:
+                return canary_specs
+            raise FileNotFoundError(f"Per-point canary specs file not found after reset for {lbl}: {p}")
+        canary_render_hook = _reload_canaries
 
     proto = _resolve_sweep_protocol(args)
     print(
@@ -264,9 +303,11 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         convergence_rel_tol=(float(args.convergence_rel_tol) if getattr(args, "convergence_rel_tol", None) else None),
         skip_warmup_slices=proto["skip_warmup_slices"],
         min_healthy_by_point=min_healthy_map,
-        scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 360.0)),
+        scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 420.0)),
         min_samples_per_category=proto["min_samples"] if proto["min_samples"] > 0 else None,
         canary_specs=canary_specs,
+        canary_render_hook=canary_render_hook,
+        render_hook=render_hook,
         in_region_canary=not bool(getattr(args, "local_canary", False)),
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
@@ -409,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep = sub.add_parser("bench-sweep", help="A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-run multi-point open-loop load sweep")
     p_sweep.add_argument("--ws", required=True)
     p_sweep.add_argument("--base-url", required=True)
-    p_sweep.add_argument("--scenarios", required=True)
+    p_sweep.add_argument("--scenarios", required=True, help="Scenarios JSON path (supports {label} placeholder, reloaded after --reset-cmd)")
     p_sweep.add_argument("--out-dir", required=True)
     p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
     p_sweep.add_argument("--duration-s", type=float, default=60.0)
@@ -421,9 +462,9 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--no-resume", action="store_true", help="Force re-running all points even when matching point.json exists")
     p_sweep.add_argument("--skip-warmup-slices", type=int, default=1, help="V10.2: Discard N initial 60s warmup slices in adaptive mode (default: 1)")
     p_sweep.add_argument("--min-healthy-l6", type=int, default=2, help="V10.2: Wait until ASG/ALB has >= N healthy instances before measuring L6_15x/L6_20x (default: 2)")
-    p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=360.0, help="Max seconds to wait for ASG scale-out readiness")
+    p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=420.0, help="Max seconds to wait for under-load ASG scale-out readiness")
     p_sweep.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
-    p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2: Path to AsyncCanarySpec JSON list or workload_profile.json")
+    p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2/V10.8: AsyncCanarySpec JSON path or workload_profile.json (supports {label} placeholder, reloaded after --reset-cmd)")
     p_sweep.add_argument("--local-canary", action="store_true", help="V10.7: Run async canaries locally instead of in-region Lambda (not recommended)")
     p_sweep.add_argument("--dynamodb-tables", default="", help="V10.7: Comma-separated DynamoDB table names to collect RRU/WRU variable cost")
     p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
