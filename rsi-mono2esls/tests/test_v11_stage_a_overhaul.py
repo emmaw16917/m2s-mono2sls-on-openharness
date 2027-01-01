@@ -1048,3 +1048,564 @@ def test_v11_1_stage_a4_auto_real_cw_keys_strict_rmax_and_masg_refit(tmp_path: P
     over_probes = [p for p in probes if p["target_rps"] > 200.0]
     assert over_probes and all(p["slo_valid"] is False and p["error_rate"] == 0.05 for p in over_probes)
 
+
+def test_v112_burst_never_scaled_out_and_overlap_pipeline() -> None:
+    """V11.2: BURST must never report returned_to_baseline_capacity when peak_instances==1, and
+    overlap_slices=True must pipeline peak slices cleanly until ASG scales out and stabilizes."""
+    scens = [{"category_id": "browse", "weight": 1.0, "method": "GET", "path": "/books"}]
+
+    def _saturated_runner(rps: float, dur: float) -> dict[str, Any]:
+        return {
+            "total_sent": int(rps * dur),
+            "elapsed_s": dur,
+            "achieved_total_rps": rps * 0.70,
+            "window_start_utc": "2027-01-01T00:00:00+00:00",
+            "window_end_utc": "2027-01-01T00:01:00+00:00",
+            "categories": {
+                "browse": {"p50_ms": 5000.0, "p95_ms": 14000.0, "p99_ms": 15000.0, "error_rate": 0.23, "count": 100}
+            },
+        }
+
+    # Case 1: ASG stays stuck at 1 instance -> MUST report never_scaled_out & scaled_out=False
+    res_stuck = run_event_driven_burst_load(
+        run_tag="v112-stuck",
+        base_url="http://example.invalid",
+        baseline_rps=100.0,
+        peak_rps=400.0,
+        scenarios=scens,
+        slice_s=10.0,
+        peak_max_s=30.0,
+        cooldown_max_s=20.0,
+        window_runner=_saturated_runner,
+        capacity_probe=lambda: {"desired": 1, "running": 1, "max_capacity": 4},
+    )
+    assert res_stuck["scaled_out"] is False
+    assert res_stuck["peak_instances"] == 1
+    assert res_stuck["cooldown_stop_reason"] == "never_scaled_out"
+
+    # Case 2: Pipelined overlap_slices=True with live 1->2->1 scale-out
+    cap_state = {"desired": 1, "running": 1, "max_capacity": 4}
+    peak_calls = [0]
+
+    def _scaling_runner(rps: float, dur: float) -> dict[str, Any]:
+        if rps >= 300.0:
+            peak_calls[0] += 1
+            if peak_calls[0] >= 2:
+                cap_state["desired"] = 2
+                cap_state["running"] = 2
+            err = 0.0 if cap_state["running"] >= 2 else 0.15
+            p99 = 120.0 if cap_state["running"] >= 2 else 5000.0
+        else:
+            if peak_calls[0] >= 2:
+                cap_state["desired"] = 1
+                cap_state["running"] = 1
+            err, p99 = 0.0, 50.0
+        return {
+            "total_sent": int(rps * dur),
+            "elapsed_s": dur,
+            "achieved_total_rps": rps,
+            "window_start_utc": "2027-01-01T00:00:00+00:00",
+            "window_end_utc": "2027-01-01T00:01:00+00:00",
+            "categories": {"browse": {"p50_ms": 20.0, "p95_ms": 80.0, "p99_ms": p99, "error_rate": err, "count": 100}},
+        }
+
+    res_ok = run_event_driven_burst_load(
+        run_tag="v112-overlap",
+        base_url="http://example.invalid",
+        baseline_rps=100.0,
+        peak_rps=400.0,
+        scenarios=scens,
+        slice_s=0.15,
+        peak_max_s=1.0,
+        cooldown_max_s=0.6,
+        overlap_slices=True,
+        window_runner=_scaling_runner,
+        capacity_probe=lambda: dict(cap_state),
+    )
+    assert res_ok["overlap_slices"] is True
+    assert res_ok["scaled_out"] is True
+    assert res_ok["peak_instances"] == 2
+    assert res_ok["cooldown_stop_reason"] == "returned_to_baseline_capacity"
+
+
+def test_v112_in_region_lambda_fast_dynamodb_purge_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """V11.2: Verify embedded Lambda purge_dynamodb handler, IAM policy scope, and local fallback."""
+    import io as _io
+    import sys as _sys
+    import types as _types
+    from rsi_mono2esls.aws_ops.in_region_loadgen import _PROBE_CODE, ensure_in_region_probe
+    from rsi_mono2esls.aws_ops.snapshot_reset import fast_purge_dynamodb_tables
+
+    # 1. Execute embedded Lambda `_PROBE_CODE` purge_dynamodb mode against a fake in-memory DynamoDB client
+    store = {
+        "rsi-demo-users": [
+            {"id": {"S": "seed-u1"}, "name": {"S": "Seed"}},
+            {"id": {"S": "dyn-u1"}, "name": {"S": "Tmp1"}},
+            {"id": {"S": "dyn-u2"}, "name": {"S": "Tmp2"}},
+        ],
+        "rsi-demo-orders": [{"orderId": {"S": f"ord-{i}"}, "sk": {"S": "meta"}} for i in range(30)],
+    }
+    key_schemas = {
+        "rsi-demo-users": [{"AttributeName": "id", "KeyType": "HASH"}],
+        "rsi-demo-orders": [
+            {"AttributeName": "orderId", "KeyType": "HASH"},
+            {"AttributeName": "sk", "KeyType": "RANGE"},
+        ],
+    }
+
+    class _FakeDdb:
+        def __init__(self) -> None:
+            self.retried_once = False
+
+        def describe_table(self, TableName: str) -> dict[str, Any]:
+            return {"Table": {"KeySchema": key_schemas[TableName]}}
+
+        def scan(self, TableName: str, **kw: Any) -> dict[str, Any]:
+            seg = int(kw.get("Segment", 0))
+            tot = int(kw.get("TotalSegments", 1))
+            items = [it for idx, it in enumerate(store[TableName]) if idx % tot == seg]
+            return {"Items": items}
+
+        def batch_write_item(self, RequestItems: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
+            unproc: dict[str, list[dict[str, Any]]] = {}
+            for tn, reqs in RequestItems.items():
+                assert len(reqs) <= 25
+                if tn == "rsi-demo-orders" and not self.retried_once and len(reqs) > 1:
+                    self.retried_once = True
+                    unproc[tn] = [reqs[0]]
+                    reqs = reqs[1:]
+                del_keys = [r["DeleteRequest"]["Key"] for r in reqs]
+                store[tn] = [
+                    it for it in store[tn]
+                    if not any(all(it.get(k) == dk.get(k) for k in dk) for dk in del_keys)
+                ]
+            return {"UnprocessedItems": unproc}
+
+    fake_ddb = _FakeDdb()
+    fake_boto3 = _types.ModuleType("boto3")
+    fake_boto3.client = lambda svc, **_kw: fake_ddb  # type: ignore[attr-defined]
+    monkeypatch.setitem(_sys.modules, "boto3", fake_boto3)
+
+    ns: dict[str, Any] = {}
+    exec(compile(_PROBE_CODE, "<probe>", "exec"), ns)
+    purge_out = ns["handler"](
+        {
+            "mode": "purge_dynamodb",
+            "region": "us-east-1",
+            "tables": [
+                {"table_name": "rsi-demo-users", "preserve_key_prefixes": ["seed-"], "scan_segments": 2},
+                {"table_name": "rsi-demo-orders", "scan_segments": 2},
+            ],
+        },
+        None,
+    )
+    assert purge_out["ok"] is True
+    assert purge_out["execution_location"] == "in_region_lambda"
+    assert purge_out["tables"]["rsi-demo-users"]["deleted"] == 2
+    assert purge_out["tables"]["rsi-demo-users"]["preserved"] == 1
+    assert purge_out["tables"]["rsi-demo-orders"]["deleted"] == 30
+    assert len(store["rsi-demo-users"]) == 1 and store["rsi-demo-users"][0]["id"]["S"] == "seed-u1"
+    assert len(store["rsi-demo-orders"]) == 0
+
+    # 2. Verify ensure_in_region_probe attaches rsi-* scoped inline policy
+    policies_put: list[dict[str, Any]] = []
+
+    class _FakeIam:
+        def get_role(self, RoleName: str) -> dict[str, Any]:
+            return {"Role": {"Arn": f"arn:aws:iam::000000000000:role/{RoleName}"}}
+
+        def put_role_policy(self, **kw: Any) -> None:
+            policies_put.append(kw)
+
+    class _FakeLam:
+        def get_function(self, FunctionName: str) -> dict[str, Any]:
+            raise RuntimeError("ResourceNotFoundException")
+
+        def create_function(self, **_kw: Any) -> None:
+            return None
+
+        def get_waiter(self, _name: str) -> Any:
+            return type("W", (), {"wait": lambda self, **_k: None})()
+
+    fn = ensure_in_region_probe("v112-test", lambda_client=_FakeLam(), iam_client=_FakeIam())
+    assert fn == "rsi-loadprobe-v112-test"
+    assert len(policies_put) == 1
+    pdoc = json.loads(policies_put[0]["PolicyDocument"])
+    assert pdoc["Statement"][0]["Resource"] == "arn:aws:dynamodb:*:*:table/rsi-*"
+
+    # 3. Verify fast_purge_dynamodb_tables invokes Lambda first and falls back locally on Lambda failure
+    class _OkLambda:
+        def invoke(self, FunctionName: str, Payload: bytes) -> dict[str, Any]:
+            ev = json.loads(Payload.decode("utf-8"))
+            assert ev["mode"] == "purge_dynamodb"
+            return {"Payload": _io.BytesIO(json.dumps({"ok": True, "execution_location": "in_region_lambda", "total_deleted": 7, "tables": {}}).encode("utf-8"))}
+
+    ok_res = fast_purge_dynamodb_tables(["rsi-demo-orders"], run_tag="v112-test", lambda_client=_OkLambda())
+    assert ok_res["ok"] is True and ok_res["execution_location"] == "in_region_lambda" and ok_res["total_deleted"] == 7
+
+    # Fallback when local client supplied
+    store["rsi-demo-users"] = [{"id": {"S": "seed-u1"}}, {"id": {"S": "tmp-u9"}}]
+    fb_res = fast_purge_dynamodb_tables(
+        [{"table_name": "rsi-demo-users", "preserve_key_prefixes": ["seed-"]}],
+        prefer_in_region_lambda=False,
+        dynamodb_client=fake_ddb,
+    )
+    assert fb_res["ok"] is True and fb_res["execution_location"] == "local_fallback"
+    assert fb_res["tables"]["rsi-demo-users"]["deleted"] == 1
+    assert fb_res["tables"]["rsi-demo-users"]["preserved"] == 1
+
+
+def test_v112_confirm_rmax_backoff_no_fake_mem_and_pollution_gates(tmp_path: Path) -> None:
+    """V11.2: CONFIRM_RMAX failure steps back to 0.90x (never halves to 50%), init_cal avoids [0.55] fake mem,
+    baseline_cdk uses 10s/2x ALB health check, and check_a4_calibration blocks BURST never_scaled_out & 4xx pollution."""
+    from rsi_mono2esls.aws_ops.bench_driver import detect_fixture_pollution
+    from rsi_mono2esls.aws_ops.stage_a_accel import poll_stage_a4_auto_status
+    from rsi_mono2esls.coord.workers import WorkerJob, worker_settings
+    from rsi_mono2esls.schemas import BusinessFlowSpec, RequestCategorySpec
+
+    # 0. worker_settings includes always_allowed (`eval/tmp/**`) in OpenHarness writable_paths
+    job = WorkerJob(
+        task_id="A2", attempt=1, role="rsi-workload", ws=tmp_path, coord_dir=tmp_path / "coord",
+        system_prompt="p", prompt="p", scope=("loadtest/**",), max_turns=10, timeout_s=60.0,
+        always_allowed=("eval/tmp/**",),
+    )
+    w_paths = worker_settings(job, [])["permission"]["writable_paths"]
+    assert any("eval/tmp/*" in p.replace("\\", "/") for p in w_paths)
+
+    # 1. Baseline CDK fast ALB health check + evergreen Postgres 16 (not retired 16.4)
+    bs = BaselineSpec(
+        region="us-east-1", primary_az="us-east-1a", secondary_subnet_az="us-east-1b",
+        instance_type="m7g.large", instance_vcpu=2, instance_memory_gb=8.0, arm64_used=True,
+        db_engine="dynamodb", db_instance_class="on-demand", asg_min_capacity=1, asg_target_utilization_pct=70.0,
+    )
+    generate_baseline_cdk_project(tmp_path / "cdk_v112", bs, run_tag="v112", app_id="book", runtime="nodejs", postgres_mode="rds")
+    stack_ts = (tmp_path / "cdk_v112" / "lib" / "baseline-stack.ts").read_text(encoding="utf-8")
+    assert "interval: cdk.Duration.seconds(10)" in stack_ts
+    assert "healthyThresholdCount: 2" in stack_ts
+    assert "'16.4'" not in stack_ts
+    cdk_ctx = json.loads((tmp_path / "cdk_v112" / "cdk.json").read_text(encoding="utf-8"))["context"]
+    assert cdk_ctx["dbEngineVersion"] == "16"
+
+    # 2. CONFIRM_RMAX fails at 320 rps -> steps back to 0.90x (288 rps) instead of halving to 160!
+    ws = tmp_path / "ws_backoff"
+    for d in ("storage", "storage/stage_reports", "baseline_infra", "loadtest", "eval/masg_baseline"):
+        (ws / d).mkdir(parents=True, exist_ok=True)
+    wl = WorkloadProfile(
+        app_id="ec",
+        categories=[
+            RequestCategorySpec(category_id="browse", weight=1.0, critical_path=True, is_async=False, endpoints=["GET /p"]),
+        ],
+        business_outcome_unit="order",
+        outcomes_per_request_mix=1.0,
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="order", request_categories=["browse"])],
+        reference_traffic_pattern="steady",
+        mix_source="synthesized_core_flow",
+        frozen=True,
+    )
+    (ws / "storage" / "workload_profile.json").write_text(wl.model_dump_json(), encoding="utf-8")
+    (ws / "storage" / "baseline_spec.json").write_text(bs.model_dump_json(), encoding="utf-8")
+    (ws / "baseline_infra" / "cdk_outputs.json").write_text(
+        json.dumps({"rsi-ec": {"AlbUrl": "http://example.invalid", "AsgName": "ec-asg", "CwNamespace": "RSI/Baseline"}}),
+        encoding="utf-8",
+    )
+    (ws / "loadtest" / "scenarios.json").write_text(
+        json.dumps([{"category_id": "browse", "weight": 1.0, "method": "GET", "path": "/p"}]),
+        encoding="utf-8",
+    )
+
+    last_lbl = [""]
+    last_rps = [40.0]
+
+    def _mock_load(lbl: str, rps: float, dur_s: float, _scens: list[dict[str, Any]]) -> dict[str, Any]:
+        last_lbl[0] = lbl
+        last_rps[0] = rps
+        # Probes pass up to 320, fail at >320; CONFIRM_RMAX fails at 320 but succeeds at 0.90x backoff (288)!
+        over = (lbl.startswith("PROBE_") and rps > 320.0) or (lbl == "CONFIRM_RMAX")
+        return {
+            "mode": "event_driven_burst" if lbl == "BURST" else "adaptive_steady",
+            "target_rps": rps,
+            "achieved_total_rps": rps * (0.85 if over else 1.0),
+            "total_sent": max(1, int(rps * dur_s)),
+            "window_start_utc": "2027-01-01T00:00:00+00:00",
+            "window_end_utc": "2027-01-01T00:01:00+00:00",
+            "initial_instances": 1,
+            "peak_instances": 2 if lbl == "BURST" else 1,
+            "end_instances": 1,
+            "cooldown_stop_reason": "returned_to_baseline_capacity" if lbl == "BURST" else "",
+            "categories": {
+                "browse": {
+                    "p50_ms": 15.0,
+                    "p95_ms": 40.0,
+                    "p99_ms": 2500.0 if over else 80.0,
+                    "error_rate": 0.05 if over else 0.0,
+                    "errors": 5 if over else 0,
+                    "count": 100,
+                    "throughput_rps": rps * (0.85 if over else 1.0),
+                }
+            },
+        }
+
+    # Simulate empty CWAgent memory on short PROBE_* steps and real 0.95 memory on CONFIRM_RMAX / L1..L5!
+    def _mock_mem(**_kw: Any) -> dict[str, Any]:
+        if last_lbl[0].startswith("PROBE_"):
+            return {"mem_free_ratio_1m": []}
+        return {"mem_free_ratio_1m": [0.95]}
+
+    a4_res = run_stage_a4_auto(
+        ws,
+        start_rps=80.0,
+        max_probe_steps=6,
+        skip_golden=True,
+        overlap_cw=True,
+        asg_pin_fn=lambda a, mn, mx, ds: {"asg": a, "min": mn, "max": mx, "desired": ds},
+        load_probe_fn=_mock_load,
+        cpu_collector=lambda **_kw: {"cpu_avg_1m_pct": [round(3.0 + 0.18 * last_rps[0], 2)]},
+        mem_collector=_mock_mem,
+    )
+    assert a4_res["ok"] is True, a4_res
+    # Backoff landed near 0.90 * 320 = 288 (NOT halved to 160!)
+    assert a4_res["r_max_rps"] >= 270.0
+    cal = json.loads((ws / "storage" / "calibration_report.json").read_text(encoding="utf-8"))
+    assert cal["min_observed_memory_headroom"] == 0.95
+    probes_doc = json.loads((ws / "eval" / "masg_baseline" / "_rmax_probes.json").read_text(encoding="utf-8"))
+    assert probes_doc["confirm_passed"] is True
+    assert len(probes_doc["confirm_attempts"]) == 2
+    assert probes_doc["confirm_attempts"][1]["label"] == "CONFIRM_RMAX_BACKOFF_1"
+
+    st = poll_stage_a4_auto_status(ws)
+    assert st["phase"] == "completed" and st["result"]["ok"] is True
+
+    # 3. Fixture pollution detector: flags 4xx collapse, ignores 5xx saturation
+    clean_l4 = {"label": "L4", "load": {"categories": {"order_mutate": {"count": 100, "error_rate": 0.0}, "pkg_adv": {"count": 100, "error_rate": 0.0}}}}
+    polluted_l6 = {
+        "label": "L6_15x",
+        "load": {
+            "categories": {
+                "order_mutate": {"count": 100, "error_rate": 1.0, "error_status_counts": {"404": 100}},
+                "pkg_adv": {"count": 100, "error_rate": 0.78, "error_status_counts": {"400": 78}},
+            }
+        },
+    }
+    sat_l6 = {
+        "label": "L6_15x",
+        "load": {
+            "categories": {
+                "order_mutate": {"count": 100, "error_rate": 0.50, "error_status_counts": {"502": 30, "503": 20}},
+                "pkg_adv": {"count": 100, "error_rate": 0.40, "error_status_counts": {"503": 40}},
+            }
+        },
+    }
+    assert detect_fixture_pollution(polluted_l6, {"L4": clean_l4}) is not None
+    assert detect_fixture_pollution(sat_l6, {"L4": clean_l4}) is None
+
+    # 4. check_a4_calibration blocks [V11.2-BURST-NOSCALE] and [V11.2-FIXTURE-POLLUTION]
+    burst_p = ws / "eval" / "masg_baseline" / "BURST" / "point.json"
+    bd = json.loads(burst_p.read_text(encoding="utf-8"))
+    bd["load"]["peak_instances"] = 1
+    bd["load"]["cooldown_stop_reason"] = "never_scaled_out"
+    burst_p.write_text(json.dumps(bd), encoding="utf-8")
+    chk_ns = check_a4_calibration(ws)
+    assert not chk_ns.ok and "V11.2-BURST-NOSCALE" in chk_ns.summary
+
+    # Restore BURST, inject 4xx pollution into L6_15x -> must block [V11.2-FIXTURE-POLLUTION]
+    bd["load"]["peak_instances"] = 2
+    bd["load"]["cooldown_stop_reason"] = "returned_to_baseline_capacity"
+    burst_p.write_text(json.dumps(bd), encoding="utf-8")
+    l6_p = ws / "eval" / "masg_baseline" / "L6_15x" / "point.json"
+    l6d = json.loads(l6_p.read_text(encoding="utf-8"))
+    l6d["load"]["categories"] = polluted_l6["load"]["categories"]
+    l6d["fixture_pollution_warning"] = "[V11.2-FIXTURE-POLLUTION] L6_15x polluted"
+    l6_p.write_text(json.dumps(l6d), encoding="utf-8")
+    chk_pol = check_a4_calibration(ws)
+    assert not chk_pol.ok and "V11.2-FIXTURE-POLLUTION" in chk_pol.summary
+
+
+def test_v113_cross_baseline_fairness_gsi_proration_calib_and_a2_gates(tmp_path: Path) -> None:
+    """V11.3: Verify DynamoDB GSI + exact bucket proration, ALB LCU collection, adaptive CPU trimming & L0 SLO anchor,
+    A2 static gates (.item_count, permanent false-positive canary, unused auth_adapter), and evaluate_baseline fairness."""
+    from datetime import datetime, timezone
+    from rsi_mono2esls.aws_ops.bench_driver import collect_alb_lcu_usage, collect_dynamodb_consumed_capacity
+    from rsi_mono2esls.metrics.calibration import trim_steady_series
+    from rsi_mono2esls.schemas import AsyncCanarySpec, BusinessFlowSpec, RequestCategorySpec
+
+    # 1. DynamoDB collector includes GSIs AND prorates boundary 1-min buckets strictly to [start_utc, end_utc]
+    class _FakeCw:
+        def __init__(self) -> None:
+            self.queries: list[dict[str, Any]] = []
+
+        def get_metric_statistics(self, **kw: Any) -> dict[str, Any]:
+            self.queries.append(kw)
+            t0 = datetime(2027, 1, 1, 10, 0, 0, tzinfo=timezone.utc)
+            t1 = datetime(2027, 1, 1, 10, 1, 0, tzinfo=timezone.utc)
+            if kw["Namespace"] == "AWS/ApplicationELB":
+                # 12.0 LCUs average over 10:00-10:01 (30s overlap) + 10:01-10:02 (30s overlap) -> 12 LCU-min = 0.2 LCU-hr
+                return {"Datapoints": [{"Timestamp": t0, "Average": 12.0}, {"Timestamp": t1, "Average": 12.0}]}
+            is_gsi = any(d["Name"] == "GlobalSecondaryIndexName" for d in kw["Dimensions"])
+            val = 200.0 if is_gsi else 1000.0
+            # Window is 10:00:30 .. 10:01:30 -> 50% overlap on t0 + 50% overlap on t1 => exact 1.0x val
+            return {"Datapoints": [{"Timestamp": t0, "Sum": val}, {"Timestamp": t1, "Sum": val}]}
+
+    class _FakeDdbMeta:
+        def describe_table(self, TableName: str) -> dict[str, Any]:
+            return {"Table": {"GlobalSecondaryIndexes": [{"IndexName": "category-index"}]}}
+
+    cw = _FakeCw()
+    ddb_res = collect_dynamodb_consumed_capacity(
+        table_names=["rsi-book-Books"],
+        start_utc="2027-01-01T10:00:30+00:00",
+        end_utc="2027-01-01T10:01:30+00:00",
+        total_sent=1000,
+        cw_client=cw,
+        ddb_client=_FakeDdbMeta(),
+    )
+    assert ddb_res["prorated"] is True
+    assert ddb_res["gsis"]["rsi-book-Books"] == ["category-index"]
+    # Base (50%*1000 + 50%*1000 = 1000) + GSI (50%*200 + 50%*200 = 200) = 1200 RRU and 1200 WRU
+    assert ddb_res["total_rru"] == 1200.0
+    assert ddb_res["total_wru"] == 1200.0
+
+    alb_res = collect_alb_lcu_usage(
+        alb_dimensions=["arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/my-alb/abc123"],
+        start_utc="2027-01-01T10:00:30+00:00",
+        end_utc="2027-01-01T10:01:30+00:00",
+        total_sent=1000,
+        cw_client=cw,
+    )
+    assert abs(alb_res["total_lcu_hours"] - 0.2) < 1e-6
+    assert alb_res["alb_lcu_var_cost_usd"] > 0.0
+
+    # 2. Calibration: 6-bucket already-trimmed adaptive series keeps its peak (not double-trimmed!), L0 anchors to L1 (not L5!)
+    assert trim_steady_series([42.5, 71.9, 50.1, 52.6, 63.8, 63.3]) == [42.5, 71.9, 50.1, 52.6, 63.8, 63.3]
+    assert len(trim_steady_series([10.0, 20.0, 50.0, 52.0, 51.0, 53.0, 50.0, 49.0, 15.0])) == 6
+
+    wl = WorkloadProfile(
+        app_id="book",
+        categories=[RequestCategorySpec(category_id="browse", weight=1.0, critical_path=True, is_async=False, endpoints=["GET /b"])],
+        business_outcome_unit="order",
+        outcomes_per_request_mix=1.0,
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="order", request_categories=["browse"])],
+        reference_traffic_pattern="steady",
+        mix_source="synthesized_core_flow",
+        frozen=True,
+    )
+    steps = [
+        StepObservation(target_rps=40.0, achieved_rps=40.0, cpu_1m_pct=[8.0, 7.5, 6.5], mem_free_ratio_1m=[0.94], category_p99_ms={"browse": 30.0}),
+        StepObservation(target_rps=400.0, achieved_rps=398.6, cpu_1m_pct=[42.6, 71.9, 50.1, 52.6, 63.8, 63.4], mem_free_ratio_1m=[0.94], category_p99_ms={"browse": 450.0}),
+    ]
+    cal = fit_calibration(
+        steps, wl, 0.1041,
+        masg_p99_by_point={"L1": {"browse": 30.0}, "L5": {"browse": 450.0}},
+        calibration_mode="slo_relative",
+    )
+    assert cal.steady_slos_by_point["L0"][0].ref_p99_ms == 30.0  # Anchored to L1, NOT L5=450!
+    assert cal.bottleneck_util_at_rmax_pct >= 57.0  # Peak 71.9 wasn't discarded!
+
+    # 3. A2 static gates catch .item_count, permanent false-positive canary, and unused auth_adapter.py
+    ws = tmp_path / "ws_a2_v113"
+    for d in ("storage", "loadtest", "tests/functional"):
+        (ws / d).mkdir(parents=True, exist_ok=True)
+    wl_fp = WorkloadProfile(
+        app_id="book",
+        categories=[RequestCategorySpec(category_id="checkout", weight=1.0, critical_path=True, is_async=True, async_kind="monolith_async", endpoints=["POST /orders"])],
+        business_outcome_unit="order",
+        outcomes_per_request_mix=1.0,
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="order", request_categories=["checkout"])],
+        async_canary_specs=[
+            AsyncCanarySpec(
+                canary_id="CANARY-BS",
+                category_id="checkout",
+                async_kind="monolith_async",
+                trigger_method="POST",
+                trigger_path="/orders",
+                poll_path_template="/bestsellers",
+                expect_json_contains_id=True,
+                trigger_pool=[
+                    {"extracted_id": "book-001", "book_id": "book-001"},
+                    {"extracted_id": "book-001", "book_id": "book-001"},
+                    {"extracted_id": "book-001", "book_id": "book-001"},
+                ],
+            )
+        ],
+        reference_traffic_pattern="steady",
+        mix_source="synthesized_core_flow",
+        frozen=True,
+    )
+    (ws / "storage" / "workload_profile.json").write_text(wl_fp.model_dump_json(), encoding="utf-8")
+    (ws / "loadtest" / "prepare_point.py").write_text(
+        "# --base-url --label --target-rps --duration --out-dir --skip-reset\n"
+        "def ensure(table):\n    if table.item_count < 100:\n        pass\n",
+        encoding="utf-8",
+    )
+    chk_ic = check_a2_workload(ws)
+    assert not chk_ic.ok and "V11.3-A2-ITEMCOUNT" in chk_ic.summary
+
+    # Fix item_count -> should now trigger V11.3-A2-CANARY-FP
+    (ws / "loadtest" / "prepare_point.py").write_text(
+        "# --base-url --label --target-rps --duration --out-dir --skip-reset\npass\n",
+        encoding="utf-8",
+    )
+    chk_fp = check_a2_workload(ws)
+    assert not chk_fp.ok and "V11.3-A2-CANARY-FP" in chk_fp.summary
+
+    # Fix canary to expect_numeric_delta=True + add unused auth_adapter.py -> should trigger V11.3-A2-AUTH-ADAPTER
+    wl_ok = wl_fp.model_copy(
+        update={
+            "async_canary_specs": [
+                AsyncCanarySpec(
+                    canary_id="CANARY-BS",
+                    category_id="checkout",
+                    async_kind="monolith_async",
+                    trigger_method="POST",
+                    trigger_path="/orders",
+                    poll_path_template="/bestsellers",
+                    expect_numeric_delta=True,
+                    expect_json_path="count",
+                    trigger_pool=[{"book_id": "book-cold-1"}, {"book_id": "book-cold-2"}],
+                )
+            ]
+        }
+    )
+    (ws / "storage" / "workload_profile.json").write_text(wl_ok.model_dump_json(), encoding="utf-8")
+    (ws / "tests" / "functional" / "auth_adapter.py").write_text("class AuthAdapter: pass\n", encoding="utf-8")
+    (ws / "tests" / "functional" / "run_tests.py").write_text("print('no adapter used')\n", encoding="utf-8")
+    chk_aa = check_a2_workload(ws)
+    assert not chk_aa.ok and "V11.3-A2-AUTH-ADAPTER" in chk_aa.summary
+
+    # Wire AuthAdapter -> check_a2_workload passes!
+    (ws / "tests" / "functional" / "run_tests.py").write_text("from auth_adapter import AuthAdapter\n", encoding="utf-8")
+    assert check_a2_workload(ws).ok
+
+    # 4. Verify evaluate_baseline.py V11.3 fairness (active_elapsed_s variable cost + JSON functional gate + no hardcoded --pool-size 24)
+    import importlib.util as _ilu
+    import inspect as _insp
+
+    eb_path = Path(__file__).resolve().parents[2] / "benchmarks" / "scripts" / "evaluate_baseline.py"
+    if eb_path.is_file():
+        spec = _ilu.spec_from_file_location("v113_eval_baseline", eb_path)
+        assert spec and spec.loader
+        eb = _ilu.module_from_spec(spec)
+        spec.loader.exec_module(eb)
+        # No hardcoded pool_size=24 default; skip_reset defaults to False
+        sig_prep = _insp.signature(eb.prepare_point_in_sandbox)
+        assert sig_prep.parameters["pool_size"].default is None
+        sig_eval = _insp.signature(eb.evaluate_deployment)
+        assert sig_eval.parameters["skip_reset"].default is False
+        # Functional gate reads --json-out report cleanly
+        ref_r = tmp_path / "eb_ref"
+        (ref_r / "tests" / "functional").mkdir(parents=True)
+        (ref_r / "tests" / "functional" / "run_tests.py").write_text(
+            "import argparse, json\n"
+            "ap = argparse.ArgumentParser()\n"
+            "ap.add_argument('--base-url'); ap.add_argument('--json-out'); ap.add_argument('--coverage-out')\n"
+            "a = ap.parse_args()\n"
+            "open(a.json_out, 'w').write(json.dumps({'passed': 42, 'failed': 0, 'total': 42, 'tiers': {'L-Core': {'pass': 20, 'fail': 0, 'skip': 0}}}))\n"
+            "print('passed=42 failed=0')\n",
+            encoding="utf-8",
+        )
+        fg = eb.run_functional_gate(ref_r, "http://example.invalid", tmp_path / "eb_out")
+        assert fg["passed"] is True and fg["passed_count"] == 42 and fg["total_count"] == 42
+        assert fg["tiers"]["L-Core"]["pass"] == 20
+
+
+
+

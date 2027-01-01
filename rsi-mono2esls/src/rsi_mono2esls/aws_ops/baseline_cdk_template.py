@@ -117,7 +117,7 @@ def generate_baseline_cdk_project(
     postgres_mode: str = "none",
     db_name: str = "appdb",
     db_username: str = "appadmin",
-    db_engine_version: str = "16.4",
+    db_engine_version: str = "16",
     db_allocated_storage_gb: int = 20,
     monolith_dir: str = "",
     cw_namespace: str = "RSI/Baseline",
@@ -292,7 +292,7 @@ export class MonolithBaselineStack extends cdk.Stack {
     const dbInstanceTypeBare = String(this.node.tryGetContext('dbInstanceTypeBare') ?? 'r6g.large');
     const dbName = String(this.node.tryGetContext('dbName') ?? 'appdb');
     const dbUsername = String(this.node.tryGetContext('dbUsername') ?? 'appadmin');
-    const dbEngineVersion = String(this.node.tryGetContext('dbEngineVersion') ?? '16.4');
+    const dbEngineVersion = String(this.node.tryGetContext('dbEngineVersion') ?? '16');
     const dbAllocatedStorageGb = Number(this.node.tryGetContext('dbAllocatedStorageGb') ?? 20);
     const cwNamespace = String(this.node.tryGetContext('cwNamespace') ?? 'RSI/Baseline');
     const bundleKey = String(this.node.tryGetContext('bundleKey') ?? 'monolith-bundle.zip');
@@ -401,9 +401,10 @@ export class MonolithBaselineStack extends cdk.Stack {
         rdsInstanceId = db.instanceIdentifier;
       } else {
         const major = dbEngineVersion.split('.')[0] || '16';
+        const auroraVersion = dbEngineVersion.includes('.') ? dbEngineVersion : `${major}.8`;
         const cluster = new rds.DatabaseCluster(this, 'AuroraPostgresDb', {
           engine: rds.DatabaseClusterEngine.auroraPostgres({
-            version: rds.AuroraPostgresEngineVersion.of(dbEngineVersion, major),
+            version: rds.AuroraPostgresEngineVersion.of(auroraVersion, major),
           }),
           writer: rds.ClusterInstance.provisioned('Writer', {
             instanceType: new ec2.InstanceType(dbInstanceTypeBare),
@@ -680,10 +681,18 @@ EOF`,
       port: appPort,
       protocol: elbv2.ApplicationProtocol.HTTP,
       targets: [asg],
-      healthCheck: { path: healthPath, interval: cdk.Duration.seconds(20), healthyHttpCodes: '200' },
+      healthCheck: {
+        path: healthPath,
+        interval: cdk.Duration.seconds(10),
+        timeout: cdk.Duration.seconds(5),
+        healthyThresholdCount: 2,
+        unhealthyThresholdCount: 3,
+        healthyHttpCodes: '200',
+      },
     });
 
     new cdk.CfnOutput(this, 'AlbUrl', { value: `http://${alb.loadBalancerDnsName}` });
+    new cdk.CfnOutput(this, 'AlbFullName', { value: alb.loadBalancerFullName });
     new cdk.CfnOutput(this, 'AsgName', { value: asg.autoScalingGroupName });
     new cdk.CfnOutput(this, 'ArtifactBucketName', { value: artifactBucket.bucketName });
     new cdk.CfnOutput(this, 'CwNamespace', { value: cwNamespace });

@@ -396,6 +396,7 @@ def _cmd_verify_a3_all(args: argparse.Namespace) -> int:
         health_path=args.health_path,
         cw_namespace=args.cw_namespace,
         run_functional_smoke=not bool(args.skip_smoke),
+        smoke_timeout_s=float(getattr(args, "smoke_timeout_s", 600.0)),
         install_cdk_deps_if_missing=bool(args.install_cdk_deps),
         health_timeout_s=float(args.health_timeout_s),
     )
@@ -404,7 +405,40 @@ def _cmd_verify_a3_all(args: argparse.Namespace) -> int:
 
 
 def _cmd_stage_a4_auto(args: argparse.Namespace) -> int:
-    from rsi_mono2esls.aws_ops.stage_a_accel import run_stage_a4_auto
+    from rsi_mono2esls.aws_ops.stage_a_accel import run_stage_a4_auto, start_stage_a4_auto_background
+
+    if bool(getattr(args, "detach", False)):
+        fwd: list[str] = ["--ws", str(Path(args.ws).resolve())]
+        for flag, attr in (
+            ("--base-url", "base_url"),
+            ("--asg-name", "asg_name"),
+            ("--rds-instance-id", "rds_instance_id"),
+            ("--cw-namespace", "cw_namespace"),
+            ("--dynamodb-tables", "dynamodb_tables"),
+            ("--scenarios", "scenarios"),
+            ("--canary-specs", "canary_specs"),
+            ("--reset-cmd", "reset_cmd"),
+            ("--region", "region"),
+        ):
+            val = getattr(args, attr, "")
+            if val:
+                fwd.extend([flag, str(val)])
+        fwd.extend([
+            "--start-rps", str(float(args.start_rps)),
+            "--max-probe-steps", str(int(args.max_probe_steps)),
+            "--probe-duration-s", str(float(args.probe_duration_s)),
+            "--confirm-duration-s", str(float(args.confirm_duration_s)),
+            "--reset-timeout-s", str(max(600.0, float(getattr(args, "reset_timeout_s", 900.0)))),
+        ])
+        if bool(args.skip_golden):
+            fwd.append("--skip-golden")
+        if bool(args.destroy_on_success):
+            fwd.append("--destroy-on-success")
+        if bool(args.no_overlap_cw):
+            fwd.append("--no-overlap-cw")
+        res = start_stage_a4_auto_background(Path(args.ws), fwd)
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return EXIT_DONE
 
     ddb_list = [t.strip() for t in str(args.dynamodb_tables or "").split(",") if t.strip()] or None
     res = run_stage_a4_auto(
@@ -422,10 +456,32 @@ def _cmd_stage_a4_auto(args: argparse.Namespace) -> int:
         max_probe_steps=int(args.max_probe_steps),
         probe_duration_s=float(args.probe_duration_s),
         confirm_duration_s=float(args.confirm_duration_s),
-        reset_timeout_s=float(getattr(args, "reset_timeout_s", 900.0)),
+        reset_timeout_s=max(600.0, float(getattr(args, "reset_timeout_s", 900.0))),
         skip_golden=bool(args.skip_golden),
         destroy_on_success=bool(args.destroy_on_success),
         overlap_cw=not bool(args.no_overlap_cw),
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return EXIT_DONE if res.get("ok") else EXIT_ERROR
+
+
+def _cmd_stage_a4_status(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.stage_a_accel import poll_stage_a4_auto_status
+
+    res = poll_stage_a4_auto_status(Path(args.ws), tail_lines=int(args.tail_lines))
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return EXIT_DONE
+
+
+def _cmd_purge_ddb_tables(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.snapshot_reset import fast_purge_dynamodb_tables
+
+    tables = [t.strip() for t in str(args.tables or "").split(",") if t.strip()]
+    res = fast_purge_dynamodb_tables(
+        tables,
+        run_tag=str(args.run_tag or ""),
+        region=str(args.region or "us-east-1"),
+        prefer_in_region_lambda=not bool(args.local),
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return EXIT_DONE if res.get("ok") else EXIT_ERROR
@@ -543,7 +599,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bcdk.add_argument("--postgres-mode", default="none", choices=("none", "rds", "aurora"), help="Provision single-AZ managed PostgreSQL (Q1.7/H1)")
     p_bcdk.add_argument("--db-name", default="appdb")
     p_bcdk.add_argument("--db-user", default="appadmin")
-    p_bcdk.add_argument("--db-engine-version", default="16.4")
+    p_bcdk.add_argument("--db-engine-version", default="16")
     p_bcdk.add_argument("--monolith-dir", default="")
     p_bcdk.add_argument("--cw-namespace", default="RSI/Baseline")
     p_bcdk.add_argument("--tables-json", default="")
@@ -600,6 +656,7 @@ def main(argv: list[str] | None = None) -> int:
     p_a3v.add_argument("--health-path", default="")
     p_a3v.add_argument("--cw-namespace", default="")
     p_a3v.add_argument("--health-timeout-s", type=float, default=90.0)
+    p_a3v.add_argument("--smoke-timeout-s", type=float, default=600.0)
     p_a3v.add_argument("--skip-smoke", action="store_true")
     p_a3v.add_argument("--install-cdk-deps", action="store_true", help="Populate shared CDK node_modules cache if cold")
     p_a3v.add_argument("--region", default="us-east-1")
@@ -615,14 +672,25 @@ def main(argv: list[str] | None = None) -> int:
     p_a4.add_argument("--canary-specs", default="", help="Optional canary specs JSON template (auto-inferred if omitted)")
     p_a4.add_argument("--reset-cmd", default="", help="Optional pre-point reset+render command (auto-inferred from loadtest/prepare_point.py if omitted)")
     p_a4.add_argument("--start-rps", type=float, default=20.0)
-    p_a4.add_argument("--max-probe-steps", type=int, default=8)
+    p_a4.add_argument("--max-probe-steps", type=int, default=12)
     p_a4.add_argument("--probe-duration-s", type=float, default=30.0)
     p_a4.add_argument("--confirm-duration-s", type=float, default=90.0)
     p_a4.add_argument("--reset-timeout-s", type=float, default=900.0)
     p_a4.add_argument("--skip-golden", action="store_true")
     p_a4.add_argument("--destroy-on-success", action="store_true")
     p_a4.add_argument("--no-overlap-cw", action="store_true")
+    p_a4.add_argument("--detach", action="store_true", help="V11.2: Launch in background and return immediately (poll with stage-a4-status)")
     p_a4.add_argument("--region", default="us-east-1")
+
+    p_a4s = sub.add_parser("stage-a4-status", help="V11.2: Poll live status of a detached stage-a4-auto run")
+    p_a4s.add_argument("--ws", required=True)
+    p_a4s.add_argument("--tail-lines", type=int, default=30)
+
+    p_purge = sub.add_parser("purge-ddb-tables", help="V11.2: Fast in-region Lambda DynamoDB table purge (<2ms RTT)")
+    p_purge.add_argument("--run-tag", default="", help="Run tag for rsi-loadprobe-<run-tag> (defaults to RSI_RUN_TAG)")
+    p_purge.add_argument("--tables", required=True, help="Comma-separated DynamoDB table names to purge")
+    p_purge.add_argument("--local", action="store_true", help="Force local multi-threaded purge instead of in-region Lambda")
+    p_purge.add_argument("--region", default="us-east-1")
 
     args = parser.parse_args(argv)
     if args.cmd == "validate-seeds":
@@ -647,6 +715,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_verify_a3_all(args)
     if args.cmd == "stage-a4-auto":
         return _cmd_stage_a4_auto(args)
+    if args.cmd == "stage-a4-status":
+        return _cmd_stage_a4_status(args)
+    if args.cmd == "purge-ddb-tables":
+        return _cmd_purge_ddb_tables(args)
     if args.cmd == "freeze-eval-suite":
         return _cmd_freeze_eval_suite(args)
 

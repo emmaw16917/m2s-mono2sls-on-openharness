@@ -290,7 +290,7 @@ export class MigrationStack extends cdk.Stack {
       if (dbMode === 'aurora_serverless_v2') {
         const cluster = new rds.DatabaseCluster(this, 'PrimaryDb', {
           engine: rds.DatabaseClusterEngine.auroraPostgres({
-            version: rds.AuroraPostgresEngineVersion.VER_16_4,
+            version: rds.AuroraPostgresEngineVersion.of('16.8', '16'),
           }),
           defaultDatabaseName: dbName,
           credentials: rds.Credentials.fromSecret(dbCreds),
@@ -308,7 +308,7 @@ export class MigrationStack extends cdk.Stack {
       } else {
         const db = new rds.DatabaseInstance(this, 'PrimaryDb', {
           engine: rds.DatabaseInstanceEngine.postgres({
-            version: rds.PostgresEngineVersion.VER_16_4,
+            version: rds.PostgresEngineVersion.of('16', '16'),
           }),
           instanceType: new ec2.InstanceType(dbInstanceTypeBare),
           databaseName: dbName,

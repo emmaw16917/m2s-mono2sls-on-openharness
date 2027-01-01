@@ -28,8 +28,12 @@ class StepObservation:
 
 
 def trim_steady_series(series: list[float], warmup_min: int = 2, cooldown_min: int = 1) -> list[float]:
-    """Remove warm-up and cool-down 1-min buckets when series is long enough (Q3.1 / C7)."""
-    if len(series) <= warmup_min + cooldown_min + 2:
+    """Remove warm-up and cool-down 1-min buckets when series is a raw long (>=8 min) window (Q3.1 / C7).
+
+    V11.3: Adaptive steady windows (2-6 min) have ALREADY discarded the 30s warmup slice inside
+    `run_adaptive_steady_load`; avoid double-trimming 4-7 bucket series and dropping the real steady peak.
+    """
+    if len(series) < max(8, warmup_min + cooldown_min + 3):
         return list(series)
     end = len(series) - cooldown_min if cooldown_min > 0 else len(series)
     return list(series[warmup_min:end])
@@ -652,10 +656,18 @@ def fit_calibration(
 
     fallback_p99 = valid_steps[-1].category_p99_ms or base_p99
 
+    l1_fallback_p99 = p99_table.get("L1") or base_p99
+    l1_fallback_async = async_table.get("L1")
+
     steady_slos: dict[str, list[CategorySloEntry]] = {}
     for pt in load_points_rps:
-        ref_p99 = p99_table.get(pt, fallback_p99)
-        ref_async = async_table.get(pt)
+        if pt == "L0":
+            # V11.3: Anchor idle L0 to measured L0 or low-load L1 (never copy L5 saturation thresholds!)
+            ref_p99 = p99_table.get("L0") or l1_fallback_p99
+            ref_async = async_table.get("L0") or l1_fallback_async
+        else:
+            ref_p99 = p99_table.get(pt, fallback_p99)
+            ref_async = async_table.get(pt)
         steady_slos[pt] = derive_category_slos(workload, ref_p99, ref_async, cfg)
 
     l4_ref_p99 = p99_table.get("L4", fallback_p99)

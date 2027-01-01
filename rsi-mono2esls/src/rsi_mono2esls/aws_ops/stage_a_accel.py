@@ -129,6 +129,8 @@ def discover_baseline_outputs(ws: Path) -> dict[str, Any]:
                     kl = str(k).lower()
                     if "alburl" in kl or kl == "baseurl":
                         out.setdefault("base_url", str(v))
+                    elif "albfullname" in kl or "albarn" in kl:
+                        out.setdefault("alb_dimension", str(v))
                     elif "asgname" in kl:
                         out.setdefault("asg_name", str(v))
                     elif "rdsinstanceid" in kl or "dbinstanceid" in kl:
@@ -397,7 +399,14 @@ def scan_monolith_codebase(monolith_dir: Path) -> dict[str, Any]:
 # --------------------------------------------------------------------------- 2. Stage A3 All-in-One Verifier
 
 
-def _default_functional_runner(ws: Path, base_url: str, report_out: Path, coverage_out: Path) -> dict[str, Any]:
+def _default_functional_runner(
+    ws: Path,
+    base_url: str,
+    report_out: Path,
+    coverage_out: Path,
+    *,
+    timeout_s: float = 600.0,
+) -> dict[str, Any]:
     func_dir = ws / "tests" / "functional"
     if not func_dir.is_dir():
         return {"ok": True, "skipped": "no_functional_dir"}
@@ -418,7 +427,7 @@ def _default_functional_runner(ws: Path, base_url: str, report_out: Path, covera
             "--coverage-out",
             str(coverage_out),
         ]
-        proc = subprocess.run(cmd, cwd=str(ws), capture_output=True, text=True, timeout=300.0)
+        proc = subprocess.run(cmd, cwd=str(ws), capture_output=True, text=True, timeout=float(timeout_s))
         rep_data = {}
         if report_out.is_file():
             try:
@@ -439,7 +448,7 @@ def _default_functional_runner(ws: Path, base_url: str, report_out: Path, covera
     if (func_dir / "run.cjs").is_file():
         env = dict(os.environ)
         env["BASE_URL"] = base_url
-        proc = subprocess.run(["node", str(func_dir / "run.cjs"), "--base-url", base_url], cwd=str(ws), env=env, capture_output=True, text=True, timeout=300.0)
+        proc = subprocess.run(["node", str(func_dir / "run.cjs"), "--base-url", base_url], cwd=str(ws), env=env, capture_output=True, text=True, timeout=float(timeout_s))
         return {"ok": proc.returncode == 0, "returncode": proc.returncode, "runner": "run.cjs", "stderr_tail": (proc.stderr or "")[-500:]}
     return {"ok": False, "reason": "no_runner_found_in_tests_functional"}
 
@@ -453,6 +462,7 @@ def verify_a3_baseline_all(
     health_path: str = "",
     cw_namespace: str = "",
     run_functional_smoke: bool = True,
+    smoke_timeout_s: float = 600.0,
     cache_cdk_deps: bool = True,
     install_cdk_deps_if_missing: bool = False,
     health_timeout_s: float = 90.0,
@@ -563,7 +573,9 @@ def verify_a3_baseline_all(
 
     smoke_res: dict[str, Any] = {"ok": True, "skipped": "disabled"}
     if run_functional_smoke and eff_url:
-        s_fn = smoke_runner_fn or _default_functional_runner
+        s_fn = smoke_runner_fn or (
+            lambda w, u, r_out, c_out: _default_functional_runner(w, u, r_out, c_out, timeout_s=float(smoke_timeout_s))
+        )
         with tempfile.TemporaryDirectory(prefix="rsi_a3_smoke_") as tmp_d:
             tmp_p = Path(tmp_d)
             smoke_res = s_fn(ws, eff_url, tmp_p / "smoke_report.json", tmp_p / "smoke_coverage.json")
@@ -726,7 +738,7 @@ def run_stage_a4_auto(
     dynamodb_tables: list[str] | None = None,
     region: str = "us-east-1",
     start_rps: float = 20.0,
-    max_probe_steps: int = 8,
+    max_probe_steps: int = 12,
     probe_duration_s: float = 30.0,
     confirm_duration_s: float = 90.0,
     reset_timeout_s: float = 900.0,
@@ -767,6 +779,7 @@ def run_stage_a4_auto(
     eff_rds = (rds_instance_id or discovered.get("rds_instance_id") or "").strip() or None
     eff_cw_ns = (cw_namespace or discovered.get("cw_namespace") or "RSI/Baseline").strip()
     eff_ddb = list(dynamodb_tables) if dynamodb_tables is not None else (discovered.get("dynamodb_tables") or None)
+    eff_alb_dims = [str(discovered["alb_dimension"])] if discovered.get("alb_dimension") else None
     asg_max = max(2, int(discovered.get("asg_max") or 4))
 
     masg_dir = ws / "eval" / "masg_baseline"
@@ -798,6 +811,8 @@ def run_stage_a4_auto(
             f"--out-dir loadtest/rendered"
         )
 
+    eff_reset_timeout = max(600.0, float(reset_timeout_s))
+
     def _run_reset_for(lbl: str, rps: float, dur: float) -> None:
         if reset_runner_fn is not None:
             reset_runner_fn(lbl, rps, dur)
@@ -813,10 +828,13 @@ def run_stage_a4_auto(
             .replace("{duration}", dur_str)
         )
         env = dict(os.environ)
+        env.pop("RSI_FRESH_TTL", None)
+        env["RSI_FORCE_RESET"] = "1"
+        env["RSI_RUN_TAG"] = ws.name
         env["RSI_LOAD_POINT"] = lbl
         env["RSI_TARGET_RPS"] = str(rps)
         env["RSI_DURATION_S"] = dur_str
-        subprocess.run(cmd, shell=True, cwd=str(ws), env=env, check=True, timeout=float(reset_timeout_s))
+        subprocess.run(cmd, shell=True, cwd=str(ws), env=env, check=True, timeout=eff_reset_timeout)
 
     def _load_scenarios_for(lbl: str) -> list[dict[str, Any]]:
         rel = eff_scenarios_tpl.replace("{label}", lbl)
@@ -913,8 +931,22 @@ def run_stage_a4_auto(
         return raw, obs, meta
 
     probe_records: list[dict[str, Any]] = []
-    step_observations: list[StepObservation] = []
+    step_observations_meta: list[tuple[StepObservation, dict[str, Any]]] = []
     baseline_p99_ms: float | None = None
+
+    def _is_probe_slo_valid(obs: StepObservation, meta: dict[str, Any], target_rps: float) -> tuple[bool, float, float]:
+        max_cat_p99 = max((obs.category_p99_ms or {"_": 0.0}).values())
+        p99_ceiling_ms = min(2000.0, max(1000.0, 5.0 * baseline_p99_ms)) if baseline_p99_ms is not None else 1500.0
+        cpu_ok = (meta["real_max_cpu_pct"] is None) or (float(meta["real_max_cpu_pct"]) <= 92.0)
+        slo_ok = (
+            obs.error_rate <= 0.01
+            and float(meta["max_cat_err"]) <= 0.02
+            and obs.achieved_rps >= 0.90 * float(target_rps)
+            and max_cat_p99 <= p99_ceiling_ms
+            and cpu_ok
+        )
+        return slo_ok, max_cat_p99, p99_ceiling_ms
+
     for step_idx in range(1, max(2, int(max_probe_steps)) + 1):
         ctrl = next_rmax_probe_rps(probe_records, start_rps=float(start_rps))
         if ctrl.get("done") or ctrl.get("next_rps") is None:
@@ -922,16 +954,7 @@ def run_stage_a4_auto(
         nxt_rps = float(ctrl["next_rps"])
         lbl = f"PROBE_{step_idx}"
         raw_p, obs_p, meta_p = _exec_probe(lbl, nxt_rps, float(probe_duration_s))
-        max_cat_p99 = max((obs_p.category_p99_ms or {"_": 0.0}).values())
-        p99_ceiling_ms = min(2000.0, max(1000.0, 5.0 * baseline_p99_ms)) if baseline_p99_ms is not None else 1500.0
-        cpu_ok = (meta_p["real_max_cpu_pct"] is None) or (float(meta_p["real_max_cpu_pct"]) <= 92.0)
-        slo_ok = (
-            obs_p.error_rate <= 0.01
-            and float(meta_p["max_cat_err"]) <= 0.02
-            and obs_p.achieved_rps >= 0.90 * nxt_rps
-            and max_cat_p99 <= p99_ceiling_ms
-            and cpu_ok
-        )
+        slo_ok, max_cat_p99, p99_ceiling_ms = _is_probe_slo_valid(obs_p, meta_p, nxt_rps)
         if slo_ok and baseline_p99_ms is None and max_cat_p99 > 0.0:
             baseline_p99_ms = max_cat_p99
         probe_records.append(
@@ -949,24 +972,95 @@ def run_stage_a4_auto(
             }
         )
         if slo_ok and meta_p["has_real_cpu_cw"]:
-            step_observations.append(obs_p)
+            step_observations_meta.append((obs_p, meta_p))
 
     final_ctrl = next_rmax_probe_rps(probe_records, start_rps=float(start_rps))
     valid_probes = [r for r in probe_records if r.get("slo_valid")]
     best_rps = float(final_ctrl.get("r_max_rps") or (valid_probes[-1]["target_rps"] if valid_probes else start_rps))
 
-    # Run >=90s steady confirmation at best_rps (+ a 0.4x anchor if <2 CW-backed steps exist so OLS always uses real CW data)
-    _, confirm_obs, _ = _exec_probe("CONFIRM_RMAX", best_rps, float(confirm_duration_s))
-    step_observations = [s for s in step_observations if abs(s.target_rps - best_rps) > max(0.5, 0.05 * best_rps)]
-    step_observations.append(confirm_obs)
-    if len(step_observations) < 2:
+    # V11.2: Run >=90s steady confirmation at best_rps; if it fails SLO (e.g. 30s probe was borderline),
+    # step back to 0.90x and 0.80x instead of deleting the highest valid probe and halving R_max!
+    confirm_attempts: list[dict[str, Any]] = []
+    confirm_obs: StepObservation | None = None
+    confirm_meta: dict[str, Any] = {}
+    confirm_passed = False
+    for c_idx, mult in enumerate((1.0, 0.90, 0.80)):
+        cand_rps = round(max(1.0, best_rps * mult), 3)
+        c_lbl = "CONFIRM_RMAX" if c_idx == 0 else f"CONFIRM_RMAX_BACKOFF_{c_idx}"
+        _, c_obs, c_meta = _exec_probe(c_lbl, cand_rps, float(confirm_duration_s))
+        c_ok, c_p99, c_ceil = _is_probe_slo_valid(c_obs, c_meta, cand_rps)
+        confirm_attempts.append(
+            {
+                "label": c_lbl,
+                "target_rps": cand_rps,
+                "achieved_rps": round(c_obs.achieved_rps, 3),
+                "error_rate": c_obs.error_rate,
+                "max_cat_error_rate": c_meta["max_cat_err"],
+                "max_cat_p99_ms": round(c_p99, 2),
+                "p99_ceiling_ms": round(c_ceil, 2),
+                "max_cpu_pct": c_meta["real_max_cpu_pct"],
+                "slo_valid": c_ok,
+            }
+        )
+        confirm_obs = c_obs
+        confirm_meta = c_meta
+        if c_ok:
+            confirm_passed = True
+            best_rps = cand_rps
+            break
+
+    assert confirm_obs is not None
+    if confirm_passed:
+        step_observations_meta = [
+            (s, m) for (s, m) in step_observations_meta if abs(s.target_rps - best_rps) > max(0.5, 0.05 * best_rps)
+        ]
+        step_observations_meta.append((confirm_obs, confirm_meta))
+    elif not step_observations_meta:
+        step_observations_meta.append((confirm_obs, confirm_meta))
+
+    if len(step_observations_meta) < 2:
         anchor_rps = round(max(1.0, 0.40 * best_rps), 3)
-        _, anchor_obs, _ = _exec_probe("ANCHOR_04X", anchor_rps, max(60.0, float(probe_duration_s)))
-        step_observations.insert(0, anchor_obs)
+        _, anchor_obs, anchor_meta = _exec_probe("ANCHOR_04X", anchor_rps, max(60.0, float(probe_duration_s)))
+        step_observations_meta.insert(0, (anchor_obs, anchor_meta))
+
+    # V11.2: Never let synthetic [0.55] fallback from a 30s CW-empty probe pollute init_cal memory_headroom
+    # when real CWAgent memory samples were observed on steady confirmation/anchor probes!
+    real_mem_vals = [
+        float(v)
+        for (obs_i, meta_i) in step_observations_meta
+        if meta_i.get("has_real_mem_cw")
+        for v in (obs_i.mem_free_ratio_1m or [])
+    ]
+    step_observations: list[StepObservation] = []
+    if real_mem_vals:
+        fallback_real_mem = round(sum(real_mem_vals) / len(real_mem_vals), 4)
+        for obs_i, meta_i in step_observations_meta:
+            if not meta_i.get("has_real_mem_cw"):
+                step_observations.append(
+                    StepObservation(
+                        target_rps=obs_i.target_rps,
+                        achieved_rps=obs_i.achieved_rps,
+                        cpu_1m_pct=obs_i.cpu_1m_pct,
+                        mem_free_ratio_1m=[fallback_real_mem],
+                        db_cpu_1m_pct=obs_i.db_cpu_1m_pct,
+                        error_rate=obs_i.error_rate,
+                        category_p99_ms=obs_i.category_p99_ms,
+                    )
+                )
+            else:
+                step_observations.append(obs_i)
+    else:
+        step_observations = [obs_i for (obs_i, _m) in step_observations_meta]
 
     coord_tools.write_json_atomic(
         masg_dir / "_rmax_probes.json",
-        {"probes": probe_records, "controller": final_ctrl, "confirmed_rmax_rps": confirm_obs.achieved_rps},
+        {
+            "probes": probe_records,
+            "controller": final_ctrl,
+            "confirm_attempts": confirm_attempts,
+            "confirm_passed": confirm_passed,
+            "confirmed_rmax_rps": confirm_obs.achieved_rps,
+        },
     )
 
     # Step 5: Compute canonical F_m & initial calibration
@@ -1042,6 +1136,7 @@ def run_stage_a4_auto(
         cw_namespace=eff_cw_ns if eff_asg else None,
         rds_instance_id=eff_rds,
         dynamodb_tables=eff_ddb,
+        alb_dimensions=eff_alb_dims if load_probe_fn is None else None,
         cpu_collector=cpu_collector,
         mem_collector=mem_collector,
         db_cpu_collector=db_cpu_collector,
@@ -1152,7 +1247,7 @@ def run_stage_a4_auto(
         except Exception as exc:
             teardown_res = {"destroyed": False, "error": f"{type(exc).__name__}: {exc}"}
 
-    return {
+    result_payload = {
         "ok": bool(a4_chk.ok),
         "check_summary": a4_chk.summary,
         "check_relay": a4_chk.relay,
@@ -1162,4 +1257,132 @@ def run_stage_a4_auto(
         "reused_points": sweep_summary["reused_points"],
         "reconciled_points": reconciled_points,
         "teardown": teardown_res,
+    }
+    coord_tools.write_json_atomic(masg_dir / "_a4_auto_result.json", result_payload)
+    return result_payload
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def start_stage_a4_auto_background(
+    ws: Path,
+    cli_args: list[str],
+    *,
+    log_path: Path | None = None,
+) -> dict[str, Any]:
+    """V11.2: Launch `stage-a4-auto` as a detached background process so agents hitting 600s bash limits
+    can start A4 cleanly in 1 call and monitor it via `poll_stage_a4_auto_status(ws)`."""
+    ws = Path(ws).resolve()
+    masg_dir = ws / "eval" / "masg_baseline"
+    masg_dir.mkdir(parents=True, exist_ok=True)
+    eff_log = log_path or (masg_dir / "_a4_auto.log")
+    pid_file = masg_dir / "_a4_auto.pid"
+    cmd = [sys.executable, "-m", "rsi_mono2esls", "stage-a4-auto", *cli_args]
+    env = dict(os.environ)
+    env["PYTHONUNBUFFERED"] = "1"
+    env.pop("RSI_FRESH_TTL", None)
+    env["RSI_FORCE_RESET"] = "1"
+    env["RSI_RUN_TAG"] = ws.name
+
+    log_fh = eff_log.open("ab")
+    popen_kw: dict[str, Any] = {
+        "cwd": str(ws),
+        "env": env,
+        "stdout": log_fh,
+        "stderr": subprocess.STDOUT,
+        "stdin": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        popen_kw["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+        )
+    else:
+        popen_kw["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **popen_kw)
+    log_fh.close()
+    pid_file.write_text(str(proc.pid), encoding="utf-8")
+    return {
+        "ok": True,
+        "detached": True,
+        "pid": proc.pid,
+        "log_path": str(eff_log),
+        "pid_file": str(pid_file),
+        "cmd": cmd,
+    }
+
+
+def poll_stage_a4_auto_status(ws: Path, *, tail_lines: int = 30) -> dict[str, Any]:
+    """V11.2: Poll live status of a detached `stage-a4-auto` run without fragile ad-hoc shell polling."""
+    ws = Path(ws).resolve()
+    masg_dir = ws / "eval" / "masg_baseline"
+    pid_file = masg_dir / "_a4_auto.pid"
+    log_file = masg_dir / "_a4_auto.log"
+    res_file = masg_dir / "_a4_auto_result.json"
+    ckpt_file = masg_dir / "sweep_checkpoint.json"
+    probes_file = masg_dir / "_rmax_probes.json"
+
+    pid = 0
+    if pid_file.is_file():
+        try:
+            pid = int(pid_file.read_text(encoding="utf-8").strip())
+        except Exception:
+            pid = 0
+    running = _pid_alive(pid)
+
+    ckpt = None
+    if ckpt_file.is_file():
+        try:
+            ckpt = json.loads(ckpt_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    probes = None
+    if probes_file.is_file():
+        try:
+            probes = json.loads(probes_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    result = None
+    if res_file.is_file():
+        try:
+            result = json.loads(res_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    log_tail = ""
+    if log_file.is_file():
+        try:
+            lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            log_tail = "\n".join(lines[-max(1, int(tail_lines)) :])
+        except Exception:
+            pass
+
+    if result is not None and not running:
+        phase = "completed" if result.get("ok") else "failed"
+    elif ckpt is not None:
+        phase = "sweep"
+    elif probes is not None:
+        phase = "calibration_done"
+    elif running:
+        phase = "probing_or_golden"
+    else:
+        phase = "idle_or_exited"
+
+    return {
+        "pid": pid,
+        "running": running,
+        "phase": phase,
+        "completed_points": (ckpt or {}).get("completed_points") or [],
+        "points_total": (ckpt or {}).get("points_total") or 0,
+        "confirmed_rmax_rps": (probes or {}).get("confirmed_rmax_rps"),
+        "result": result,
+        "log_tail": log_tail,
     }

@@ -88,6 +88,7 @@ def run_functional_gate(
         env["ENVELOPE_MODE"] = envelope_mode
 
     def _build_py_cmd(script: Path) -> list[str]:
+        out_dir.mkdir(parents=True, exist_ok=True)
         c = [sys.executable, str(script), "--base-url", base_url.rstrip("/")]
         txt = script.read_text(encoding="utf-8", errors="ignore")
         if "--json-out" in txt:
@@ -135,41 +136,87 @@ def run_functional_gate(
         timeout=timeout_s,
     )
     elapsed = round(time.time() - t0, 2)
+    out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "functional_stdout.log").write_text(proc.stdout, encoding="utf-8")
     (out_dir / "functional_stderr.log").write_text(proc.stderr, encoding="utf-8")
 
-    # Best-effort parse pass/fail/skip counts from stdout JSON or runner/pytest summary lines
+    # V11.3: Prefer structured JSON report (--json-out) first, then fall back to stdout/stderr regexes
     passed_cnt, failed_cnt, skipped_cnt, total_cnt = 0, 0, 0, 0
     tiers: dict[str, dict[str, int]] = {}
-    combined = proc.stdout + "\n" + proc.stderr
-    m_tests_py = re.search(
-        r"(\d+)\s+PASS\s*/\s*(\d+)\s+FAIL\s*/\s*(\d+)\s+SKIP\s+of\s+(\d+)",
-        combined,
-    )
-    m_ratio = re.search(r"(\d+)\s*/\s*(\d+)\s*(?:PASS|passed|pass)", combined, re.I)
-    m_pf = re.search(r"(\d+)\s+passed(?:,\s*(\d+)\s+failed)?", combined, re.I)
-    if m_tests_py:
-        passed_cnt = int(m_tests_py.group(1))
-        failed_cnt = int(m_tests_py.group(2))
-        skipped_cnt = int(m_tests_py.group(3))
-        total_cnt = int(m_tests_py.group(4))
-    elif m_ratio:
-        passed_cnt, total_cnt = int(m_ratio.group(1)), int(m_ratio.group(2))
-        failed_cnt = max(0, total_cnt - passed_cnt)
-    elif m_pf:
-        passed_cnt = int(m_pf.group(1))
-        failed_cnt = int(m_pf.group(2) or 0)
-        total_cnt = passed_cnt + failed_cnt
+    json_rep_path = out_dir / "functional_report.json"
+    if json_rep_path.is_file():
+        try:
+            jrep = json.loads(json_rep_path.read_text(encoding="utf-8"))
+            if isinstance(jrep, dict):
+                summ = jrep.get("summary") if isinstance(jrep.get("summary"), dict) else jrep
+                if "passed" in summ or "total" in summ:
+                    passed_cnt = int(summ.get("passed") or 0)
+                    failed_cnt = int(summ.get("failed") or 0)
+                    skipped_cnt = int(summ.get("skipped") or 0)
+                    total_cnt = int(summ.get("total") or (passed_cnt + failed_cnt + skipped_cnt))
+                raw_tiers = summ.get("tiers") or jrep.get("tiers")
+                if isinstance(raw_tiers, dict):
+                    for tk, tv in raw_tiers.items():
+                        if isinstance(tv, dict):
+                            tiers[str(tk)] = {
+                                "pass": int(tv.get("pass") or tv.get("passed") or 0),
+                                "fail": int(tv.get("fail") or tv.get("failed") or 0),
+                                "skip": int(tv.get("skip") or tv.get("skipped") or 0),
+                            }
+                elif isinstance(jrep.get("results"), list) and not tiers:
+                    for item in jrep["results"]:
+                        if not isinstance(item, dict):
+                            continue
+                        tname = str(item.get("tier") or "")
+                        if tname in ("L-Core", "L-Sec", "L-Strict"):
+                            b = tiers.setdefault(tname, {"pass": 0, "fail": 0, "skip": 0})
+                            st_v = str(item.get("status") or "").lower()
+                            if st_v in ("pass", "passed") or item.get("passed") is True:
+                                b["pass"] += 1
+                            elif st_v in ("skip", "skipped"):
+                                b["skip"] += 1
+                            else:
+                                b["fail"] += 1
+        except Exception:
+            pass
 
-    for m_tier in re.finditer(r"^\s*(L-(?:Core|Sec|Strict))\s+pass=(\d+)\s+fail=(\d+)\s+skip=(\d+)", combined, re.M):
-        tiers[m_tier.group(1)] = {
-            "pass": int(m_tier.group(2)),
-            "fail": int(m_tier.group(3)),
-            "skip": int(m_tier.group(4)),
-        }
-    if not tiers and m_tests_py:
-        mark_map = {"+": "pass", "!": "fail", "x": "fail", "-": "skip"}
-        for m_case in re.finditer(r"^\[([+!\-x])\]\s+(L-(?:Core|Sec|Strict))\s+", combined, re.M):
+    combined = proc.stdout + "\n" + proc.stderr
+    if total_cnt == 0:
+        m_tests_py = re.search(
+            r"(\d+)\s+PASS\s*/\s*(\d+)\s+FAIL\s*/\s*(\d+)\s+SKIP\s+of\s+(\d+)",
+            combined,
+        )
+        m_kv = re.search(r"passed=(\d+)\s+failed=(\d+)(?:\s+skipped=(\d+))?", combined, re.I)
+        m_ratio = re.search(r"(\d+)\s*/\s*(\d+)\s*(?:PASS|passed|pass)", combined, re.I)
+        m_pf = re.search(r"(\d+)\s+passed(?:,\s*(\d+)\s+failed)?", combined, re.I)
+        if m_tests_py:
+            passed_cnt = int(m_tests_py.group(1))
+            failed_cnt = int(m_tests_py.group(2))
+            skipped_cnt = int(m_tests_py.group(3))
+            total_cnt = int(m_tests_py.group(4))
+        elif m_kv:
+            passed_cnt = int(m_kv.group(1))
+            failed_cnt = int(m_kv.group(2))
+            skipped_cnt = int(m_kv.group(3) or 0)
+            total_cnt = passed_cnt + failed_cnt + skipped_cnt
+        elif m_ratio:
+            passed_cnt, total_cnt = int(m_ratio.group(1)), int(m_ratio.group(2))
+            failed_cnt = max(0, total_cnt - passed_cnt)
+        elif m_pf:
+            passed_cnt = int(m_pf.group(1))
+            failed_cnt = int(m_pf.group(2) or 0)
+            total_cnt = passed_cnt + failed_cnt
+
+    if not tiers:
+        for m_tier in re.finditer(r"^\s*(L-(?:Core|Sec|Strict))\s+pass=(\d+)\s+fail=(\d+)\s+skip=(\d+)", combined, re.M):
+            tiers[m_tier.group(1)] = {
+                "pass": int(m_tier.group(2)),
+                "fail": int(m_tier.group(3)),
+                "skip": int(m_tier.group(4)),
+            }
+    if not tiers:
+        mark_map = {"+": "pass", "!": "fail", "x": "fail", "-": "skip", "PASS": "pass", "FAIL": "fail", "SKIP": "skip"}
+        for m_case in re.finditer(r"^\[([+!\-x]|PASS|FAIL|SKIP)\]\s+(L-(?:Core|Sec|Strict))\s+", combined, re.M):
             bucket = tiers.setdefault(m_case.group(2), {"pass": 0, "fail": 0, "skip": 0})
             bucket[mark_map[m_case.group(1)]] += 1
 
@@ -366,6 +413,7 @@ def discover_target_aws_resources(
         "apigw_http_ids": sorted(apigw_http_ids),
         "apigw_kind": apigw_kind,
         "alb_count": len(alb_arns),
+        "alb_arns": sorted(alb_arns),
         "nlb_count": len(nlb_arns),
         "nat_gateway_count": len(nat_ids),
         "vpce_count": len(vpce_ids),
@@ -438,15 +486,25 @@ def collect_window_usage_and_cost(
     window_end_utc: str,
     total_sent: int,
     q2_canary_requests: int,
+    active_elapsed_s: float | None = None,
     region: str = "us-east-1",
 ) -> dict[str, Any]:
-    """Collect real CloudWatch REPORT + DynamoDB + SQS usage for a load window and compute Q2 cost."""
+    """Collect real CloudWatch REPORT + DynamoDB + SQS + ALB LCU usage for a load window and compute Q2 cost.
+
+    V11.3: Separates wall-clock fixed cost (`win_sec`) from active-load variable cost (`active_elapsed_s`)
+    so inter-slice gaps in `adaptive_steady` never artificially dilute Serverless variable/unit cost by ~15%!
+    """
     import boto3
 
     dt_s = datetime.fromisoformat(window_start_utc.replace("Z", "+00:00"))
     dt_e = datetime.fromisoformat(window_end_utc.replace("Z", "+00:00"))
     win_sec = max(1.0, (dt_e - dt_s).total_seconds())
     win_hr = win_sec / 3600.0
+    eff_var_sec = (
+        float(active_elapsed_s)
+        if (active_elapsed_s is not None and 0.0 < float(active_elapsed_s) < win_sec)
+        else win_sec
+    )
 
     # Wait briefly for CloudWatch REPORT & 1-min metric ingestion
     time.sleep(20)
@@ -502,10 +560,41 @@ def collect_window_usage_and_cost(
                 win_end=dt_e,
             )
 
+    # V11.3: Symmetrically collect AWS/ApplicationELB ConsumedLCUs for ALB-backed baselines
+    alb_lcu_hours = 0.0
+    for arn in topology.get("alb_arns") or []:
+        dim_val = str(arn).split(":loadbalancer/", 1)[1] if ":loadbalancer/" in str(arn) else str(arn)
+        if not dim_val:
+            continue
+        q_s = dt_s.replace(second=0, microsecond=0)
+        q_e = (dt_e + timedelta(minutes=2)).replace(second=0, microsecond=0)
+        try:
+            resp = cw.get_metric_statistics(
+                Namespace="AWS/ApplicationELB",
+                MetricName="ConsumedLCUs",
+                Dimensions=[{"Name": "LoadBalancer", "Value": dim_val}],
+                StartTime=q_s,
+                EndTime=q_e,
+                Period=60,
+                Statistics=["Average"],
+            )
+            lcu_min = 0.0
+            for dp in resp.get("Datapoints") or []:
+                ts = dp.get("Timestamp")
+                if ts is None:
+                    continue
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                b_end = ts + timedelta(seconds=60)
+                ov_s = max(0.0, (min(dt_e, b_end) - max(dt_s, ts)).total_seconds())
+                if ov_s > 0:
+                    lcu_min += float(dp.get("Average") or 0.0) * (ov_s / 60.0)
+            alb_lcu_hours += lcu_min / 60.0
+        except Exception:
+            pass
+
     agg = lambda_summary.get("aggregate") or {}
-    usage: dict[str, Any] = {
-        "lambda_event_requests": int(agg.get("invocations") or 0),
-        "lambda_event_arm64_gb_seconds": float(agg.get("total_billed_gb_seconds") or 0.0),
+    fixed_usage: dict[str, Any] = {
         "lambda_pc_arm64_gb_seconds": float(topology.get("lambda_pc_gb_total") or 0.0) * win_sec,
         "fargate_arm64_vcpu_seconds": float(topology.get("fargate_vcpu_total") or 0.0) * win_sec,
         "fargate_arm64_gb_seconds": float(topology.get("fargate_gb_total") or 0.0) * win_sec,
@@ -513,27 +602,47 @@ def collect_window_usage_and_cost(
         "nlb_hours": float(topology.get("nlb_count") or 0) * win_hr,
         "nat_gateway_hours": float(topology.get("nat_gateway_count") or 0) * win_hr,
         "vpc_interface_endpoint_az_hours": float(topology.get("vpce_count") or 0) * win_hr,
+        "loadgen_hours": 0.0,
+    }
+    var_usage: dict[str, Any] = {
+        "lambda_event_requests": int(agg.get("invocations") or 0),
+        "lambda_event_arm64_gb_seconds": float(agg.get("total_billed_gb_seconds") or 0.0),
+        "alb_lcu_hours": round(alb_lcu_hours, 6),
         "dynamodb_rru": round(ddb_rru, 3),
         "dynamodb_wru": round(ddb_wru, 3),
         "sqs_requests": round(sqs_reqs, 3),
         "canary_http_requests": int(q2_canary_requests),
-        "loadgen_hours": 0.0,
     }
     apigw_kind = topology.get("apigw_kind", "http")
     if apigw_kind == "rest":
-        usage["apigw_rest_requests"] = int(total_sent)
+        var_usage["apigw_rest_requests"] = int(total_sent)
     elif apigw_kind in ("http", "mixed_rest_http"):
-        usage["apigw_http_requests"] = int(total_sent)
+        var_usage["apigw_http_requests"] = int(total_sent)
 
-    bd = compute_hourly_cost_from_usage(usage, window_seconds=win_sec)
+    usage = {**fixed_usage, **var_usage}
+    bd_fixed = compute_hourly_cost_from_usage(fixed_usage, window_seconds=win_sec)
+    bd_var = compute_hourly_cost_from_usage(var_usage, window_seconds=eff_var_sec)
+    merged_comp: dict[str, float] = {}
+    for k, v in bd_fixed.component_hourly_usd.items():
+        merged_comp[k] = round(merged_comp.get(k, 0.0) + float(v), 6)
+    for k, v in bd_var.component_hourly_usd.items():
+        merged_comp[k] = round(merged_comp.get(k, 0.0) + float(v), 6)
+    included_total = round(bd_fixed.included_total_hourly_usd + bd_var.included_total_hourly_usd, 6)
+    excluded_total = round(bd_fixed.excluded_observability_hourly_usd + bd_var.excluded_observability_hourly_usd, 6)
     return {
         "window_seconds": round(win_sec, 3),
+        "active_elapsed_seconds": round(eff_var_sec, 3),
         "usage": usage,
         "lambda_reports": lambda_summary,
-        "included_total_hourly_usd": round(bd.included_total_hourly_usd, 6),
-        "excluded_observability_hourly_usd": round(bd.excluded_observability_hourly_usd, 6),
-        "component_hourly_usd": {k: round(v, 6) for k, v in bd.component_hourly_usd.items()},
-        "excluded_details_hourly_usd": {k: round(v, 6) for k, v in bd.excluded_details_hourly_usd.items()},
+        "fixed_hourly_usd": round(bd_fixed.included_total_hourly_usd, 6),
+        "variable_hourly_usd": round(bd_var.included_total_hourly_usd, 6),
+        "included_total_hourly_usd": included_total,
+        "excluded_observability_hourly_usd": excluded_total,
+        "component_hourly_usd": merged_comp,
+        "excluded_details_hourly_usd": {
+            k: round(float(v), 6)
+            for k, v in {**bd_fixed.excluded_details_hourly_usd, **bd_var.excluded_details_hourly_usd}.items()
+        },
     }
 
 
@@ -547,10 +656,19 @@ def prepare_point_in_sandbox(
     label: str,
     target_rps: float,
     duration_s: float,
-    pool_size: int = 24,
+    pool_size: int | None = None,
     skip_reset: bool = False,
+    table_map: dict[str, str] | None = None,
+    run_tag: str = "",
+    auth_mode: str = "",
+    envelope_mode: str = "",
 ) -> tuple[Path, Path]:
-    """Copy `<ref_run>/loadtest` & `workload_profile.json` into `sandbox_dir` and run `prepare_point.py` cleanly."""
+    """Copy `<ref_run>/loadtest` & `workload_profile.json` into `sandbox_dir` and run `prepare_point.py` cleanly.
+
+    V11.3: Never hardcodes `--pool-size 24` (matches M-asg `stage-a4-auto` exact CLI so traffic mix stays
+    100% symmetric across baselines!), propagates `RSI_TABLE_MAP_JSON` / `RSI_RUN_TAG` / `RSI_FORCE_RESET=1`,
+    and strips `RSI_FRESH_TTL`.
+    """
     lt_dst = sandbox_dir / "loadtest"
     st_dst = sandbox_dir / "storage"
     if not lt_dst.is_dir():
@@ -569,7 +687,8 @@ def prepare_point_in_sandbox(
 
     out_tmp = sandbox_dir / "loadtest" / "rendered" / label
     out_tmp.mkdir(parents=True, exist_ok=True)
-    supports_out_dir = "--out-dir" in prep_py.read_text(encoding="utf-8", errors="ignore")
+    prep_txt = prep_py.read_text(encoding="utf-8", errors="ignore")
+    supports_out_dir = "--out-dir" in prep_txt
 
     cmd = [
         sys.executable,
@@ -582,14 +701,34 @@ def prepare_point_in_sandbox(
         str(target_rps),
         "--duration",
         str(duration_s),
-        "--pool-size",
-        str(pool_size),
     ]
+    if pool_size is not None and int(pool_size) > 0:
+        cmd.extend(["--pool-size", str(int(pool_size))])
     if supports_out_dir:
         cmd.extend(["--out-dir", str(out_tmp)])
     if skip_reset:
         cmd.append("--skip-reset")
-    proc = subprocess.run(cmd, cwd=str(sandbox_dir), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    if auth_mode and "--auth-mode" in prep_txt:
+        cmd.extend(["--auth-mode", auth_mode])
+    if envelope_mode and "--envelope-mode" in prep_txt:
+        cmd.extend(["--envelope-mode", envelope_mode])
+
+    env = dict(os.environ)
+    env.pop("RSI_FRESH_TTL", None)
+    if not skip_reset:
+        env["RSI_FORCE_RESET"] = "1"
+    if run_tag:
+        env["RSI_RUN_TAG"] = str(run_tag)
+    if table_map:
+        env["RSI_TABLE_MAP_JSON"] = json.dumps(table_map, ensure_ascii=False)
+    if auth_mode:
+        env["RSI_AUTH_MODE"] = auth_mode
+        env["AUTH_MODE"] = auth_mode
+    if envelope_mode:
+        env["RSI_ENVELOPE_MODE"] = envelope_mode
+        env["ENVELOPE_MODE"] = envelope_mode
+
+    proc = subprocess.run(cmd, cwd=str(sandbox_dir), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
     if proc.returncode != 0:
         raise RuntimeError(f"prepare_point.py failed for {label} (rc={proc.returncode}):\n{proc.stdout[-1500:]}\n{proc.stderr[-1500:]}")
     if supports_out_dir and (out_tmp / f"scenarios_{label}.json").is_file():
@@ -728,7 +867,8 @@ def evaluate_deployment(
     tag_key: str = "benchmark:run",
     skip_functional: bool = False,
     continue_on_func_fail: bool = True,
-    skip_reset: bool = True,
+    skip_reset: bool = False,
+    pool_size: int | None = None,
     burst_mode: str = "event_driven",
     adaptive: bool = True,
     local_canary: bool = False,
@@ -831,6 +971,14 @@ def evaluate_deployment(
     fit_hourly_costs: list[float] = []
 
     l2_burst_base = float(cal.load_points_rps.get("L2") or round(max(1.0, cal.r_max_rps * 0.40), 3))
+    # Build logical -> physical DynamoDB table map from discovered target topology for heterogeneous baselines
+    discovered_table_map: dict[str, str] = {}
+    for phys_t in topology.get("dynamodb_tables") or []:
+        discovered_table_map[phys_t] = phys_t
+        low_t = phys_t.lower()
+        for suffix in ("books", "cart", "orders", "bestsellers", "users", "warehouse", "delivery", "payment", "payments", "products", "items", "bookmarks", "tags", "checks", "pings", "links", "flights", "bookings", "todos"):
+            if suffix in low_t and suffix not in discovered_table_map:
+                discovered_table_map[suffix] = phys_t
 
     for lbl, rps in point_rates:
         pt_dir = out_dir / "points" / lbl
@@ -846,7 +994,12 @@ def evaluate_deployment(
             label=lbl,
             target_rps=rps,
             duration_s=effective_dur_s,
+            pool_size=pool_size,
             skip_reset=skip_reset,
+            table_map=discovered_table_map or None,
+            run_tag=f"eval-{run_tag}",
+            auth_mode=auth_mode,
+            envelope_mode=envelope_mode,
         )
         scenarios = json.loads(scen_path.read_text(encoding="utf-8"))
         raw_canaries = json.loads(canary_path.read_text(encoding="utf-8"))
@@ -982,6 +1135,7 @@ def evaluate_deployment(
             window_end_utc=str(raw_load.get("window_end_utc") or datetime.now(timezone.utc).isoformat()),
             total_sent=int(raw_load.get("total_sent") or 0),
             q2_canary_requests=int(canary_res.get("q2_canary_requests_total") or 0),
+            active_elapsed_s=float(raw_load.get("elapsed_s") or 0.0) or None,
             region=region,
         )
 
@@ -1078,7 +1232,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default="")
     ap.add_argument("--skip-functional", action="store_true")
     ap.add_argument("--continue-on-func-fail", action="store_true", default=True)
-    ap.add_argument("--allow-reset", action="store_true", help="Let prepare_point.py reset state between load points instead of passing --skip-reset")
+    ap.add_argument("--allow-reset", action="store_true", help="(Default since V11.3) Reset state between load points for fairness with M-asg")
+    ap.add_argument("--skip-reset", action="store_true", help="V11.3: Explicitly opt out of per-point reset (not recommended for paper evaluation)")
+    ap.add_argument("--pool-size", type=int, default=None, help="V11.3: Optional explicit --pool-size override (omitted by default to match M-asg exact traffic mix)")
     ap.add_argument("--burst-mode", choices=("event_driven", "3phase", "single"), default="event_driven", help="BURST waveform: event_driven (aligned with M-asg L2->L6_15x), 3phase (45s/60s/45s), or single")
     ap.add_argument("--no-adaptive", action="store_true", help="Disable adaptive steady load convergence and use fixed --duration-s")
     ap.add_argument("--local-canary", action="store_true", help="Run async canaries from local machine instead of us-east-1 Lambda")
@@ -1128,7 +1284,8 @@ def main(argv: list[str] | None = None) -> int:
         tag_key=args.tag_key,
         skip_functional=args.skip_functional,
         continue_on_func_fail=args.continue_on_func_fail,
-        skip_reset=not args.allow_reset,
+        skip_reset=bool(args.skip_reset),
+        pool_size=args.pool_size,
         burst_mode=args.burst_mode,
         adaptive=not args.no_adaptive,
         local_canary=args.local_canary,

@@ -78,12 +78,15 @@ def build_subprocess_reset_hook(
     cwd: Path | None = None,
     timeout_s: float = 900.0,
     *,
+    run_tag: str = "",
     points_rps_map: dict[str, float] | None = None,
     default_duration_s: float = 240.0,
 ) -> Callable[[str], None]:
-    """V3-OPT-5 / V11.1: Wrap a shell command (supporting `{label}`, `{rps}`, `{target_rps}`, `{duration}`
-    placeholders & `RSI_LOAD_POINT` / `RSI_TARGET_RPS` / `RSI_DURATION_S` env vars) as a point reset hook."""
+    """V3-OPT-5 / V11.1 / V11.2: Wrap a shell command (supporting `{label}`, `{rps}`, `{target_rps}`, `{duration}`
+    placeholders & `RSI_LOAD_POINT` / `RSI_TARGET_RPS` / `RSI_DURATION_S` / `RSI_FORCE_RESET` / `RSI_RUN_TAG` env vars)
+    as a point reset hook. Strips `RSI_FRESH_TTL` so stale cache wrappers can never silently skip resets."""
     rps_lookup = dict(points_rps_map or {})
+    eff_timeout = max(600.0, float(timeout_s))
 
     def _hook(label: str) -> None:
         pt_rps = float(rps_lookup.get(label, 1.0))
@@ -97,10 +100,14 @@ def build_subprocess_reset_hook(
             .replace("{duration}", eff_dur_str)
         )
         env = dict(os.environ)
+        env.pop("RSI_FRESH_TTL", None)
+        env["RSI_FORCE_RESET"] = "1"
+        if run_tag:
+            env["RSI_RUN_TAG"] = str(run_tag)
         env["RSI_LOAD_POINT"] = label
         env["RSI_TARGET_RPS"] = str(pt_rps)
         env["RSI_DURATION_S"] = eff_dur_str
-        subprocess.run(cmd, shell=True, cwd=str(cwd) if cwd else None, env=env, check=True, timeout=timeout_s)
+        subprocess.run(cmd, shell=True, cwd=str(cwd) if cwd else None, env=env, check=True, timeout=eff_timeout)
 
     return _hook
 
@@ -363,6 +370,67 @@ def collect_rds_1m_cpu_metrics(
     }
 
 
+def _parse_utc_dt(ts_val: Any) -> datetime | None:
+    if isinstance(ts_val, datetime):
+        return ts_val if ts_val.tzinfo is not None else ts_val.replace(tzinfo=timezone.utc)
+    if not ts_val:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(ts_val).replace("Z", "+00:00"))
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _sum_cw_metric_prorated(
+    cw_client: Any,
+    *,
+    namespace: str,
+    metric_name: str,
+    dimensions: list[dict[str, str]],
+    start_utc: str,
+    end_utc: str,
+    statistic: str = "Sum",
+) -> float:
+    """V11.3: Fetch 1-min CloudWatch metric datapoints and prorate boundary buckets strictly to [start_utc, end_utc].
+
+    Matches `benchmarks/scripts/evaluate_baseline.py:_sum_cw_metric_prorated` 1:1 so M-asg and Serverless
+    baselines share identical DynamoDB/ALB accounting with zero pre-window reset spillover.
+    """
+    dt_s = _parse_utc_dt(start_utc)
+    dt_e = _parse_utc_dt(end_utc)
+    if dt_s is not None and dt_e is not None and dt_e > dt_s:
+        q_start: Any = dt_s.replace(second=0, microsecond=0)
+        q_end: Any = (dt_e + timedelta(minutes=2)).replace(second=0, microsecond=0)
+    else:
+        q_start, q_end = start_utc, end_utc
+    try:
+        resp = cw_client.get_metric_statistics(
+            Namespace=namespace,
+            MetricName=metric_name,
+            Dimensions=dimensions,
+            StartTime=q_start,
+            EndTime=q_end,
+            Period=60,
+            Statistics=[statistic],
+        )
+    except Exception:
+        return 0.0
+
+    total = 0.0
+    for dp in resp.get("Datapoints") or []:
+        val = float(dp.get(statistic) or 0.0)
+        ts = _parse_utc_dt(dp.get("Timestamp"))
+        if ts is not None and dt_s is not None and dt_e is not None and dt_e > dt_s:
+            b_end = ts + timedelta(seconds=60)
+            ov_s = max(0.0, (min(dt_e, b_end) - max(dt_s, ts)).total_seconds())
+            if ov_s > 0:
+                total += val * (ov_s / 60.0)
+        else:
+            total += val
+    return total
+
+
 def collect_dynamodb_consumed_capacity(
     *,
     table_names: list[str],
@@ -372,47 +440,74 @@ def collect_dynamodb_consumed_capacity(
     total_sent: int = 0,
     prices: dict[str, Any] | None = None,
     cw_client: Any | None = None,
+    ddb_client: Any | None = None,
+    gsis_by_table: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
-    """V10.7: Collect AWS/DynamoDB ConsumedReadCapacityUnits / ConsumedWriteCapacityUnits (Sum)
-    and compute on-demand variable cost from canonical ``config/prices_us_east_1.json``.
+    """V10.7 / V11.3: Collect AWS/DynamoDB ConsumedReadCapacityUnits / ConsumedWriteCapacityUnits (Sum)
+    across BOTH base tables AND all GSIs, prorated strictly to [start_utc, end_utc] (aligned 1:1 with
+    `benchmarks/scripts/evaluate_baseline.py`), and compute on-demand variable cost from `prices_us_east_1.json`.
     """
     clean_tables = [t.strip() for t in table_names if t and t.strip()]
     if not clean_tables:
-        return {"tables": {}, "total_rru": 0.0, "total_wru": 0.0, "dynamodb_var_cost_usd": 0.0, "per_request_var_cost_usd": 0.0}
+        return {"tables": {}, "gsis": {}, "total_rru": 0.0, "total_wru": 0.0, "dynamodb_var_cost_usd": 0.0, "per_request_var_cost_usd": 0.0}
 
     if cw_client is None:
         import boto3
 
         cw = boto3.client("cloudwatch", region_name=region)
+        ddb = ddb_client or boto3.client("dynamodb", region_name=region)
     else:
         cw = cw_client
+        ddb = ddb_client
 
     p = prices or load_prices()
     rru_rate = float(p["dynamodb"]["on_demand_rru_per_million"])
     wru_rate = float(p["dynamodb"]["on_demand_wru_per_million"])
 
-    by_table: dict[str, dict[str, float]] = {}
+    resolved_gsis: dict[str, list[str]] = {}
+    for tname in clean_tables:
+        if gsis_by_table is not None and tname in gsis_by_table:
+            resolved_gsis[tname] = [str(g) for g in gsis_by_table[tname] if g]
+        elif ddb is not None:
+            try:
+                desc = ddb.describe_table(TableName=tname).get("Table") or {}
+                resolved_gsis[tname] = [str(g["IndexName"]) for g in (desc.get("GlobalSecondaryIndexes") or []) if g.get("IndexName")]
+            except Exception:
+                resolved_gsis[tname] = []
+        else:
+            resolved_gsis[tname] = []
+
+    by_table: dict[str, dict[str, Any]] = {}
     total_rru = 0.0
     total_wru = 0.0
     for tname in clean_tables:
-        t_rru = 0.0
-        t_wru = 0.0
-        for metric_name, target_key in (("ConsumedReadCapacityUnits", "rru"), ("ConsumedWriteCapacityUnits", "wru")):
-            resp = cw.get_metric_statistics(
-                Namespace="AWS/DynamoDB",
-                MetricName=metric_name,
-                Dimensions=[{"Name": "TableName", "Value": tname}],
-                StartTime=start_utc,
-                EndTime=end_utc,
-                Period=60,
-                Statistics=["Sum"],
+        base_dims = [{"Name": "TableName", "Value": tname}]
+        t_rru = _sum_cw_metric_prorated(
+            cw, namespace="AWS/DynamoDB", metric_name="ConsumedReadCapacityUnits",
+            dimensions=base_dims, start_utc=start_utc, end_utc=end_utc,
+        )
+        t_wru = _sum_cw_metric_prorated(
+            cw, namespace="AWS/DynamoDB", metric_name="ConsumedWriteCapacityUnits",
+            dimensions=base_dims, start_utc=start_utc, end_utc=end_utc,
+        )
+        gsi_detail: dict[str, dict[str, float]] = {}
+        for gsi in resolved_gsis.get(tname, []):
+            g_dims = [{"Name": "TableName", "Value": tname}, {"Name": "GlobalSecondaryIndexName", "Value": gsi}]
+            g_rru = _sum_cw_metric_prorated(
+                cw, namespace="AWS/DynamoDB", metric_name="ConsumedReadCapacityUnits",
+                dimensions=g_dims, start_utc=start_utc, end_utc=end_utc,
             )
-            val = sum(float(d.get("Sum", 0.0)) for d in (resp.get("Datapoints") or []))
-            if target_key == "rru":
-                t_rru = val
-            else:
-                t_wru = val
-        by_table[tname] = {"rru": round(t_rru, 2), "wru": round(t_wru, 2)}
+            g_wru = _sum_cw_metric_prorated(
+                cw, namespace="AWS/DynamoDB", metric_name="ConsumedWriteCapacityUnits",
+                dimensions=g_dims, start_utc=start_utc, end_utc=end_utc,
+            )
+            gsi_detail[gsi] = {"rru": round(g_rru, 2), "wru": round(g_wru, 2)}
+            t_rru += g_rru
+            t_wru += g_wru
+        entry: dict[str, Any] = {"rru": round(t_rru, 2), "wru": round(t_wru, 2)}
+        if gsi_detail:
+            entry["gsis"] = gsi_detail
+        by_table[tname] = entry
         total_rru += t_rru
         total_wru += t_wru
 
@@ -420,9 +515,11 @@ def collect_dynamodb_consumed_capacity(
     per_req = (var_cost / float(total_sent)) if total_sent > 0 else 0.0
     return {
         "pricing_source": "config/prices_us_east_1.json",
+        "prorated": True,
         "start_utc": start_utc,
         "end_utc": end_utc,
         "tables": by_table,
+        "gsis": resolved_gsis,
         "total_rru": round(total_rru, 2),
         "total_wru": round(total_wru, 2),
         "on_demand_rru_per_million": rru_rate,
@@ -432,8 +529,137 @@ def collect_dynamodb_consumed_capacity(
     }
 
 
+def _alb_cw_dimension(alb_arn_or_dim: str) -> str:
+    s = str(alb_arn_or_dim or "").strip()
+    if ":loadbalancer/" in s:
+        return s.split(":loadbalancer/", 1)[1]
+    return s
+
+
+def collect_alb_lcu_usage(
+    *,
+    alb_dimensions: list[str],
+    region: str = "us-east-1",
+    start_utc: str,
+    end_utc: str,
+    total_sent: int = 0,
+    prices: dict[str, Any] | None = None,
+    cw_client: Any | None = None,
+) -> dict[str, Any]:
+    """V11.3: Collect prorated AWS/ApplicationELB `ConsumedLCUs` (LCU-hours) across ALB dimensions."""
+    dims = [_alb_cw_dimension(d) for d in alb_dimensions if str(d or "").strip()]
+    if not dims:
+        return {"albs": {}, "total_lcu_hours": 0.0, "alb_lcu_var_cost_usd": 0.0, "per_request_var_cost_usd": 0.0}
+    if cw_client is None:
+        import boto3
+
+        cw = boto3.client("cloudwatch", region_name=region)
+    else:
+        cw = cw_client
+
+    p = prices or load_prices()
+    lcu_rate = float((p.get("alb") or {}).get("lcu_hourly", 0.008))
+    by_alb: dict[str, float] = {}
+    total_lcu_hours = 0.0
+    for dim in dims:
+        # ConsumedLCUs Average over each 1-min bucket * (ov_s / 60) gives LCU-minutes -> /60 gives LCU-hours
+        lcu_minutes = _sum_cw_metric_prorated(
+            cw,
+            namespace="AWS/ApplicationELB",
+            metric_name="ConsumedLCUs",
+            dimensions=[{"Name": "LoadBalancer", "Value": dim}],
+            start_utc=start_utc,
+            end_utc=end_utc,
+            statistic="Average",
+        )
+        lcu_hrs = lcu_minutes / 60.0
+        by_alb[dim] = round(lcu_hrs, 6)
+        total_lcu_hours += lcu_hrs
+
+    var_cost = total_lcu_hours * lcu_rate
+    per_req = (var_cost / float(total_sent)) if total_sent > 0 else 0.0
+    return {
+        "pricing_source": "config/prices_us_east_1.json",
+        "start_utc": start_utc,
+        "end_utc": end_utc,
+        "albs": by_alb,
+        "total_lcu_hours": round(total_lcu_hours, 6),
+        "lcu_hourly_usd": lcu_rate,
+        "alb_lcu_var_cost_usd": round(var_cost, 6),
+        "per_request_var_cost_usd": round(per_req, 9),
+    }
+
+
+_FIXTURE_POLLUTION_STATUS_CODES = frozenset({"400", "404", "409", "410", "422"})
+
+
+def detect_fixture_pollution(
+    point_res: dict[str, Any],
+    prior_results: dict[str, dict[str, Any]] | None = None,
+) -> str | None:
+    """V11.2: Detect stale/exhausted one-shot fixture pollution (e.g. skipped post_warmup_reset).
+
+    Flags a non-BURST steady point when >=2 categories exhibit >=25% error rate dominated (>=80%) by
+    4xx client/missing-state status codes (`400/404/409/410/422`, NOT 5xx/0 saturation), while those
+    same categories were clean (<=5% error rate) at an earlier steady point (`L1..L4`).
+    """
+    lbl = str(point_res.get("label") or "").upper()
+    if lbl in ("L0", "BURST"):
+        return None
+    cats = ((point_res.get("load") or {}).get("categories") or {}) if isinstance(point_res.get("load"), dict) else {}
+    if not isinstance(cats, dict) or not cats:
+        return None
+
+    polluted: list[tuple[str, float]] = []
+    for cid, cm in cats.items():
+        if not isinstance(cm, dict):
+            continue
+        cnt = int(cm.get("count") or 0)
+        er = float(cm.get("error_rate") or 0.0)
+        if cnt < 5 or er < 0.25:
+            continue
+        codes = cm.get("error_status_counts") or {}
+        if not isinstance(codes, dict) or not codes:
+            continue
+        tot_err = sum(int(v or 0) for v in codes.values())
+        client_4xx = sum(int(v or 0) for k, v in codes.items() if str(k) in _FIXTURE_POLLUTION_STATUS_CODES)
+        if tot_err > 0 and (client_4xx / tot_err) >= 0.80:
+            polluted.append((str(cid), er))
+
+    if len(polluted) < 2:
+        return None
+
+    if prior_results:
+        had_clean_earlier = False
+        for plbl in ("L1", "L2", "L3", "L4"):
+            pr = prior_results.get(plbl)
+            if not isinstance(pr, dict):
+                continue
+            pcats = ((pr.get("load") or {}).get("categories") or {}) if isinstance(pr.get("load"), dict) else {}
+            if any(
+                cid in pcats
+                and int((pcats[cid] or {}).get("count") or 0) >= 5
+                and (
+                    float((pcats[cid] or {}).get("error_rate")) <= 0.05
+                    if (pcats[cid] or {}).get("error_rate") is not None
+                    else False
+                )
+                for cid, _ in polluted
+            ):
+                had_clean_earlier = True
+                break
+        if not had_clean_earlier:
+            return None
+
+    summary_items = ", ".join(f"{cid}={er*100:.1f}%" for cid, er in sorted(polluted, key=lambda x: -x[1])[:4])
+    return (
+        f"[V11.2-FIXTURE-POLLUTION] {lbl or 'point'} has {len(polluted)} categories with >=25% 4xx "
+        f"(stale/consumed fixtures, not 5xx saturation): {summary_items}"
+    )
+
+
 def _is_reusable_point_json(pt_file: Path, label: str, target_rps: float) -> dict[str, Any] | None:
-    """V10.6: Return parsed point.json if it is a complete, matching checkpoint for ``(label, target_rps)``."""
+    """V10.6 / V11.2: Return parsed point.json if it is a complete, non-polluted checkpoint for ``(label, target_rps)``."""
     if not pt_file.is_file():
         return None
     try:
@@ -441,6 +667,8 @@ def _is_reusable_point_json(pt_file: Path, label: str, target_rps: float) -> dic
     except Exception:
         return None
     if not isinstance(data, dict) or str(data.get("label") or "") != label:
+        return None
+    if data.get("fixture_pollution_warning"):
         return None
     try:
         prev_rps = float(data.get("target_rps"))
@@ -467,15 +695,17 @@ def _collect_point_telemetry(
     cw_namespace: str | None = None,
     rds_instance_id: str | None = None,
     dynamodb_tables: list[str] | None = None,
+    alb_dimensions: list[str] | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
     db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
     dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
+    alb_lcu_collector: Callable[..., dict[str, Any]] | None = None,
     settle_delay_s: float = 0.0,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
-    """V11: Collect 1-min CloudWatch EC2/CWAgent/RDS/DynamoDB telemetry into ``result`` (optionally pipelined)."""
-    if not (asg_name or rds_instance_id or dynamodb_tables):
+    """V11 / V11.3: Collect 1-min CloudWatch EC2/CWAgent/RDS/DynamoDB(+GSI)/ALB-LCU telemetry into ``result``."""
+    if not (asg_name or rds_instance_id or dynamodb_tables or alb_dimensions):
         return result
     if settle_delay_s > 0.0:
         time.sleep(float(settle_delay_s))
@@ -499,16 +729,36 @@ def _collect_point_telemetry(
         headroom["rds_cpu"] = db_metrics
         headroom["db_cpu_1m_pct"] = db_metrics.get("avg_1m_pct") or []
     if dynamodb_tables:
+        # V11.3: Pass exact active [window_start_utc, window_end_utc] (NOT -15s/+45s padded window)
+        # so pre-point reset/seed WRUs never leak into prorated DynamoDB variable cost!
+        exact_s = str(raw.get("window_start_utc") or win_s or "")
+        exact_e = str(raw.get("window_end_utc") or win_e or "")
         ddb_fn = dynamodb_collector or collect_dynamodb_consumed_capacity
         ddb_metrics = ddb_fn(
             table_names=list(dynamodb_tables),
             region=region,
-            start_utc=win_s,
-            end_utc=win_e,
+            start_utc=exact_s,
+            end_utc=exact_e,
             total_sent=int(raw.get("total_sent") or 0),
         )
         result["dynamodb_usage"] = ddb_metrics
-        result["per_request_var_cost_usd"] = ddb_metrics.get("per_request_var_cost_usd", 0.0)
+        result["per_request_var_cost_usd"] = float(ddb_metrics.get("per_request_var_cost_usd", 0.0))
+    if alb_dimensions:
+        exact_s = str(raw.get("window_start_utc") or win_s or "")
+        exact_e = str(raw.get("window_end_utc") or win_e or "")
+        alb_fn = alb_lcu_collector or collect_alb_lcu_usage
+        alb_metrics = alb_fn(
+            alb_dimensions=list(alb_dimensions),
+            region=region,
+            start_utc=exact_s,
+            end_utc=exact_e,
+            total_sent=int(raw.get("total_sent") or 0),
+        )
+        result["alb_lcu_usage"] = alb_metrics
+        result["per_request_var_cost_usd"] = round(
+            float(result.get("per_request_var_cost_usd") or 0.0) + float(alb_metrics.get("per_request_var_cost_usd") or 0.0),
+            9,
+        )
     if headroom:
         result["host_headroom"] = headroom
     if out_path is not None:
@@ -550,10 +800,12 @@ def run_standard_load_point(
     cw_namespace: str | None = None,
     rds_instance_id: str | None = None,
     dynamodb_tables: list[str] | None = None,
+    alb_dimensions: list[str] | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
     db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
     dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
+    alb_lcu_collector: Callable[..., dict[str, Any]] | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
@@ -808,7 +1060,7 @@ def run_standard_load_point(
         result["async_canary"] = canary_res
         result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
 
-    if not defer_cw_collection and (asg_name or rds_instance_id or dynamodb_tables):
+    if not defer_cw_collection and (asg_name or rds_instance_id or dynamodb_tables or alb_dimensions):
         _collect_point_telemetry(
             result,
             raw=raw,
@@ -817,10 +1069,12 @@ def run_standard_load_point(
             cw_namespace=cw_namespace,
             rds_instance_id=rds_instance_id,
             dynamodb_tables=dynamodb_tables,
+            alb_dimensions=alb_dimensions,
             cpu_collector=cpu_collector,
             mem_collector=mem_collector,
             db_cpu_collector=db_cpu_collector,
             dynamodb_collector=dynamodb_collector,
+            alb_lcu_collector=alb_lcu_collector,
             settle_delay_s=0.0,
             out_path=None,
         )
@@ -875,10 +1129,12 @@ def run_bench_sweep(
     cw_namespace: str | None = None,
     rds_instance_id: str | None = None,
     dynamodb_tables: list[str] | None = None,
+    alb_dimensions: list[str] | None = None,
     cpu_collector: Callable[..., dict[str, Any]] | None = None,
     mem_collector: Callable[..., dict[str, Any]] | None = None,
     db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
     dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
+    alb_lcu_collector: Callable[..., dict[str, Any]] | None = None,
     reset_cmd: str | None = None,
     reset_cwd: Path | None = None,
     reset_timeout_s: float = 900.0,
@@ -909,6 +1165,7 @@ def run_bench_sweep(
             reset_cmd,
             cwd=reset_cwd,
             timeout_s=float(reset_timeout_s),
+            run_tag=run_tag,
             points_rps_map=pts_rps_map,
             default_duration_s=eff_reset_dur,
         )
@@ -920,7 +1177,7 @@ def run_bench_sweep(
     reused_labels: list[str] = []
     executed_labels: list[str] = []
     ckpt_path = out_dir / "sweep_checkpoint.json"
-    has_telemetry_targets = bool(asg_name or rds_instance_id or dynamodb_tables)
+    has_telemetry_targets = bool(asg_name or rds_instance_id or dynamodb_tables or alb_dimensions)
     use_cw_pipeline = bool(overlap_cw_collection and has_telemetry_targets)
     all_live_collectors = (
         cpu_collector is None and mem_collector is None and db_cpu_collector is None and dynamodb_collector is None
@@ -1000,16 +1257,67 @@ def run_bench_sweep(
                 cw_namespace=cw_namespace,
                 rds_instance_id=rds_instance_id,
                 dynamodb_tables=dynamodb_tables,
+                alb_dimensions=alb_dimensions,
                 cpu_collector=cpu_collector,
                 mem_collector=mem_collector,
                 db_cpu_collector=db_cpu_collector,
                 dynamodb_collector=dynamodb_collector,
+                alb_lcu_collector=alb_lcu_collector,
                 reset_hook=effective_reset,
                 render_hook=render_hook,
                 load_runner=load_runner,
                 defer_cw_collection=use_cw_pipeline,
                 out_path=pt_file,
             )
+            poll_warn = detect_fixture_pollution(res, results)
+            if poll_warn and effective_reset is not None:
+                # V11.2: Auto-retry once on detected 4xx fixture pollution (e.g. skipped post-warmup reset)
+                res_retry = run_standard_load_point(
+                    run_tag=run_tag,
+                    point_label=label,
+                    base_url=base_url,
+                    target_rps=rps,
+                    scenarios=scenarios,
+                    calibration=calibration,
+                    region=region,
+                    duration_s=duration_s,
+                    adaptive=adaptive,
+                    adaptive_max_duration_s=adaptive_max_duration_s,
+                    convergence_rel_tol=convergence_rel_tol,
+                    skip_warmup_slices=skip_warmup_slices,
+                    warmup_slice_s=warmup_slice_s,
+                    min_healthy_instances=(min_healthy_by_point or {}).get(label),
+                    scale_wait_timeout_s=scale_wait_timeout_s,
+                    asg_waiter=asg_waiter,
+                    warmup_runner=warmup_runner,
+                    burst_baseline_rps=burst_baseline_rps,
+                    burst_canary_duration_s=burst_canary_duration_s,
+                    burst_capacity_probe=burst_capacity_probe,
+                    min_samples_per_category=min_samples_per_category,
+                    canary_specs=canary_specs,
+                    canary_render_hook=canary_render_hook,
+                    canary_runner=canary_runner,
+                    in_region_canary=in_region_canary,
+                    asg_name=asg_name,
+                    cw_namespace=cw_namespace,
+                    rds_instance_id=rds_instance_id,
+                    dynamodb_tables=dynamodb_tables,
+                    cpu_collector=cpu_collector,
+                    mem_collector=mem_collector,
+                    db_cpu_collector=db_cpu_collector,
+                    dynamodb_collector=dynamodb_collector,
+                    reset_hook=effective_reset,
+                    render_hook=render_hook,
+                    load_runner=load_runner,
+                    defer_cw_collection=use_cw_pipeline,
+                    out_path=pt_file,
+                )
+                res_retry["fixture_pollution_retried"] = True
+                res = res_retry
+                poll_warn = detect_fixture_pollution(res, results)
+            if poll_warn:
+                res["fixture_pollution_warning"] = poll_warn
+                pt_file.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
             results[label] = res
             executed_labels.append(label)
             _write_checkpoint()
@@ -1023,10 +1331,12 @@ def run_bench_sweep(
                     cw_namespace=cw_namespace,
                     rds_instance_id=rds_instance_id,
                     dynamodb_tables=dynamodb_tables,
+                    alb_dimensions=alb_dimensions,
                     cpu_collector=cpu_collector,
                     mem_collector=mem_collector,
                     db_cpu_collector=db_cpu_collector,
                     dynamodb_collector=dynamodb_collector,
+                    alb_lcu_collector=alb_lcu_collector,
                     settle_delay_s=eff_settle_s,
                     out_path=pt_file,
                 )

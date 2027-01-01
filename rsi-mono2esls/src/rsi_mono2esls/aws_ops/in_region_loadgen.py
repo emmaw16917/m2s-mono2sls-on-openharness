@@ -399,9 +399,134 @@ def _one_call(req_spec):
     dur_ms = (time.perf_counter() - t0) * 1000.0
     return req_spec["category_id"], dur_ms, err, status, is_cold
 
+def _handle_purge_dynamodb(event):
+    import boto3
+    region = str(event.get("region") or "us-east-1")
+    raw_tables = list(event.get("tables") or [])
+    if not raw_tables:
+        return {"ok": True, "execution_location": "in_region_lambda", "total_deleted": 0, "tables": {}}
+
+    ddb = boto3.client("dynamodb", region_name=region)
+
+    def _attr_str(av):
+        if not isinstance(av, dict):
+            return ""
+        for t in ("S", "N", "B"):
+            if t in av:
+                return str(av[t])
+        return ""
+
+    def _purge_one(spec):
+        t0 = time.perf_counter()
+        if isinstance(spec, str):
+            spec = {"table_name": spec}
+        tname = str(spec["table_name"])
+        key_names = list(spec.get("key_names") or [])
+        preserve_prefixes = [str(p) for p in (spec.get("preserve_key_prefixes") or []) if p]
+        preserve_values = {str(v) for v in (spec.get("preserve_values") or []) if v}
+        max_w = max(2, min(24, int(spec.get("max_workers") or 12)))
+        total_segments = max(1, min(8, int(spec.get("scan_segments") or 4)))
+
+        if not key_names:
+            desc = ddb.describe_table(TableName=tname)["Table"]
+            key_names = [ks["AttributeName"] for ks in (desc.get("KeySchema") or [])]
+        if not key_names:
+            return tname, {"ok": False, "error": "missing_key_schema", "deleted": 0, "preserved": 0, "elapsed_s": 0.0}
+
+        proj_expr = ", ".join(f"#k{i}" for i in range(len(key_names)))
+        expr_names = {f"#k{i}": k for i, k in enumerate(key_names)}
+
+        def _flush_batch(reqs):
+            unproc = {tname: reqs}
+            for att in range(10):
+                resp = ddb.batch_write_item(RequestItems=unproc)
+                unproc = resp.get("UnprocessedItems") or {}
+                if not unproc.get(tname):
+                    return len(reqs)
+                time.sleep(min(2.0, 0.05 * (2 ** att)))
+            raise RuntimeError(f"UnprocessedItems remained for {tname}: {len(unproc.get(tname, []))}")
+
+        def _scan_segment(seg_idx):
+            seg_keys = []
+            seg_preserved = 0
+            kw = {
+                "TableName": tname,
+                "ProjectionExpression": proj_expr,
+                "ExpressionAttributeNames": expr_names,
+            }
+            if total_segments > 1:
+                kw["Segment"] = seg_idx
+                kw["TotalSegments"] = total_segments
+            while True:
+                resp = ddb.scan(**kw)
+                for item in resp.get("Items") or []:
+                    key = {k: item[k] for k in key_names if k in item}
+                    if len(key) != len(key_names):
+                        continue
+                    if preserve_prefixes or preserve_values:
+                        pk_val = _attr_str(key[key_names[0]])
+                        if pk_val in preserve_values or any(pk_val.startswith(pf) for pf in preserve_prefixes):
+                            seg_preserved += 1
+                            continue
+                    seg_keys.append({"DeleteRequest": {"Key": key}})
+                lek = resp.get("LastEvaluatedKey")
+                if not lek:
+                    break
+                kw["ExclusiveStartKey"] = lek
+            return seg_keys, seg_preserved
+
+        all_reqs = []
+        preserved = 0
+        if total_segments > 1:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=total_segments) as sp:
+                for sk, pr in sp.map(_scan_segment, range(total_segments)):
+                    all_reqs.extend(sk)
+                    preserved += pr
+        else:
+            all_reqs, preserved = _scan_segment(0)
+
+        batches = [all_reqs[i : i + 25] for i in range(0, len(all_reqs), 25)]
+        deleted = 0
+        if batches:
+            w = max(1, min(max_w, len(batches)))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=w) as dp:
+                for n in dp.map(_flush_batch, batches):
+                    deleted += n
+
+        return tname, {
+            "ok": True,
+            "mode": "in_region_lambda_batch_delete",
+            "deleted": deleted,
+            "preserved": preserved,
+            "batches": len(batches),
+            "elapsed_s": round(time.perf_counter() - t0, 3),
+        }
+
+    t_all = time.perf_counter()
+    results = {}
+    ok_all = True
+    total_del = 0
+    tbl_workers = max(1, min(6, len(raw_tables)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=tbl_workers) as tp:
+        for tname, info in tp.map(_purge_one, raw_tables):
+            results[tname] = info
+            if not info.get("ok"):
+                ok_all = False
+            total_del += int(info.get("deleted") or 0)
+
+    return {
+        "ok": ok_all,
+        "execution_location": "in_region_lambda",
+        "total_deleted": total_del,
+        "elapsed_s": round(time.perf_counter() - t_all, 3),
+        "tables": results,
+    }
+
 def handler(event, context):
     if event.get("mode") == "async_canary":
         return _handle_async_canary(event)
+    if event.get("mode") == "purge_dynamodb":
+        return _handle_purge_dynamodb(event)
     base_url = event["base_url"].rstrip("/")
     rps = float(event["target_rps"])
     duration_s = float(event.get("duration_s", 60.0))
@@ -574,7 +699,34 @@ def ensure_in_region_probe(run_tag: str, region: str = "us-east-1", *, lambda_cl
             if "ResourceNotFoundException" not in type(exc).__name__ and "ResourceNotFoundException" not in str(exc):
                 raise
 
+        def _ensure_ddb_purge_policy() -> None:
+            policy_doc = {
+                "Version": "2012-10-17",
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Action": [
+                            "dynamodb:DescribeTable",
+                            "dynamodb:Scan",
+                            "dynamodb:BatchWriteItem",
+                            "dynamodb:DeleteItem",
+                        ],
+                        "Resource": "arn:aws:dynamodb:*:*:table/rsi-*",
+                    }
+                ],
+            }
+            if hasattr(iam, "put_role_policy"):
+                try:
+                    iam.put_role_policy(
+                        RoleName=role_name,
+                        PolicyName="rsi-loadprobe-ddb-purge",
+                        PolicyDocument=json.dumps(policy_doc),
+                    )
+                except Exception:
+                    pass
+
         if fn_exists:
+            _ensure_ddb_purge_policy()
             if remote_sha != local_sha:
                 for attempt in range(4):
                     try:
@@ -595,6 +747,7 @@ def ensure_in_region_probe(run_tag: str, region: str = "us-east-1", *, lambda_cl
         }
         try:
             role_arn = iam.get_role(RoleName=role_name)["Role"]["Arn"]
+            _ensure_ddb_purge_policy()
         except Exception as exc:
             if "NoSuchEntity" not in type(exc).__name__ and "NoSuchEntity" not in str(exc):
                 raise
@@ -608,6 +761,7 @@ def ensure_in_region_probe(run_tag: str, region: str = "us-east-1", *, lambda_cl
                 RoleName=role_name,
                 PolicyArn="arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
             )
+            _ensure_ddb_purge_policy()
             time.sleep(8)  # allow IAM role propagation
 
         for attempt in range(4):
@@ -651,6 +805,10 @@ def destroy_in_region_probe(run_tag: str, region: str = "us-east-1") -> dict[str
         pass
 
     try:
+        iam.delete_role_policy(RoleName=role_name, PolicyName="rsi-loadprobe-ddb-purge")
+    except Exception:
+        pass
+    try:
         iam.detach_role_policy(
             RoleName=role_name,
             PolicyArn="arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
@@ -664,6 +822,44 @@ def destroy_in_region_probe(run_tag: str, region: str = "us-east-1") -> dict[str
         pass
 
     return {"deleted": removed}
+
+
+def purge_dynamodb_tables_in_region(
+    run_tag: str,
+    tables: list[str | dict[str, Any]],
+    region: str = "us-east-1",
+    *,
+    lambda_client: Any | None = None,
+    iam_client: Any | None = None,
+) -> dict[str, Any]:
+    """V11.2: Fast in-region Lambda DynamoDB purge (parallel segmented Scan + concurrent 25-item BatchWriteItem).
+
+    Eliminates 200-650s cross-ocean WAN reset bottlenecks by executing Scan+Delete inside `us-east-1` (<2ms RTT).
+    Supports string table names or dicts `{table_name, key_names?, preserve_key_prefixes?, preserve_values?, max_workers?, scan_segments?}`.
+    """
+    import boto3
+    from botocore.config import Config as BotoConfig
+
+    if not tables:
+        return {"ok": True, "execution_location": "in_region_lambda", "total_deleted": 0, "tables": {}}
+
+    fn_name = (
+        ensure_in_region_probe(run_tag, region=region, lambda_client=lambda_client, iam_client=iam_client)
+        if lambda_client is None
+        else f"rsi-loadprobe-{run_tag}"
+    )
+    lam = lambda_client or boto3.client(
+        "lambda",
+        region_name=region,
+        config=BotoConfig(read_timeout=310, connect_timeout=30, tcp_keepalive=True, retries={"max_attempts": 1}),
+    )
+    payload = json.dumps({"mode": "purge_dynamodb", "region": region, "tables": tables}).encode("utf-8")
+    resp = lam.invoke(FunctionName=fn_name, Payload=payload)
+    raw = resp["Payload"].read().decode("utf-8")
+    parsed = json.loads(raw)
+    if isinstance(parsed, dict) and parsed.get("errorMessage"):
+        raise RuntimeError(f"in-region purge_dynamodb failed: {parsed.get('errorMessage')}")
+    return parsed
 
 
 def _percentile(sorted_vals: list[float], q: float) -> float:
@@ -1190,49 +1386,58 @@ def run_event_driven_burst_load(
     *,
     region: str = "us-east-1",
     slice_s: float = 60.0,
-    peak_max_s: float = 360.0,
+    peak_max_s: float = 540.0,
     cooldown_max_s: float = 180.0,
     convergence_rel_tol: float = 0.08,
+    convergence_abs_tol_ms: float = 15.0,
     max_stable_error_rate: float = 0.05,
+    overlap_slices: bool | None = None,
     window_runner: Any | None = None,
     capacity_probe: Any | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-5 / V11: Event-driven BURST state machine (pre-steady L2 -> peak L6_15x until scaled+healthy+stable -> cooldown).
+    """A-OPT-5 / V11 / V11.2: Event-driven BURST state machine (pre-steady L2 -> peak L6_15x until scaled+healthy+stable -> cooldown).
 
-    V11 fixes:
-      - Requires `max_cat_err_rate <= max_stable_error_rate` before declaring `scaled_and_stable`, preventing
-        15s client-timeout ceiling flatlines (delta=0%) from triggering false early convergence (`todo-v108` bug).
-      - When `capacity_probe` is supplied for an ASG (`max_capacity >= 2`), requires `running >= 2` (scale-out actually occurred)
-        before declaring `scaled_and_stable`, and records honest ASG cooldown behavior instead of `serverless_instant_cooldown`.
+    V11.2 fixes:
+      - Eliminates inter-slice dead-traffic gaps on live AWS (`overlap_slices=True` when `window_runner is None`):
+        schedules consecutive 60s peak slices every `slice_s - 2s` while polling `capacity_probe` asynchronously,
+        so 1-minute CloudWatch EC2 CPU stays uninterrupted >= 70% for 3 consecutive minutes and reliably triggers
+        AWS ASG Target Tracking scale-out (fixes `bookstore-v111-a` `inst=[1,1,1]` bug).
+      - Raises `peak_max_s` default to 540s (9 min) so 3-min TargetTracking alarm + EC2 boot + ALB health check
+        + 2 stable post-scale slices fit comfortably inside the peak budget.
+      - Fixes `cooldown_stop_reason`: only reports `returned_to_baseline_capacity` when `peak_instances > initial_instances`;
+        otherwise explicitly reports `never_scaled_out` (with `scaled_out: False`).
     """
+    import concurrent.futures
+
     runner = window_runner or (
         lambda rps, dur: run_in_region_open_loop_load(
             run_tag, base_url, rps, dur, scenarios, region=region, include_samples=True
         )
     )
+    use_overlap = (window_runner is None) if overlap_slices is None else bool(overlap_slices)
     cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
 
     init_cap = (capacity_probe() or {}) if capacity_probe else {}
     baseline_cap = int(init_cap.get("running", 1)) if capacity_probe else 1
     max_cap = int(init_cap.get("max_capacity", 4)) if capacity_probe else 1
+    expect_scale_out = bool(capacity_probe and max_cap >= 2 and peak_rps > baseline_rps * 1.2)
     pre_res = runner(baseline_rps, slice_s)
     win_start_utc = pre_res.get("window_start_utc") or datetime.now(timezone.utc).isoformat()
 
-    # Peak phase: run until scaling settled & error rate healthy & p99 stable across 2 consecutive slices, or peak_max_s
+    max_peak_slices = max(1, math.ceil(peak_max_s / max(slice_s, 0.05)))
     peak_slices: list[dict[str, Any]] = []
     peak_stop_reason = "peak_max_reached"
     prev_peak_p99: dict[str, float] | None = None
     stable_streak = 0
     peak_max_running = baseline_cap
-    for _ in range(max(1, math.ceil(peak_max_s / max(slice_s, 1.0)))):
-        res = runner(peak_rps, slice_s)
-        peak_slices.append(res)
-        cap_state = (capacity_probe() or {}) if capacity_probe else {"desired": baseline_cap, "running": baseline_cap}
+
+    def _eval_peak_slice(res: dict[str, Any], cap_state: dict[str, Any]) -> bool:
+        nonlocal prev_peak_p99, stable_streak, peak_max_running, peak_stop_reason
         cur_running = int(cap_state.get("running", baseline_cap))
         cur_desired = int(cap_state.get("desired", cur_running))
         peak_max_running = max(peak_max_running, cur_running)
 
-        if capacity_probe and max_cap >= 2 and peak_rps > baseline_rps * 1.2:
+        if expect_scale_out:
             scaled_settled = (cur_running >= 2) and (cur_desired == cur_running)
         else:
             scaled_settled = cur_desired == cur_running
@@ -1244,29 +1449,121 @@ def run_event_driven_burst_load(
 
         cur_p99 = {cid: float(cats_now.get(cid, {}).get("p99_ms", 0.0)) for cid in cat_ids}
         if prev_peak_p99 is not None and scaled_settled and healthy_slice:
-            deltas = [abs(cur_p99[cid] - prev_peak_p99[cid]) / max(prev_peak_p99[cid], 1.0) for cid in cat_ids]
-            if deltas and max(deltas) <= convergence_rel_tol:
-                stable_streak += 1
-            else:
-                stable_streak = 0
+            converged = True
+            for cid in cat_ids:
+                abs_d = abs(cur_p99[cid] - prev_peak_p99[cid])
+                rel_d = abs_d / max(prev_peak_p99[cid], 1.0)
+                if abs_d > float(convergence_abs_tol_ms) and rel_d > float(convergence_rel_tol):
+                    converged = False
+                    break
+            stable_streak = (stable_streak + 1) if converged else 0
         else:
             stable_streak = 0
         prev_peak_p99 = cur_p99 if healthy_slice else None
         if stable_streak >= 1 and len(peak_slices) >= 2:
             peak_stop_reason = "scaled_and_stable"
-            break
+            return True
+        return False
+
+    if use_overlap:
+        # V11.2: Pipelined overlapping peak slices + independent background capacity poller -> ZERO dead traffic gap!
+        cap_lock = threading.Lock()
+        latest_cap: dict[str, Any] = dict(init_cap or {"desired": baseline_cap, "running": baseline_cap})
+        stop_cap_ev = threading.Event()
+
+        poll_interval_s = min(15.0, max(0.05, float(slice_s) / 4.0))
+
+        def _cap_poller() -> None:
+            while not stop_cap_ev.is_set():
+                try:
+                    st = capacity_probe() or {}
+                    with cap_lock:
+                        latest_cap.clear()
+                        latest_cap.update(st)
+                except Exception:
+                    pass
+                stop_cap_ev.wait(poll_interval_s)
+
+        cap_thread = threading.Thread(target=_cap_poller, daemon=True) if capacity_probe else None
+        if cap_thread is not None:
+            cap_thread.start()
+
+        cadence_s = max(0.05, float(slice_s) - min(2.0, 0.05 * float(slice_s)))
+        pending_futs: list[concurrent.futures.Future[dict[str, Any]]] = []
+        should_stop = False
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as peak_pool:
+                t_peak0 = time.monotonic()
+                for idx in range(max_peak_slices):
+                    if idx > 0:
+                        target_launch = t_peak0 + idx * cadence_s
+                        while True:
+                            # Drain any already-finished slices while waiting for the next launch boundary
+                            while pending_futs and pending_futs[0].done():
+                                fin_res = pending_futs.pop(0).result()
+                                peak_slices.append(fin_res)
+                                with cap_lock:
+                                    snap_cap = dict(latest_cap)
+                                if _eval_peak_slice(fin_res, snap_cap):
+                                    should_stop = True
+                                    break
+                            if should_stop:
+                                break
+                            rem = target_launch - time.monotonic()
+                            if rem <= 0:
+                                break
+                            time.sleep(min(0.5, rem))
+                    if should_stop:
+                        break
+                    pending_futs.append(peak_pool.submit(runner, peak_rps, slice_s))
+
+                # Collect remaining in-flight peak slices cleanly
+                for fut in pending_futs:
+                    fin_res = fut.result()
+                    peak_slices.append(fin_res)
+                    with cap_lock:
+                        snap_cap = dict(latest_cap)
+                    if not should_stop and _eval_peak_slice(fin_res, snap_cap):
+                        should_stop = True
+        finally:
+            stop_cap_ev.set()
+            if cap_thread is not None:
+                cap_thread.join(timeout=5.0)
+    else:
+        for _ in range(max_peak_slices):
+            res = runner(peak_rps, slice_s)
+            peak_slices.append(res)
+            cap_state = (capacity_probe() or {}) if capacity_probe else {"desired": baseline_cap, "running": baseline_cap}
+            if _eval_peak_slice(res, cap_state):
+                break
+
+    scaled_out_occurred = bool(peak_max_running > baseline_cap)
 
     # Cooldown phase: run until active capacity returns to baseline_cap or cooldown_max_s
     cool_slices: list[dict[str, Any]] = []
-    cool_stop_reason = "asg_cooldown_window_completed" if capacity_probe else "cooldown_max_reached"
+    if capacity_probe:
+        cool_stop_reason = (
+            "asg_cooldown_window_completed"
+            if (scaled_out_occurred or not expect_scale_out)
+            else "never_scaled_out"
+        )
+    else:
+        cool_stop_reason = "cooldown_max_reached"
     end_running = peak_max_running
-    for _ in range(max(1, math.ceil(cooldown_max_s / max(slice_s, 1.0)))):
+    for _ in range(max(1, math.ceil(cooldown_max_s / max(slice_s, 0.05)))):
         res = runner(baseline_rps, slice_s)
         cool_slices.append(res)
         if capacity_probe:
             cap_state = capacity_probe() or {}
             end_running = int(cap_state.get("running", end_running))
-            if end_running <= baseline_cap and len(cool_slices) >= 2:
+            if scaled_out_occurred:
+                if end_running <= baseline_cap and len(cool_slices) >= 2:
+                    cool_stop_reason = "returned_to_baseline_capacity"
+                    break
+            elif expect_scale_out and len(cool_slices) >= 2:
+                cool_stop_reason = "never_scaled_out"
+                break
+            elif (not expect_scale_out) and end_running <= baseline_cap and len(cool_slices) >= 2:
                 cool_stop_reason = "returned_to_baseline_capacity"
                 break
         elif len(cool_slices) >= 2:
@@ -1283,6 +1580,8 @@ def run_event_driven_burst_load(
         "mode": "event_driven_burst",
         "peak_stop_reason": peak_stop_reason,
         "cooldown_stop_reason": cool_stop_reason,
+        "scaled_out": scaled_out_occurred,
+        "overlap_slices": use_overlap,
         "peak_slices": len(peak_slices),
         "cooldown_slices": len(cool_slices),
         "baseline_rps": baseline_rps,

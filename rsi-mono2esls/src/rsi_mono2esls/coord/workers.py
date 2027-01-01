@@ -368,7 +368,7 @@ def worker_settings(job: WorkerJob, other_servers: list[str]) -> dict[str, Any]:
     for cmd_pat in job.deny_commands:
         if cmd_pat not in denied_commands:
             denied_commands.append(cmd_pat)
-    writable = _scope_writable_patterns(ws, job.scope) + [
+    writable = _scope_writable_patterns(ws, (*job.scope, *job.always_allowed)) + [
         f"{tmp}/*",
         f"{home}/AppData/Local/*",
         f"{home}/AppData/Roaming/*",

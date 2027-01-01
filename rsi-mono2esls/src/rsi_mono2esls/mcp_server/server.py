@@ -646,6 +646,7 @@ def verify_a3_baseline_all_tool(
     cw_namespace: str = "",
     region: str = "us-east-1",
     run_functional_smoke: bool = True,
+    smoke_timeout_s: float = 600.0,
     install_cdk_deps_if_missing: bool = False,
 ) -> str:
     """V11-A3-ACCEL: One-shot deterministic A3 baseline verifier (baseline_spec + CDK compliance + live ALB/TargetGroup/CWAgent + isolated smoke test)."""
@@ -658,6 +659,7 @@ def verify_a3_baseline_all_tool(
         health_path=health_path,
         cw_namespace=cw_namespace,
         run_functional_smoke=bool(run_functional_smoke),
+        smoke_timeout_s=float(smoke_timeout_s),
         install_cdk_deps_if_missing=bool(install_cdk_deps_if_missing),
     )
     return json.dumps(res, ensure_ascii=False)
@@ -673,13 +675,27 @@ def run_stage_a4_auto_tool(
     rds_instance_id: str = "",
     start_rps: float = 20.0,
     probe_duration_s: float = 30.0,
-    confirm_duration_s: float = 60.0,
+    confirm_duration_s: float = 90.0,
     skip_golden: bool = False,
     destroy_on_success: bool = False,
+    detach: bool = False,
     region: str = "us-east-1",
 ) -> str:
-    """V11-A4-ACCEL: Deterministic end-to-end Stage A4 orchestrator (golden gate -> M-ref R_max bisect -> fit_calibration -> 8-point M-asg sweep -> SLO reconciliation -> A4.json)."""
+    """V11-A4-ACCEL / V11.2: Deterministic end-to-end Stage A4 orchestrator (supports detach=True + poll_stage_a4_auto_status_tool)."""
     ws = _ws()
+    if detach:
+        from rsi_mono2esls.aws_ops.stage_a_accel import start_stage_a4_auto_background
+
+        fwd = ["--ws", str(ws), "--start-rps", str(float(start_rps)), "--probe-duration-s", str(float(probe_duration_s)), "--confirm-duration-s", str(float(confirm_duration_s)), "--region", region]
+        for flag, val in (("--reset-cmd", reset_cmd), ("--scenarios", scenarios_tpl), ("--canary-specs", canary_tpl), ("--base-url", base_url), ("--asg-name", asg_name), ("--rds-instance-id", rds_instance_id)):
+            if val:
+                fwd.extend([flag, val])
+        if skip_golden:
+            fwd.append("--skip-golden")
+        if destroy_on_success:
+            fwd.append("--destroy-on-success")
+        return json.dumps(start_stage_a4_auto_background(ws, fwd), ensure_ascii=False)
+
     res = run_stage_a4_auto(
         ws,
         reset_cmd=reset_cmd,
@@ -696,6 +712,26 @@ def run_stage_a4_auto_tool(
         destroy_on_success=bool(destroy_on_success),
         overlap_cw=True,
     )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def poll_stage_a4_auto_status_tool(tail_lines: int = 30) -> str:
+    """V11.2: Poll live progress, completed points, and log tail of a detached stage-a4-auto run."""
+    from rsi_mono2esls.aws_ops.stage_a_accel import poll_stage_a4_auto_status
+
+    ws = _ws()
+    return json.dumps(poll_stage_a4_auto_status(ws, tail_lines=int(tail_lines)), ensure_ascii=False)
+
+
+@mcp.tool()
+def purge_ddb_tables_in_region_tool(tables_json: str, region: str = "us-east-1") -> str:
+    """V11.2: Fast in-region Lambda DynamoDB purge (<2ms RTT inside us-east-1; accepts JSON list of table names or specs)."""
+    from rsi_mono2esls.aws_ops.snapshot_reset import fast_purge_dynamodb_tables
+
+    ws = _ws()
+    tables = json.loads(tables_json or "[]")
+    res = fast_purge_dynamodb_tables(tables, run_tag=ws.name, region=region, prefer_in_region_lambda=True)
     return json.dumps(res, ensure_ascii=False)
 
 

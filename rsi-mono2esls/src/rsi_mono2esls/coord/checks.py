@@ -277,6 +277,66 @@ def check_a2_workload(ws: Path) -> CheckResult:
                 f"[V11-A2-PREPARE-CLI] loadtest/prepare_point.py missing required CLI flags: {miss_flags}",
                 relay=f"loadtest/prepare_point.py 缺少统一评测契约必需参数：{miss_flags}（要求支持 --base-url --label --target-rps --duration --pool-size --out-dir --skip-reset）。",
             )
+        # V11.3-A2-ITEMCOUNT: DynamoDB Table.item_count is refreshed only every ~6 hours -> causes stale seed skips or repeated full re-seeds
+        if re.search(r"\.item_count\b", ptxt):
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                "[V11.3-A2-ITEMCOUNT] loadtest/prepare_point.py uses DynamoDB table.item_count (6h stale cache)",
+                relay=(
+                    "loadtest/prepare_point.py 使用了 DynamoDB `table.item_count`（AWS 每 6 小时才刷新一次，实时读永远滞后/为 0，"
+                    "会导致每个负载点反复重写全表或误判空表）。请改用 `GET` 健康/目录端点或 `scan(Limit=1, Select='COUNT')`。"
+                ),
+            )
+
+    # V11.3-A2-CANARY-FP: Reject permanent false-positive canaries that use expect_json_contains_id without extract_id_path
+    # and with static/repeated item IDs on shared Top-K/bounded views (e.g. bookstore book-001 always in Top-20 after warmup).
+    fp_canaries: list[str] = []
+    for sp in obj.async_canary_specs:
+        if sp.expect_json_contains_id and not (sp.extract_id_path or "").strip():
+            pool = list(sp.trigger_pool or [])
+            if not pool:
+                fp_canaries.append(f"{sp.canary_id}(expect_json_contains_id without extract_id_path or unique trigger_pool)")
+            elif len(pool) >= 2:
+                # Check if consecutive pool items target the exact same book_id / item_id / id
+                id_keys = ("book_id", "bookId", "item_id", "itemId", "product_id", "productId", "extracted_id", "id")
+                extracted_vals = [
+                    next((str(p[k]) for k in id_keys if isinstance(p, dict) and p.get(k) is not None), None)
+                    for p in pool[:6]
+                ]
+                non_null = [v for v in extracted_vals if v is not None]
+                if len(non_null) >= 2 and len(set(non_null)) == 1:
+                    fp_canaries.append(f"{sp.canary_id}(repeated static id={non_null[0]!r} on expect_json_contains_id)")
+    if fp_canaries:
+        return CheckResult(
+            "check_a2_workload",
+            False,
+            f"[V11.3-A2-CANARY-FP] permanent false-positive canary contract: {fp_canaries[:4]}",
+            relay=(
+                f"以下异步探针存在永久假阳性风险：{fp_canaries}。"
+                "共享榜单/Top-K 视图（如 bestsellers）若使用 `expect_json_contains_id` 且反复测同一热集 ID，热身一次后永远 20ms 秒过、零区分度！"
+                "请改用独立冷门对象的 `expect_numeric_delta: true`（测计数严格递增）或 `extract_id_path` 按新建唯一 ID 点查。"
+            ),
+        )
+
+    # V11.3-A2-AUTH-ADAPTER: Ensure auth_adapter.py (if provided) is actually wired into functional tests, not dead code
+    func_dir = ws / "tests" / "functional"
+    if func_dir.is_dir() and (func_dir / "auth_adapter.py").is_file():
+        other_py = [p for p in func_dir.rglob("*.py") if p.name != "auth_adapter.py" and "__pycache__" not in p.parts]
+        if other_py and not any(
+            "auth_adapter" in p.read_text(encoding="utf-8", errors="replace")
+            or "AuthAdapter" in p.read_text(encoding="utf-8", errors="replace")
+            for p in other_py
+        ):
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                "[V11.3-A2-AUTH-ADAPTER] tests/functional/auth_adapter.py is unused by any test file",
+                relay=(
+                    "tests/functional/auth_adapter.py 已创建但未被任何功能测试文件引用（所有用例仍硬编码登录端点，导致 Cognito/API-Key 异构 baseline 无法运行）。"
+                    "请在 run_tests.py 与各用例模块中通过 `AuthAdapter.acquire()` 获取凭据。"
+                ),
+            )
 
     # Syntax check all generated A2 python scripts in-process via compile() (<50ms)
     syntax_errs: list[str] = []
@@ -582,6 +642,61 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                         )
                 except Exception:
                     pass
+            # V11.2-BURST-NOSCALE: Reject CPU-bound BURST points that saturated on 1 instance without ever triggering ASG scale-out
+            burst_pf = masg_dir / "BURST" / "point.json"
+            if burst_pf.is_file() and obj.bottleneck_resource == "cpu":
+                try:
+                    b_data = json.loads(burst_pf.read_text(encoding="utf-8")) or {}
+                    b_load = b_data.get("load") or {}
+                    asg_max_cfg = int((bs_raw.get("asg_max") or 4) if isinstance(bs_raw, dict) else 4)
+                    init_inst = int(b_load.get("initial_instances") or 1)
+                    peak_inst = int(b_load.get("peak_instances") or init_inst)
+                    cool_reason = str(b_load.get("cooldown_stop_reason") or "")
+                    b_cats = b_load.get("categories") or {}
+                    b_max_err = max(
+                        (float(cm.get("error_rate") or 0.0) for cm in b_cats.values() if isinstance(cm, dict)),
+                        default=0.0,
+                    )
+                    if asg_max_cfg >= 2 and (
+                        cool_reason == "never_scaled_out"
+                        or (peak_inst <= init_inst and b_max_err > 0.05)
+                    ):
+                        return CheckResult(
+                            "check_a4_calibration",
+                            False,
+                            f"[V11.2-BURST-NOSCALE] CPU-bound BURST never scaled out (instances {init_inst}->{peak_inst}, max_err={b_max_err:.1%}, cooldown={cool_reason or 'unknown'})",
+                            relay=(
+                                f"CPU 瓶颈单体的 BURST 点全程停留在 {peak_inst} 台实例从未触发 ASG 扩容（峰值错误率 {b_max_err:.1%}），"
+                                "请确认 ASG TargetTracking 70% 策略在线并使用连续不间断峰值施压重测 BURST。"
+                            ),
+                        )
+                except Exception:
+                    pass
+            # V11.2-FIXTURE-POLLUTION: Reject steady points polluted by stale/consumed one-shot 4xx fixtures (e.g. skipped post_warmup_reset)
+            from rsi_mono2esls.aws_ops.bench_driver import detect_fixture_pollution
+
+            loaded_steady: dict[str, dict[str, Any]] = {}
+            for pt_lbl in ("L1", "L2", "L3", "L4", "L5", "L6_15x", "L6_20x"):
+                pf = masg_dir / pt_lbl / "point.json"
+                if pf.is_file():
+                    try:
+                        loaded_steady[pt_lbl] = json.loads(pf.read_text(encoding="utf-8"))
+                    except Exception:
+                        pass
+            for pt_lbl, pdata in loaded_steady.items():
+                poll_msg = str(pdata.get("fixture_pollution_warning") or "") or (
+                    detect_fixture_pollution(pdata, loaded_steady) or ""
+                )
+                if poll_msg:
+                    return CheckResult(
+                        "check_a4_calibration",
+                        False,
+                        poll_msg,
+                        relay=(
+                            f"检测到 {pt_lbl} 存在一次性夹具耗尽/重置被跳过导致的大面积 4xx 污染：{poll_msg}。"
+                            "请勿用 TTL 缓存跳过点前或预热后重置，执行完整净库重置后重测该负载点。"
+                        ),
+                    )
             if async_mode == "full_async":
                 wp_raw = _read_json(ws / "storage" / "workload_profile.json")
                 has_async = isinstance(wp_raw, dict) and any(
