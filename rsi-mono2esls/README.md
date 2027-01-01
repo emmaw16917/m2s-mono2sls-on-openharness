@@ -15,6 +15,33 @@
 
 ## 快速开始
 
+### 单体基线标准命令（只跑 A1 → A4）
+
+在仓库根目录打开 PowerShell，激活已安装流水线依赖的环境。确认 AWS 凭据和区域正确，A3、A4 会部署资源并实测，可能产生费用。以下示例使用当前检出的源码，每次运行分配独立工作区。
+
+```powershell
+$app = "ecommerce"  # 跑 Linkding 时改为 "linkding"
+$root = (Get-Location).Path
+$env:PYTHONPATH = Join-Path $root "rsi-mono2esls\src"
+$monolith = (Resolve-Path "Mono2Sls-artifacts\mono_benchmark\$app").Path
+$ws = Join-Path $root "rsi-mono2esls\runs\$app-$(Get-Date -Format yyyyMMdd-HHmmss)-a"
+Write-Host "Workspace: $ws"
+
+python -m rsi_mono2esls run `
+  --ws "$ws" `
+  --monolith "$monolith" `
+  --eval-profile adaptive `
+  --stop-after A4 `
+  --no-official-tests `
+  --mode benchmark
+```
+
+`--mode benchmark` 选择基准实验模式，`--eval-profile adaptive` 使用自适应评估协议。`--no-official-tests` 隔离官方测试，A2 仍会根据单体源码生成端到端测试。`--stop-after A4` 在基线归档后停止，不进入 B–E。结束后请核查 AWS 资源是否已清理。
+
+查看进度可执行 `python -m rsi_mono2esls status --ws "$ws"`。在另一终端中将 `$ws` 设为启动时打印的路径。
+
+### 离线验证与全流程运行
+
 ```powershell
 # 运行全套离线单元测试与假 worker 端到端闭环验证
 pytest D:\Emma\MyLab\Mono2SLs\rsi-mono2esls\tests -v
