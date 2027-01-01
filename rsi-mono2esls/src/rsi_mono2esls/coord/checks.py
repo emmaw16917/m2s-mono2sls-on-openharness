@@ -151,6 +151,135 @@ def check_a2_workload(ws: Path) -> CheckResult:
                 "并在点前渲染脚本的 trigger_pool 中填入对应键值。"
             ),
         )
+    # V11-A2-CANARY: Enforce per-async-category/flow canary coverage and shared bounded-view <=0.5 rps
+    if async_mode == "full_async" and has_async_cats and obj.async_canary_specs:
+        covered_async = {c.category_id for c in obj.async_canary_specs}
+        flow_covered_cats: set[str] = set()
+        for fl in obj.business_flows:
+            if any(cid in covered_async for cid in fl.request_categories):
+                flow_covered_cats.update(fl.request_categories)
+        uncovered_async = [
+            c.category_id
+            for c in obj.categories
+            if c.is_async
+            and c.category_id not in covered_async
+            and (c.async_kind is not None or c.category_id not in flow_covered_cats)
+        ]
+        if uncovered_async:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V11-A2-CANARY-COV] is_async=True categories missing async_canary_specs: {uncovered_async}",
+                relay=(
+                    f"以下标注为 is_async=True 的业务类别缺少对应的 async_canary_specs 探针：{uncovered_async}。"
+                    "请为每个异步类别补充单跳 C4 合规 Canary，或将并非异步/无需异步解耦的纯同步 CRUD 类别改为 is_async=false。"
+                ),
+            )
+        shared_views: dict[str, float] = {}
+        for sp in obj.async_canary_specs:
+            if "{id}" not in sp.poll_path_template and "{order_id}" not in sp.poll_path_template:
+                shared_views[sp.poll_path_template] = shared_views.get(sp.poll_path_template, 0.0) + float(sp.canary_rps)
+        over_bounded = {
+            tgt: round(rate, 3)
+            for tgt, rate in shared_views.items()
+            if rate > 0.5001 and sum(1 for sp in obj.async_canary_specs if sp.poll_path_template == tgt) >= 2
+        }
+        if over_bounded:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V11-A2-BOUNDED-VIEW] multiple canaries polling shared non-point-lookup view > 0.5 rps: {over_bounded}",
+                relay=(
+                    f"多条 Canary 共享同一非按 ID 点查轮询路径且合计速率 > 0.5 rps：{over_bounded}（极易像 bookstore Top-20 互挤导致假超时）。"
+                    "请改用按提取 `{id}` 点查，或将共享列表视图下的合计 canary_rps 降至 <= 0.5。"
+                ),
+            )
+
+    # V11-A2-STATIC: Pre-flight static & CLI contract verification on tests/functional, seed_data, and loadtest
+    func_dir = ws / "tests" / "functional"
+    if func_dir.is_dir() and any(func_dir.iterdir()):
+        valid_runners = ("run_tests.py", "run_functional.py", "run.cjs")
+        if not any((func_dir / rn).is_file() for rn in valid_runners):
+            found_py = sorted(p.name for p in func_dir.glob("*.py"))
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V11-A2-RUNNER] tests/functional/ missing standard entrypoint (run_tests.py); found {found_py[:6]}",
+                relay=(
+                    f"tests/functional/ 缺少统一评测器要求的标准入口文件 `run_tests.py`（当前仅发现 {found_py[:8]}，如 `run_all.py` 会导致 evaluate_baseline.py 失败）。"
+                    "请将主入口命名为 `tests/functional/run_tests.py` 并支持 `--base-url --json-out --coverage-out`。"
+                ),
+            )
+        runner_py = func_dir / "run_tests.py"
+        if runner_py.is_file():
+            r_txt = runner_py.read_text(encoding="utf-8", errors="replace")
+            if re.search(r"os\.path\.join\(\s*(?:HERE|DIR|ROOT|os\.path\.dirname)\b[^)]*['\"]report\.json['\"]", r_txt) or (
+                "Path(__file__)" in r_txt and '"report.json"' in r_txt and "tempfile" not in r_txt and "eval/tmp" not in r_txt
+            ):
+                return CheckResult(
+                    "check_a2_workload",
+                    False,
+                    "[V11-A2-OUTPATH] tests/functional/run_tests.py defaults report.json inside tests/functional/",
+                    relay=(
+                        "tests/functional/run_tests.py 的默认输出路径指向了套件目录内部（下游 A4/C3 直接调用会触发 write_scope 越界回滚！）。"
+                        "请将 `--json-out` / `--coverage-out` 默认值改为 `tempfile.gettempdir()`，并用 `os.path.abspath` 按 cwd 解析相对路径。"
+                    ),
+                )
+
+    seed_dir = ws / "seed_data"
+    if seed_dir.is_dir():
+        raw_bwi_files: list[str] = []
+        for py_f in sorted(seed_dir.glob("*.py")):
+            stxt = py_f.read_text(encoding="utf-8", errors="replace")
+            if ".batch_write_item(" in stxt and "TypeSerializer" not in stxt and "batch_writer" not in stxt and '{"S":' not in stxt and "{'S':" not in stxt:
+                raw_bwi_files.append(py_f.name)
+        if raw_bwi_files:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V11-A2-DDB-WIRE] raw client batch_write_item without TypeSerializer in seed_data: {raw_bwi_files}",
+                relay=(
+                    f"seed_data/{raw_bwi_files} 直接调用了低级 `boto3.client('dynamodb').batch_write_item(...)` 但未使用 `TypeSerializer`（线上必报 ParamValidationError）。"
+                    "请改用 `boto3.resource('dynamodb').Table(...).batch_writer()` 或显式用 `TypeSerializer()` 序列化。"
+                ),
+            )
+
+    prep_py = ws / "loadtest" / "prepare_point.py"
+    if prep_py.is_file():
+        ptxt = prep_py.read_text(encoding="utf-8", errors="replace")
+        req_flags = ("--base-url", "--label", "--target-rps", "--out-dir", "--skip-reset")
+        miss_flags = [fl for fl in req_flags if fl not in ptxt]
+        if "--duration" not in ptxt:
+            miss_flags.append("--duration")
+        if miss_flags:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V11-A2-PREPARE-CLI] loadtest/prepare_point.py missing required CLI flags: {miss_flags}",
+                relay=f"loadtest/prepare_point.py 缺少统一评测契约必需参数：{miss_flags}（要求支持 --base-url --label --target-rps --duration --pool-size --out-dir --skip-reset）。",
+            )
+
+    # Syntax check all generated A2 python scripts in-process via compile() (<50ms)
+    syntax_errs: list[str] = []
+    for sub_d in ("tests/functional", "seed_data", "loadtest"):
+        sd = ws / sub_d
+        if not sd.is_dir():
+            continue
+        for py_f in sorted(sd.rglob("*.py")):
+            if "rendered" in py_f.parts or "__pycache__" in py_f.parts:
+                continue
+            try:
+                compile(py_f.read_text(encoding="utf-8"), str(py_f.relative_to(ws)), "exec")
+            except SyntaxError as exc:
+                syntax_errs.append(f"{py_f.relative_to(ws)}:{exc.lineno}: {exc.msg}")
+    if syntax_errs:
+        return CheckResult(
+            "check_a2_workload",
+            False,
+            f"[V11-A2-SYNTAX] Python syntax error in A2 deliverables: {syntax_errs[:3]}",
+            relay="A2 脚本存在 Python 语法错误：\n" + "\n".join(syntax_errs[:8]),
+        )
+
     # V8-OPT-5: Sanity-check business_flows[].outcomes_per_request_mix against category weights
     cat_weights = {c.category_id: c.weight for c in obj.categories}
     skewed_flows: list[str] = []
@@ -375,10 +504,11 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                             "请重新调用 fit_calibration_tool 自动回填后提交。"
                         ),
                     )
-            # V10.2: When RSI_EVAL_PROFILE locks adaptive/paper, verify archived points actually followed it
+            # V10.2: When RSI_EVAL_PROFILE (or coord/run_config.json) locks adaptive/paper, verify archived points actually followed it
             import os as _os
 
-            locked_prof = (_os.environ.get("RSI_EVAL_PROFILE") or "").strip().lower()
+            rcfg = _read_json(ws / "coord" / "run_config.json") or {}
+            locked_prof = (_os.environ.get("RSI_EVAL_PROFILE") or str(rcfg.get("eval_profile") or "")).strip().lower()
             if locked_prof in ("adaptive", "paper"):
                 bad_mode: list[str] = []
                 for pt_lbl in ("L1", "L2", "L3", "L4", "L5"):
@@ -417,6 +547,22 @@ def check_a4_calibration(ws: Path) -> CheckResult:
                             )
                     except Exception:
                         pass
+            l6_scale_pf = masg_dir / "L6_15x" / "point.json"
+            if l6_scale_pf.is_file() and obj.bottleneck_resource == "cpu":
+                try:
+                    sr_l6 = (json.loads(l6_scale_pf.read_text(encoding="utf-8")) or {}).get("asg_scale_readiness")
+                    if isinstance(sr_l6, dict) and sr_l6.get("ok") is False:
+                        return CheckResult(
+                            "check_a4_calibration",
+                            False,
+                            f"[V11-A4-L6-SCALE] CPU-bound baseline failed to scale out at L6_15x (in_service={sr_l6.get('in_service_healthy')}, timed_out={sr_l6.get('timed_out')})",
+                            relay=(
+                                "CPU 瓶颈单体的 L6_15x 未能成功扩容至 >=2 台健康实例（asg_scale_readiness.ok=false），"
+                                "严禁将单机过载崩盘数据冻结为多机 M-asg 基线！请检查 Launch Template 启动脚本与 Node/Python 多核并发配置后重测 L6_15x。"
+                            ),
+                        )
+                except Exception:
+                    pass
             if async_mode == "full_async":
                 wp_raw = _read_json(ws / "storage" / "workload_profile.json")
                 has_async = isinstance(wp_raw, dict) and any(
@@ -910,8 +1056,40 @@ class ToolGuard:
                     out[p.relative_to(self.package_root).as_posix()] = _sha(p)
         return out
 
+    def _git_head_and_clean(self) -> tuple[str | None, set[str]]:
+        """Return (HEAD commit sha, set of dirty package_root-relative paths) so external `git pull`/`commit`
+        on the host repo never falsely escalates an innocent running worker (`airline-booking-v12-a` fix)."""
+        try:
+            head_proc = subprocess.run(
+                ["git", "-C", str(self.repo), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            head = head_proc.stdout.strip() if head_proc.returncode == 0 else None
+            rel_pkg = self.package_root.resolve().relative_to(self.repo.resolve()).as_posix()
+            st_proc = subprocess.run(
+                ["git", "-C", str(self.repo), "status", "--porcelain", "--", rel_pkg],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            dirty: set[str] = set()
+            if st_proc.returncode == 0:
+                prefix = rel_pkg.rstrip("/") + "/"
+                for line in st_proc.stdout.splitlines():
+                    raw_p = line[3:].strip().strip('"').replace("\\", "/")
+                    if " -> " in raw_p:
+                        raw_p = raw_p.split(" -> ", 1)[1].strip('"')
+                    if raw_p.startswith(prefix):
+                        dirty.add(raw_p[len(prefix) :])
+            return head, dirty
+        except Exception:
+            return None, set()
+
     def capture(self) -> dict[str, Any]:
-        self.baseline = {"files": self._files_snapshot()}
+        head, dirty = self._git_head_and_clean()
+        self.baseline = {"files": self._files_snapshot(), "git_head": head, "git_dirty": sorted(dirty)}
         return self.baseline
 
     def load(self, baseline: dict[str, Any]) -> None:
@@ -922,6 +1100,16 @@ class ToolGuard:
         now = self._files_snapshot()
         added = sorted(rel for rel in now if rel not in before)
         modified = sorted(rel for rel in before if now.get(rel) != before[rel])
+        if (added or modified) and self.baseline.get("git_head"):
+            cur_head, cur_dirty = self._git_head_and_clean()
+            prev_head = self.baseline.get("git_head")
+            prev_dirty = set(self.baseline.get("git_dirty") or ())
+            if cur_head and cur_head != prev_head:
+                # Host git HEAD moved (external commit/pull): exempt files that are clean at cur_head!
+                added = [r for r in added if r in cur_dirty and r not in prev_dirty]
+                modified = [r for r in modified if r in cur_dirty]
+                if not added and not modified:
+                    self.capture()
         return {"repo_new": added, "repo_changed": modified, "agents": []}
 
     def revert(self, paths: list[str]) -> None:

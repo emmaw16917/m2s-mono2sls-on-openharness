@@ -223,11 +223,47 @@ def _load_canary_specs_file(path: Path) -> list[dict[str, Any]]:
     return raw_c["async_canary_specs"] if isinstance(raw_c, dict) and "async_canary_specs" in raw_c else raw_c
 
 
+def _discover_baseline_cdk_outputs(ws: Path) -> dict[str, Any]:
+    """V11: Auto-discover AlbUrl, AsgName, RdsInstanceId, DynamodbTables, CwNamespace from baseline_infra outputs."""
+    out: dict[str, Any] = {}
+    for rel in ("baseline_infra/cdk_outputs.json", "baseline_infra/stack_outputs.json", "baseline_infra/cdk-outputs.json"):
+        fp = ws / rel
+        if not fp.is_file():
+            continue
+        try:
+            raw = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(raw, dict):
+            continue
+        blocks = [v for v in raw.values() if isinstance(v, dict)] or [raw]
+        for blk in blocks:
+            for k, v in blk.items():
+                kl = str(k).lower()
+                if "alburl" in kl or kl == "baseurl":
+                    out.setdefault("base_url", str(v))
+                elif "asgname" in kl:
+                    out.setdefault("asg_name", str(v))
+                elif "rdsinstanceid" in kl or "dbinstanceid" in kl:
+                    out.setdefault("rds_instance_id", str(v))
+                elif "cwnamespace" in kl:
+                    out.setdefault("cw_namespace", str(v))
+                elif "tablesjson" in kl:
+                    try:
+                        tmap = json.loads(v) if isinstance(v, str) else v
+                        if isinstance(tmap, dict):
+                            out.setdefault("dynamodb_tables", list(tmap.values()))
+                    except Exception:
+                        pass
+    return out
+
+
 def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     from rsi_mono2esls.aws_ops.bench_driver import run_bench_sweep
     from rsi_mono2esls.schemas import CalibrationReport
 
     ws = Path(args.ws).resolve()
+    discovered = _discover_baseline_cdk_outputs(ws)
     cal_path = ws / "storage" / "calibration_report.json"
     cal = CalibrationReport.model_validate_json(cal_path.read_text(encoding="utf-8")) if cal_path.is_file() else None
     scenarios_tpl = str(args.scenarios)
@@ -285,9 +321,19 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
     min_healthy_l6 = proto["min_healthy_l6"]
     min_healthy_map = {"L6_15x": min_healthy_l6, "L6_20x": min_healthy_l6} if min_healthy_l6 > 0 else None
 
+    eff_base_url = args.base_url or discovered.get("base_url") or ""
+    if not eff_base_url:
+        print("Provide --base-url or ensure baseline_infra/cdk_outputs.json contains AlbUrl", file=sys.stderr)
+        return EXIT_ERROR
+    eff_asg = args.asg_name or discovered.get("asg_name") or None
+    eff_cw_ns = args.cw_namespace or discovered.get("cw_namespace") or ("RSI/Baseline" if eff_asg else None)
+    eff_rds = getattr(args, "rds_instance_id", "") or discovered.get("rds_instance_id") or None
+    cli_ddb = [t.strip() for t in str(getattr(args, "dynamodb_tables", "") or "").split(",") if t.strip()]
+    eff_ddb = cli_ddb or discovered.get("dynamodb_tables") or None
+
     res = run_bench_sweep(
         run_tag=ws.name,
-        base_url=args.base_url,
+        base_url=eff_base_url,
         points=points,
         scenarios=scenarios,
         out_dir=Path(args.out_dir).resolve(),
@@ -302,8 +348,11 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         ),
         convergence_rel_tol=(float(args.convergence_rel_tol) if getattr(args, "convergence_rel_tol", None) else None),
         skip_warmup_slices=proto["skip_warmup_slices"],
+        warmup_slice_s=(float(args.warmup_slice_s) if getattr(args, "warmup_slice_s", None) else (30.0 if proto["adaptive"] else None)),
         min_healthy_by_point=min_healthy_map,
         scale_wait_timeout_s=float(getattr(args, "scale_wait_timeout_s", 420.0)),
+        burst_baseline_rps=(float(args.burst_baseline_rps) if getattr(args, "burst_baseline_rps", None) else None),
+        burst_canary_duration_s=(float(args.burst_canary_duration_s) if getattr(args, "burst_canary_duration_s", None) else None),
         min_samples_per_category=proto["min_samples"] if proto["min_samples"] > 0 else None,
         canary_specs=canary_specs,
         canary_render_hook=canary_render_hook,
@@ -312,12 +361,72 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
         resume_existing=not bool(getattr(args, "no_resume", False)),
-        asg_name=args.asg_name or None,
-        cw_namespace=args.cw_namespace or None,
-        dynamodb_tables=[t.strip() for t in str(getattr(args, "dynamodb_tables", "") or "").split(",") if t.strip()] or None,
+        overlap_cw_collection=bool(getattr(args, "overlap_cw", False)),
+        asg_name=eff_asg,
+        cw_namespace=eff_cw_ns,
+        rds_instance_id=eff_rds,
+        dynamodb_tables=eff_ddb,
     )
     print(json.dumps({"executed": res["executed_points"], "reused": res["reused_points"]}, ensure_ascii=False, indent=2))
     return EXIT_DONE
+
+
+def _cmd_stage_a1_scan(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.stage_a_accel import scan_monolith_codebase
+
+    res = scan_monolith_codebase(Path(args.monolith))
+    rendered = json.dumps(res, ensure_ascii=False, indent=2)
+    if getattr(args, "out", ""):
+        out_p = Path(args.out).resolve()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(rendered, encoding="utf-8")
+    print(rendered)
+    return EXIT_DONE
+
+
+def _cmd_verify_a3_all(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.stage_a_accel import verify_a3_baseline_all
+
+    res = verify_a3_baseline_all(
+        Path(args.ws),
+        region=args.region,
+        alb_url=args.alb_url,
+        asg_name=args.asg_name,
+        health_path=args.health_path,
+        cw_namespace=args.cw_namespace,
+        run_functional_smoke=not bool(args.skip_smoke),
+        install_cdk_deps_if_missing=bool(args.install_cdk_deps),
+        health_timeout_s=float(args.health_timeout_s),
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return EXIT_DONE if res.get("ok") else EXIT_ERROR
+
+
+def _cmd_stage_a4_auto(args: argparse.Namespace) -> int:
+    from rsi_mono2esls.aws_ops.stage_a_accel import run_stage_a4_auto
+
+    ddb_list = [t.strip() for t in str(args.dynamodb_tables or "").split(",") if t.strip()] or None
+    res = run_stage_a4_auto(
+        Path(args.ws),
+        reset_cmd=args.reset_cmd,
+        scenarios_tpl=args.scenarios,
+        canary_tpl=args.canary_specs,
+        base_url=args.base_url,
+        asg_name=args.asg_name,
+        rds_instance_id=args.rds_instance_id,
+        cw_namespace=args.cw_namespace,
+        dynamodb_tables=ddb_list,
+        region=args.region,
+        start_rps=float(args.start_rps),
+        max_probe_steps=int(args.max_probe_steps),
+        probe_duration_s=float(args.probe_duration_s),
+        confirm_duration_s=float(args.confirm_duration_s),
+        skip_golden=bool(args.skip_golden),
+        destroy_on_success=bool(args.destroy_on_success),
+        overlap_cw=not bool(args.no_overlap_cw),
+    )
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return EXIT_DONE if res.get("ok") else EXIT_ERROR
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -449,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_sweep = sub.add_parser("bench-sweep", help="A-OPT-3 / E-OPT-1 / V3-OPT-5: Batch-run multi-point open-loop load sweep")
     p_sweep.add_argument("--ws", required=True)
-    p_sweep.add_argument("--base-url", required=True)
+    p_sweep.add_argument("--base-url", default="", help="Target ALB/APIGW URL (auto-discovered from baseline_infra/cdk_outputs.json if omitted)")
     p_sweep.add_argument("--scenarios", required=True, help="Scenarios JSON path (supports {label} placeholder, reloaded after --reset-cmd)")
     p_sweep.add_argument("--out-dir", required=True)
     p_sweep.add_argument("--points", default="", help="Comma-separated label:rps pairs (defaults to calibration L0..BURST)")
@@ -458,19 +567,58 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--no-adaptive", action="store_true", help="Opt out of adaptive mode (rejected when RSI_EVAL_PROFILE locks adaptive/paper)")
     p_sweep.add_argument("--adaptive-max-duration-s", type=float, default=None, help="V10.6: Optional cap for adaptive steady-state window duration")
     p_sweep.add_argument("--convergence-rel-tol", type=float, default=None, help="V10.6: Optional relative p99 convergence tolerance for adaptive early stop")
+    p_sweep.add_argument("--warmup-slice-s", type=float, default=None, help="V11: Warmup slice duration in seconds (default 30s in adaptive mode)")
     p_sweep.add_argument("--resume", action="store_true", default=True, help="V10.6: Skip completed point.json checkpoints matching (label, target_rps) (default enabled)")
     p_sweep.add_argument("--no-resume", action="store_true", help="Force re-running all points even when matching point.json exists")
-    p_sweep.add_argument("--skip-warmup-slices", type=int, default=1, help="V10.2: Discard N initial 60s warmup slices in adaptive mode (default: 1)")
+    p_sweep.add_argument("--skip-warmup-slices", type=int, default=1, help="V10.2: Discard N initial warmup slices in adaptive mode (default: 1)")
     p_sweep.add_argument("--min-healthy-l6", type=int, default=2, help="V10.2: Wait until ASG/ALB has >= N healthy instances before measuring L6_15x/L6_20x (default: 2)")
     p_sweep.add_argument("--scale-wait-timeout-s", type=float, default=420.0, help="Max seconds to wait for under-load ASG scale-out readiness")
+    p_sweep.add_argument("--burst-baseline-rps", type=float, default=None, help="V11: Explicit BURST pre/cooldown baseline RPS (defaults to calibration L2 = 0.40*R_max)")
+    p_sweep.add_argument("--burst-canary-duration-s", type=float, default=None, help="V11: Async canary window duration during BURST (defaults to 240s covering peak)")
     p_sweep.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
     p_sweep.add_argument("--canary-specs", default="", help="V2-OPT-2/V10.8: AsyncCanarySpec JSON path or workload_profile.json (supports {label} placeholder, reloaded after --reset-cmd)")
     p_sweep.add_argument("--local-canary", action="store_true", help="V10.7: Run async canaries locally instead of in-region Lambda (not recommended)")
     p_sweep.add_argument("--dynamodb-tables", default="", help="V10.7: Comma-separated DynamoDB table names to collect RRU/WRU variable cost")
+    p_sweep.add_argument("--rds-instance-id", default="", help="V11: RDS DBInstanceIdentifier to auto-collect 1m AWS/RDS CPUUtilization")
     p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
     p_sweep.add_argument("--asg-name", default="", help="V3-OPT-5: Auto-collect 1m ASG CPUUtilization for each load point window")
     p_sweep.add_argument("--cw-namespace", default="", help="V3-OPT-5: CloudWatch Agent namespace for auto-collecting mem_used_percent/mem_free")
+    p_sweep.add_argument("--overlap-cw", action="store_true", help="V11: Pipeline 1-min CloudWatch/DynamoDB metric collection across consecutive load points")
     p_sweep.add_argument("--region", default="us-east-1")
+
+    p_a1 = sub.add_parser("stage-a1-scan", help="V11-A1-ACCEL: Fast (<2s) deterministic static scanner for Python & Node.js monoliths")
+    p_a1.add_argument("--monolith", required=True, help="Path to monolith source directory")
+    p_a1.add_argument("--out", default="", help="Optional JSON output path")
+
+    p_a3v = sub.add_parser("verify-a3-all", help="V11-A3-ACCEL: All-in-one A3 spec + CDK compliance + live ALB/CWAgent health + isolated smoke verifier")
+    p_a3v.add_argument("--ws", required=True)
+    p_a3v.add_argument("--alb-url", default="")
+    p_a3v.add_argument("--asg-name", default="")
+    p_a3v.add_argument("--health-path", default="")
+    p_a3v.add_argument("--cw-namespace", default="")
+    p_a3v.add_argument("--health-timeout-s", type=float, default=90.0)
+    p_a3v.add_argument("--skip-smoke", action="store_true")
+    p_a3v.add_argument("--install-cdk-deps", action="store_true", help="Populate shared CDK node_modules cache if cold")
+    p_a3v.add_argument("--region", default="us-east-1")
+
+    p_a4 = sub.add_parser("stage-a4-auto", help="V11-A4-ACCEL: Deterministic end-to-end Stage A4 calibration & 8-point M-asg sweep orchestrator")
+    p_a4.add_argument("--ws", required=True)
+    p_a4.add_argument("--base-url", default="")
+    p_a4.add_argument("--asg-name", default="")
+    p_a4.add_argument("--rds-instance-id", default="")
+    p_a4.add_argument("--cw-namespace", default="")
+    p_a4.add_argument("--dynamodb-tables", default="")
+    p_a4.add_argument("--scenarios", default="", help="Optional scenarios JSON template (auto-inferred from loadtest/prepare_point.py if omitted)")
+    p_a4.add_argument("--canary-specs", default="", help="Optional canary specs JSON template (auto-inferred if omitted)")
+    p_a4.add_argument("--reset-cmd", default="", help="Optional pre-point reset+render command (auto-inferred from loadtest/prepare_point.py if omitted)")
+    p_a4.add_argument("--start-rps", type=float, default=20.0)
+    p_a4.add_argument("--max-probe-steps", type=int, default=8)
+    p_a4.add_argument("--probe-duration-s", type=float, default=30.0)
+    p_a4.add_argument("--confirm-duration-s", type=float, default=60.0)
+    p_a4.add_argument("--skip-golden", action="store_true")
+    p_a4.add_argument("--destroy-on-success", action="store_true")
+    p_a4.add_argument("--no-overlap-cw", action="store_true")
+    p_a4.add_argument("--region", default="us-east-1")
 
     args = parser.parse_args(argv)
     if args.cmd == "validate-seeds":
@@ -489,6 +637,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_generate_migration_cdk(args)
     if args.cmd == "bench-sweep":
         return _cmd_bench_sweep(args)
+    if args.cmd == "stage-a1-scan":
+        return _cmd_stage_a1_scan(args)
+    if args.cmd == "verify-a3-all":
+        return _cmd_verify_a3_all(args)
+    if args.cmd == "stage-a4-auto":
+        return _cmd_stage_a4_auto(args)
     if args.cmd == "freeze-eval-suite":
         return _cmd_freeze_eval_suite(args)
 

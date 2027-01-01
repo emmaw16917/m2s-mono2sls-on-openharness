@@ -9,9 +9,14 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
+from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe, scale_canary_specs_for_point
 from rsi_mono2esls.aws_ops.baseline_cdk_template import generate_baseline_cdk_project
 from rsi_mono2esls.aws_ops.migration_cdk_template import generate_migration_cdk_project
+from rsi_mono2esls.aws_ops.stage_a_accel import (
+    run_stage_a4_auto,
+    scan_monolith_codebase,
+    verify_a3_baseline_all,
+)
 from rsi_mono2esls.aws_ops.bundler_scaffold import generate_bundler_scaffold
 from rsi_mono2esls.aws_ops.c3_probes import (
     verify_apigw_route_parity,
@@ -29,6 +34,7 @@ from rsi_mono2esls.aws_ops.in_region_loadgen import (
     collect_cwagent_memory_metrics,
     collect_lambda_reports_from_cloudwatch,
     run_adaptive_steady_load,
+    run_in_region_async_canary_probe,
     run_in_region_open_loop_load,
 )
 from rsi_mono2esls.coord import tools as coord_tools
@@ -45,6 +51,7 @@ from rsi_mono2esls.metrics.calibration import (
     fit_calibration,
     next_rmax_probe_rps,
     recommend_concurrency_grid,
+    reconcile_archived_points_with_calibration,
 )
 from rsi_mono2esls.metrics.k6_parser import evaluate_k6_categories
 from rsi_mono2esls.schemas import (
@@ -306,9 +313,19 @@ def run_in_region_load_point(
         )
 
     if canary_specs:
+        scaled_specs = scale_canary_specs_for_point(
+            canary_specs, target_rps=float(target_rps), duration_s=float(duration_s)
+        )
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             f_main = pool.submit(_run_main)
-            f_can = pool.submit(run_async_canary_probe, base_url, canary_specs, float(duration_s))
+            f_can = pool.submit(
+                run_in_region_async_canary_probe,
+                ws.name,
+                base_url,
+                scaled_specs,
+                float(duration_s),
+                region=region,
+            )
             res = f_main.result()
             canary_res = f_can.result()
         cats = res.setdefault("categories", {})
@@ -335,8 +352,10 @@ def run_async_canary_tool(
     duration_s: float = 60.0,
     canary_specs_json: str = "",
     canary_specs_path: str = "",
+    local_canary: bool = False,
+    region: str = "us-east-1",
 ) -> str:
-    """V2-OPT-2: Run low-rate (1-2 rps) C4-compliant async canary probes against public read APIs and report Q2 request count."""
+    """V2-OPT-2 / V11: Run low-rate C4-compliant async canary probes in-region (`us-east-1` Lambda by default)."""
     ws = _ws()
     if canary_specs_path:
         cp = Path(canary_specs_path)
@@ -350,7 +369,10 @@ def run_async_canary_tool(
         wl_p = ws / "storage" / "workload_profile.json"
         raw_wl = json.loads(wl_p.read_text(encoding="utf-8"))
         specs = raw_wl.get("async_canary_specs") or []
-    res = run_async_canary_probe(base_url, specs, float(duration_s))
+    if local_canary:
+        res = run_async_canary_probe(base_url, specs, float(duration_s))
+    else:
+        res = run_in_region_async_canary_probe(ws.name, base_url, specs, float(duration_s), region=region)
     return json.dumps(res, ensure_ascii=False)
 
 
@@ -523,7 +545,11 @@ def fit_calibration_tool(
         monolith_per_request_var_cost_usd=eff_var_cost,
     )
     coord_tools.write_json_atomic(ws / "storage" / "calibration_report.json", rep.model_dump())
-    return json.dumps(rep.model_dump(), ensure_ascii=False)
+    reconciled_pts = reconcile_archived_points_with_calibration(ws, rep)
+    payload_out = rep.model_dump()
+    if reconciled_pts:
+        payload_out["reconciled_archived_points"] = reconciled_pts
+    return json.dumps(payload_out, ensure_ascii=False)
 
 
 @mcp.tool()
@@ -589,6 +615,88 @@ def verify_live_env_readback_tool(
             expected.setdefault(fn, set()).update(keys)
     verdict = verify_live_lambda_env_readback(expected, region=region)
     return json.dumps(verdict.to_dict(), ensure_ascii=False)
+
+
+@mcp.tool()
+def scan_monolith_ast_tool(monolith_dir: str = "") -> str:
+    """V11-A1-ACCEL: Fast (<2s) deterministic static scanner for Python & Node.js monolith repositories.
+
+    Extracts language, framework, runtime hints, native/heavy dependencies, route definitions,
+    database engines & table/env hints, auth signals, and background worker / async task clues.
+    """
+    target = monolith_dir or os.environ.get("RSI_MONOLITH_DIR") or ""
+    if not target:
+        ws = _ws()
+        rcfg = ws / "coord" / "run_config.json"
+        if rcfg.is_file():
+            try:
+                target = str(json.loads(rcfg.read_text(encoding="utf-8")).get("monolith") or "")
+            except Exception:
+                target = ""
+    if not target:
+        return json.dumps({"ok": False, "error": "Provide monolith_dir"}, ensure_ascii=False)
+    return json.dumps(scan_monolith_codebase(Path(target)), ensure_ascii=False)
+
+
+@mcp.tool()
+def verify_a3_baseline_all_tool(
+    alb_url: str = "",
+    asg_name: str = "",
+    health_path: str = "",
+    cw_namespace: str = "",
+    region: str = "us-east-1",
+    run_functional_smoke: bool = True,
+    install_cdk_deps_if_missing: bool = False,
+) -> str:
+    """V11-A3-ACCEL: One-shot deterministic A3 baseline verifier (baseline_spec + CDK compliance + live ALB/TargetGroup/CWAgent + isolated smoke test)."""
+    ws = _ws()
+    res = verify_a3_baseline_all(
+        ws,
+        region=region,
+        alb_url=alb_url,
+        asg_name=asg_name,
+        health_path=health_path,
+        cw_namespace=cw_namespace,
+        run_functional_smoke=bool(run_functional_smoke),
+        install_cdk_deps_if_missing=bool(install_cdk_deps_if_missing),
+    )
+    return json.dumps(res, ensure_ascii=False)
+
+
+@mcp.tool()
+def run_stage_a4_auto_tool(
+    reset_cmd: str = "",
+    scenarios_tpl: str = "",
+    canary_tpl: str = "",
+    base_url: str = "",
+    asg_name: str = "",
+    rds_instance_id: str = "",
+    start_rps: float = 20.0,
+    probe_duration_s: float = 30.0,
+    confirm_duration_s: float = 60.0,
+    skip_golden: bool = False,
+    destroy_on_success: bool = False,
+    region: str = "us-east-1",
+) -> str:
+    """V11-A4-ACCEL: Deterministic end-to-end Stage A4 orchestrator (golden gate -> M-ref R_max bisect -> fit_calibration -> 8-point M-asg sweep -> SLO reconciliation -> A4.json)."""
+    ws = _ws()
+    res = run_stage_a4_auto(
+        ws,
+        reset_cmd=reset_cmd,
+        scenarios_tpl=scenarios_tpl,
+        canary_tpl=canary_tpl,
+        base_url=base_url,
+        asg_name=asg_name,
+        rds_instance_id=rds_instance_id,
+        region=region,
+        start_rps=float(start_rps),
+        probe_duration_s=float(probe_duration_s),
+        confirm_duration_s=float(confirm_duration_s),
+        skip_golden=bool(skip_golden),
+        destroy_on_success=bool(destroy_on_success),
+        overlap_cw=True,
+    )
+    return json.dumps(res, ensure_ascii=False)
 
 
 @mcp.tool()

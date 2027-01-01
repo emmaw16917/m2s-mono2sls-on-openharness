@@ -46,9 +46,12 @@ RSI_SRC = REPO_ROOT / "rsi-mono2esls" / "src"
 if str(RSI_SRC) not in sys.path:
     sys.path.insert(0, str(RSI_SRC))
 
-from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe  # noqa: E402
+from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe, scale_canary_specs_for_point  # noqa: E402
 from rsi_mono2esls.aws_ops.in_region_loadgen import (  # noqa: E402
     collect_lambda_reports_from_cloudwatch,
+    run_adaptive_steady_load,
+    run_event_driven_burst_load,
+    run_in_region_async_canary_probe,
     run_in_region_open_loop_load,
 )
 from rsi_mono2esls.config_loader import load_defaults, load_prices  # noqa: E402
@@ -66,19 +69,45 @@ def run_functional_gate(
     out_dir: Path,
     *,
     timeout_s: float = 900.0,
+    auth_mode: str = "",
+    envelope_mode: str = "",
 ) -> dict[str, Any]:
-    """Run the frozen reference run's black-box functional suite against `base_url`."""
+    """Run the frozen reference run's black-box functional suite against `base_url` without mutating `ref_run`."""
     func_dir = ref_run / "tests" / "functional"
     runner_py = func_dir / "run_functional.py"
     runner_tests_py = func_dir / "run_tests.py"
+    runner_all_py = func_dir / "run_all.py"
     runner_cjs = func_dir / "run.cjs"
     t0 = time.time()
     env = {**os.environ, "BASE_URL": base_url.rstrip("/"), "PYTHONUTF8": "1"}
+    if auth_mode:
+        env["RSI_AUTH_MODE"] = auth_mode
+        env["AUTH_MODE"] = auth_mode
+    if envelope_mode:
+        env["RSI_ENVELOPE_MODE"] = envelope_mode
+        env["ENVELOPE_MODE"] = envelope_mode
+
+    def _build_py_cmd(script: Path) -> list[str]:
+        c = [sys.executable, str(script), "--base-url", base_url.rstrip("/")]
+        txt = script.read_text(encoding="utf-8", errors="ignore")
+        if "--json-out" in txt:
+            c.extend(["--json-out", str(out_dir / "functional_report.json")])
+        elif "--out" in txt:
+            c.extend(["--out", str(out_dir / "functional_report.json")])
+        if "--coverage-out" in txt:
+            c.extend(["--coverage-out", str(out_dir / "functional_coverage.json")])
+        if auth_mode and "--auth-mode" in txt:
+            c.extend(["--auth-mode", auth_mode])
+        if envelope_mode and "--envelope-mode" in txt:
+            c.extend(["--envelope-mode", envelope_mode])
+        return c
 
     if runner_py.is_file():
-        cmd = [sys.executable, str(runner_py), "--base-url", base_url.rstrip("/")]
+        cmd = _build_py_cmd(runner_py)
     elif runner_tests_py.is_file():
-        cmd = [sys.executable, str(runner_tests_py), "--base-url", base_url.rstrip("/")]
+        cmd = _build_py_cmd(runner_tests_py)
+    elif runner_all_py.is_file():
+        cmd = _build_py_cmd(runner_all_py)
     elif runner_cjs.is_file():
         cmd = ["node", str(runner_cjs), "--base-url", base_url.rstrip("/")]
     elif func_dir.is_dir():
@@ -700,7 +729,11 @@ def evaluate_deployment(
     skip_functional: bool = False,
     continue_on_func_fail: bool = True,
     skip_reset: bool = True,
-    burst_mode: str = "3phase",
+    burst_mode: str = "event_driven",
+    adaptive: bool = True,
+    local_canary: bool = False,
+    auth_mode: str = "",
+    envelope_mode: str = "",
     min_samples_per_category: int = 30,
     outcomes_per_req_override: float | None = None,
     dry_run: bool = False,
@@ -778,7 +811,7 @@ def evaluate_deployment(
     if skip_functional:
         func_gate: dict[str, Any] = {"executed": False, "passed": None, "reason": "skipped_by_flag"}
     else:
-        func_gate = run_functional_gate(ref_run, base_url, out_dir)
+        func_gate = run_functional_gate(ref_run, base_url, out_dir, auth_mode=auth_mode, envelope_mode=envelope_mode)
         if not func_gate["passed"] and not continue_on_func_fail:
             raise RuntimeError(f"Functional gate failed ({func_gate['passed_count']}/{func_gate['total_count']}); aborting load sweep.")
 
@@ -797,11 +830,15 @@ def evaluate_deployment(
     fit_rates: list[float] = []
     fit_hourly_costs: list[float] = []
 
+    l2_burst_base = float(cal.load_points_rps.get("L2") or round(max(1.0, cal.r_max_rps * 0.40), 3))
+
     for lbl, rps in point_rates:
         pt_dir = out_dir / "points" / lbl
         pt_dir.mkdir(parents=True, exist_ok=True)
-        is_burst_3phase = lbl.upper() == "BURST" and burst_mode == "3phase"
-        effective_dur_s = 150.0 if is_burst_3phase else duration_s
+        is_burst = lbl.upper() == "BURST"
+        is_burst_event = is_burst and burst_mode == "event_driven"
+        is_burst_3phase = is_burst and burst_mode == "3phase"
+        effective_dur_s = 240.0 if is_burst_event else (150.0 if is_burst_3phase else duration_s)
         scen_path, canary_path = prepare_point_in_sandbox(
             ref_run,
             sandbox_dir,
@@ -812,13 +849,41 @@ def evaluate_deployment(
             skip_reset=skip_reset,
         )
         scenarios = json.loads(scen_path.read_text(encoding="utf-8"))
-        canaries = json.loads(canary_path.read_text(encoding="utf-8"))
+        raw_canaries = json.loads(canary_path.read_text(encoding="utf-8"))
+        if isinstance(raw_canaries, dict) and "async_canary_specs" in raw_canaries:
+            raw_canaries = raw_canaries["async_canary_specs"]
+        canaries = scale_canary_specs_for_point(
+            raw_canaries,
+            point_label=lbl,
+            target_rps=rps,
+            duration_s=effective_dur_s,
+        )
 
         def _run_main_window() -> dict[str, Any]:
+            if lbl.upper() == "L0" or rps <= 0.0:
+                return run_in_region_open_loop_load(
+                    run_tag=f"eval-{run_tag}",
+                    base_url=base_url,
+                    target_rps=0.0,
+                    duration_s=min(duration_s, 45.0),
+                    scenarios=scenarios,
+                    region=region,
+                )
+            if is_burst_event:
+                b_res = run_event_driven_burst_load(
+                    run_tag=f"eval-{run_tag}",
+                    base_url=base_url,
+                    baseline_rps=l2_burst_base,
+                    peak_rps=rps,
+                    scenarios=scenarios,
+                    region=region,
+                )
+                b_res["achieved_rps"] = b_res.get("achieved_total_rps", 0.0)
+                return b_res
             if is_burst_3phase:
                 from rsi_mono2esls.aws_ops.in_region_loadgen import merge_shard_category_metrics
 
-                base_rps = max(1.0, rps * 0.5)
+                base_rps = l2_burst_base
                 phases = [("pre", base_rps, 45.0), ("peak", rps, 60.0), ("fallback", base_rps, 45.0)]
                 phase_res: list[dict[str, Any]] = []
                 phase_windows: dict[str, list[str]] = {}
@@ -850,7 +915,20 @@ def evaluate_deployment(
                     "window_end_utc": phase_res[-1].get("window_end_utc"),
                     "categories": merged_cats,
                 }
-            return run_in_region_open_loop_load(
+            if adaptive and not is_burst:
+                a_res = run_adaptive_steady_load(
+                    run_tag=f"eval-{run_tag}",
+                    base_url=base_url,
+                    target_rps=rps,
+                    scenarios=scenarios,
+                    region=region,
+                    warmup_slice_s=30.0,
+                    skip_warmup_slices=1,
+                    min_samples_per_category=30 if lbl.upper() == "L1" else 100,
+                )
+                a_res["achieved_rps"] = a_res.get("achieved_total_rps", 0.0)
+                return a_res
+            o_res = run_in_region_open_loop_load(
                 run_tag=f"eval-{run_tag}",
                 base_url=base_url,
                 target_rps=rps,
@@ -858,10 +936,21 @@ def evaluate_deployment(
                 scenarios=scenarios,
                 region=region,
             )
+            o_res["achieved_rps"] = o_res.get("achieved_total_rps", 0.0)
+            return o_res
+
+        def _run_canary_window() -> dict[str, Any]:
+            if not canaries:
+                return {"by_category": {}, "by_canary": {}, "q2_canary_requests_total": 0}
+            if local_canary:
+                return run_async_canary_probe(base_url, canaries, effective_dur_s)
+            return run_in_region_async_canary_probe(
+                f"eval-{run_tag}", base_url, canaries, effective_dur_s, region=region
+            )
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pair_pool:
             f_main = pair_pool.submit(_run_main_window)
-            f_can = pair_pool.submit(run_async_canary_probe, base_url, canaries, effective_dur_s)
+            f_can = pair_pool.submit(_run_canary_window)
             raw_load = f_main.result()
             canary_res = f_can.result()
 
@@ -990,7 +1079,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--skip-functional", action="store_true")
     ap.add_argument("--continue-on-func-fail", action="store_true", default=True)
     ap.add_argument("--allow-reset", action="store_true", help="Let prepare_point.py reset state between load points instead of passing --skip-reset")
-    ap.add_argument("--burst-mode", choices=("3phase", "single"), default="3phase", help="BURST waveform: 3phase (45s/60s/45s) or single constant window")
+    ap.add_argument("--burst-mode", choices=("event_driven", "3phase", "single"), default="event_driven", help="BURST waveform: event_driven (aligned with M-asg L2->L6_15x), 3phase (45s/60s/45s), or single")
+    ap.add_argument("--no-adaptive", action="store_true", help="Disable adaptive steady load convergence and use fixed --duration-s")
+    ap.add_argument("--local-canary", action="store_true", help="Run async canaries from local machine instead of us-east-1 Lambda")
+    ap.add_argument("--auth-mode", default="", help="Optional auth adapter mode (e.g. custom_jwt, cognito, api_key)")
+    ap.add_argument("--envelope-mode", default="", help="Optional response envelope adapter mode")
     ap.add_argument("--min-samples", type=int, default=30, help="V4-OPT-4: Minimum samples per category before marking inconclusive (0 disables)")
     ap.add_argument("--outcomes-per-req", type=float, default=None, help="Optional override for outcomes per total request mix (e.g. 0.07)")
     ap.add_argument("--dry-run", action="store_true")
@@ -1037,6 +1130,10 @@ def main(argv: list[str] | None = None) -> int:
         continue_on_func_fail=args.continue_on_func_fail,
         skip_reset=not args.allow_reset,
         burst_mode=args.burst_mode,
+        adaptive=not args.no_adaptive,
+        local_canary=args.local_canary,
+        auth_mode=args.auth_mode,
+        envelope_mode=args.envelope_mode,
         min_samples_per_category=args.min_samples,
         outcomes_per_req_override=args.outcomes_per_req,
         dry_run=args.dry_run,

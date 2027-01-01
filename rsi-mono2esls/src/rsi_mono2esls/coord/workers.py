@@ -165,6 +165,24 @@ def kill_tree(pid: int) -> None:
             pass
 
 
+def detect_windows_git_bash() -> Path | None:
+    """V11: Locate Git for Windows POSIX `bash.exe` so OpenHarness runs real bash instead of PowerShell 5.1
+    (eliminating the 15.6% shell failure / `&&` syntax error rate observed across Stage A runs)."""
+    if sys.platform != "win32":
+        return None
+    if (os.environ.get("RSI_SHELL") or "").strip().lower() == "powershell":
+        return None
+    candidates = [
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe",
+        Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "usr" / "bin" / "bash.exe",
+        Path(r"C:\Program Files\Git\bin\bash.exe"),
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return cand
+    return None
+
+
 def _popen(argv: list[str], job: WorkerJob, extra_env: dict[str, str], cwd: Path) -> WorkerHandle:
     job.run_dir.mkdir(parents=True, exist_ok=True)
     out = (job.run_dir / "stream.jsonl").open("w", encoding="utf-8")
@@ -181,6 +199,17 @@ def _popen(argv: list[str], job: WorkerJob, extra_env: dict[str, str], cwd: Path
         str(env_root / "Library" / "bin"),
     ]
     merged_env = {**os.environ, **extra_env}
+    git_bash = detect_windows_git_bash()
+    if git_bash is not None:
+        git_root = git_bash.parent.parent
+        for gp in (git_root / "bin", git_root / "usr" / "bin"):
+            if gp.is_dir():
+                prepend_paths.append(str(gp))
+        # Preserve job.ws cwd (`CHERE_INVOKING=1`), inherit conda PATH (`MSYS2_PATH_TYPE=inherit`),
+        # and prevent `/api/...` CLI args from being mangled into `C:/Program Files/Git/api/...`.
+        merged_env.setdefault("CHERE_INVOKING", "1")
+        merged_env.setdefault("MSYS2_PATH_TYPE", "inherit")
+        merged_env.setdefault("MSYS_NO_PATHCONV", "1")
     merged_env["PATH"] = os.pathsep.join(prepend_paths + [merged_env.get("PATH", "")])
     try:
         proc = subprocess.Popen(

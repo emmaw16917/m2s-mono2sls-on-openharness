@@ -12,11 +12,83 @@ ready-to-deploy TypeScript CDK stack:
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
+from rsi_mono2esls.config_loader import PACKAGE_ROOT
 from rsi_mono2esls.schemas import BaselineSpec
+
+
+def ensure_cached_cdk_deps(
+    infra_dir: Path,
+    *,
+    cache_root: Path | None = None,
+    install_if_missing: bool = False,
+    npm_timeout_s: float = 420.0,
+) -> dict[str, Any]:
+    """V11: Link or populate shared CDK `node_modules` directory junction cache under `PACKAGE_ROOT/.cache/`.
+
+    Eliminates 2-4 minutes of redundant `npm install` on every Stage A3 attempt across all 9 benchmark apps.
+    Uses `cmd /c mklink /J` on Windows (requires zero admin privileges) and `os.symlink` on POSIX.
+    """
+    infra_dir = Path(infra_dir).resolve()
+    pkg_json = infra_dir / "package.json"
+    if not pkg_json.is_file():
+        return {"ok": False, "linked_from_cache": False, "reason": "missing_package_json"}
+
+    target_nm = infra_dir / "node_modules"
+    if (target_nm / "aws-cdk-lib").is_dir():
+        return {"ok": True, "linked_from_cache": False, "already_present": True, "node_modules": str(target_nm)}
+
+    pkg_bytes = pkg_json.read_bytes()
+    pkg_hash = hashlib.sha256(pkg_bytes).hexdigest()[:12]
+    c_root = Path(cache_root).resolve() if cache_root is not None else (PACKAGE_ROOT / ".cache" / "baseline_cdk_deps")
+    slot = c_root / pkg_hash
+    cached_nm = slot / "node_modules"
+
+    if not (cached_nm / "aws-cdk-lib").is_dir():
+        if not install_if_missing:
+            return {"ok": False, "linked_from_cache": False, "reason": "cache_cold", "cache_slot": str(slot)}
+        slot.mkdir(parents=True, exist_ok=True)
+        (slot / "package.json").write_bytes(pkg_bytes)
+        npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+        proc = subprocess.run(
+            [npm_cmd, "install", "--no-audit", "--no-fund"],
+            cwd=str(slot),
+            capture_output=True,
+            text=True,
+            timeout=npm_timeout_s,
+        )
+        if proc.returncode != 0 or not (cached_nm / "aws-cdk-lib").is_dir():
+            return {
+                "ok": False,
+                "linked_from_cache": False,
+                "reason": f"npm_install_failed(rc={proc.returncode})",
+                "stderr": (proc.stderr or "")[-500:],
+            }
+
+    if target_nm.exists():
+        return {"ok": True, "linked_from_cache": False, "already_present": True, "node_modules": str(target_nm)}
+
+    try:
+        if os.name == "nt":
+            proc_j = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(target_nm), str(cached_nm)],
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+            )
+            if proc_j.returncode != 0:
+                return {"ok": False, "linked_from_cache": False, "reason": (proc_j.stderr or proc_j.stdout).strip()}
+        else:
+            os.symlink(cached_nm, target_nm, target_is_directory=True)
+        return {"ok": True, "linked_from_cache": True, "cache_slot": str(slot), "node_modules": str(target_nm)}
+    except Exception as exc:
+        return {"ok": False, "linked_from_cache": False, "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def _normalize_db_instance_type(db_instance_class: str) -> str:
@@ -72,7 +144,18 @@ def generate_baseline_cdk_project(
     env_map = dict(env_vars or {})
     env_map.setdefault("LOG_LEVEL", spec.app_log_level)
     env_map.setdefault("PORT", str(app_port))
+    # V11: Safe cross-instance defaults (disable dev-auth bypasses like bookstore AUTH_DEV_MODE, pin deterministic JWT secret)
+    env_map.setdefault("AUTH_DEV_MODE", "false")
+    env_map.setdefault("PYTHONUNBUFFERED", "1")
+    import hashlib as _hl
+    det_jwt = _hl.sha256(f"rsi-jwt-{run_tag}-{app_id}".encode("utf-8")).hexdigest()[:48]
+    env_map.setdefault("JWT_SECRET_KEY", det_jwt)
+    env_map.setdefault("JWT_SECRET", det_jwt)
     rt_norm = "nodejs" if (runtime or "").strip().lower().startswith("node") else "python"
+    if rt_norm == "nodejs":
+        env_map.setdefault("AWS_NODEJS_CONNECTION_REUSE_ENABLED", "1")
+        env_map.setdefault("UV_THREADPOOL_SIZE", str(max(8, 4 * int(spec.instance_vcpu or 2))))
+        env_map.setdefault("RSI_NODE_WORKERS", str(max(1, int(spec.instance_vcpu or 2))))
     rt_ver = (runtime_version or "").strip()
     db_class_bare = _normalize_db_instance_type(spec.db_instance_class)
 
@@ -275,6 +358,7 @@ export class MonolithBaselineStack extends cdk.Stack {
     let dbSecretArn = '';
     let dbEndpoint = '';
     let dbPort = '5432';
+    let rdsInstanceId = '';
     if (postgresMode === 'rds' || postgresMode === 'aurora') {
       const dbSg = new ec2.SecurityGroup(this, 'DbSg', { vpc, allowAllOutbound: true });
       dbSg.addIngressRule(hostSg, ec2.Port.tcp(5432), 'Monolith host to PostgreSQL');
@@ -314,6 +398,7 @@ export class MonolithBaselineStack extends cdk.Stack {
         }
         dbEndpoint = db.dbInstanceEndpointAddress;
         dbPort = db.dbInstanceEndpointPort;
+        rdsInstanceId = db.instanceIdentifier;
       } else {
         const major = dbEngineVersion.split('.')[0] || '16';
         const cluster = new rds.DatabaseCluster(this, 'AuroraPostgresDb', {
@@ -346,6 +431,9 @@ export class MonolithBaselineStack extends cdk.Stack {
       new cdk.CfnOutput(this, 'DbSecretArn', { value: dbSecretArn });
       new cdk.CfnOutput(this, 'DbEngine', { value: postgresMode });
       new cdk.CfnOutput(this, 'DbInstanceClass', { value: dbInstanceClass });
+      if (rdsInstanceId) {
+        new cdk.CfnOutput(this, 'RdsInstanceId', { value: rdsInstanceId });
+      }
     }
 
     const envFileLines = Object.entries(envVars).map(([k, v]) => `${k}=${v.replace(/\n/g, ' ')}`);
@@ -386,7 +474,7 @@ export class MonolithBaselineStack extends cdk.Stack {
       } else {
         runtimeInstallCmd = `dnf install -y nodejs unzip amazon-cloudwatch-agent${extraPkgsStr}`;
       }
-      depsInstallCmd = '[ -f /opt/monolith/package.json ] && (cd /opt/monolith && (npm ci --omit=dev || npm install --omit=dev)) || true';
+      depsInstallCmd = '[ -f /opt/monolith/package.json ] && (cd /opt/monolith && ([ -f /opt/monolith/node_modules/.rsi_arm64_ready ] || npm ci --omit=dev || npm install --omit=dev)) || true';
     } else {
       if (runtimeVersion) {
         pythonBin = `python${runtimeVersion}`;
@@ -395,9 +483,9 @@ export class MonolithBaselineStack extends cdk.Stack {
         runtimeInstallCmd = `dnf install -y python3-pip unzip amazon-cloudwatch-agent${extraPkgsStr}`;
       }
       if (useVenv) {
-        depsInstallCmd = `${pythonBin} -m venv /opt/monolith/.venv && /opt/monolith/.venv/bin/pip install --upgrade pip && ([ -f /opt/monolith/requirements.txt ] && /opt/monolith/.venv/bin/pip install -r /opt/monolith/requirements.txt || true)`;
+        depsInstallCmd = `${pythonBin} -m venv /opt/monolith/.venv && /opt/monolith/.venv/bin/pip install --upgrade pip gunicorn && ([ -f /opt/monolith/requirements.txt ] && ([ -d /opt/monolith/vendor_wheels ] && /opt/monolith/.venv/bin/pip install --no-index --find-links=/opt/monolith/vendor_wheels -r /opt/monolith/requirements.txt || /opt/monolith/.venv/bin/pip install -r /opt/monolith/requirements.txt) || true)`;
       } else {
-        depsInstallCmd = `[ -f /opt/monolith/requirements.txt ] && ${pythonBin} -m pip install -r /opt/monolith/requirements.txt || true`;
+        depsInstallCmd = `${pythonBin} -m pip install gunicorn && ([ -f /opt/monolith/requirements.txt ] && ([ -d /opt/monolith/vendor_wheels ] && ${pythonBin} -m pip install --no-index --find-links=/opt/monolith/vendor_wheels -r /opt/monolith/requirements.txt || ${pythonBin} -m pip install -r /opt/monolith/requirements.txt) || true)`;
       }
     }
 
@@ -460,7 +548,42 @@ PYEOF`,
       'touch /opt/monolith/.bundle_ready',
     ].join('\n');
 
+    // V11: Production Node.js cluster + ALB 65s keep-alive shim (eliminates ALB 60s idle 502s & 1-core 50% CPU ceiling)
+    const nodeClusterWrapper = [
+      "const cluster = require('node:cluster');",
+      "const http = require('node:http');",
+      "const os = require('node:os');",
+      "const path = require('node:path');",
+      "const origListen = http.Server.prototype.listen;",
+      "http.Server.prototype.listen = function(...args) {",
+      "  if (!this.keepAliveTimeout || this.keepAliveTimeout < 65000) this.keepAliveTimeout = 65000;",
+      "  if (!this.headersTimeout || this.headersTimeout < 66000) this.headersTimeout = 66000;",
+      "  return origListen.apply(this, args);",
+      "};",
+      "const entry = path.resolve(process.cwd(), process.argv[2] || 'server.js');",
+      "const workers = Math.max(1, parseInt(process.env.RSI_NODE_WORKERS || String(os.cpus().length), 10) || 1);",
+      "if (workers > 1 && cluster.isPrimary) {",
+      "  for (let i = 0; i < workers; i++) cluster.fork({ NODE_APP_INSTANCE: String(i) });",
+      "  cluster.on('exit', (_w) => setTimeout(() => cluster.fork(), 500));",
+      "} else {",
+      "  process.argv = [process.argv[0], entry, ...process.argv.slice(3)];",
+      "  require(entry);",
+      "}",
+    ].join('\n');
+
     userData.addCommands(
+      `cat <<'NODEEOF' > /usr/local/bin/rsi-node-cluster.cjs
+${nodeClusterWrapper}
+NODEEOF`,
+      `cat <<'LOGEOF' > /etc/logrotate.d/monolith
+/var/log/monolith-*.log {
+  size 100M
+  rotate 3
+  copytruncate
+  missingok
+  notifempty
+}
+LOGEOF`,
       `cat <<'FETCHEOF' > /usr/local/bin/rsi-fetch-bundle.sh
 ${bundleFetchLines}
 FETCHEOF`,
@@ -470,6 +593,20 @@ FETCHEOF`,
 
     const venvPathExport = useVenv && runtime === 'python' ? 'export PATH=/opt/monolith/.venv/bin:$PATH; ' : '';
     const pathLine = useVenv && runtime === 'python' ? 'Environment=PATH=/opt/monolith/.venv/bin:/usr/local/bin:/usr/bin:/bin\n' : '';
+    const keepAliveRequire = runtime === 'nodejs' ? 'Environment=NODE_OPTIONS=--require=/usr/local/bin/rsi-node-keepalive.cjs\n' : '';
+    if (runtime === 'nodejs') {
+      userData.addCommands(
+        `cat <<'KAEOF' > /usr/local/bin/rsi-node-keepalive.cjs
+const http = require('node:http');
+const origListen = http.Server.prototype.listen;
+http.Server.prototype.listen = function(...args) {
+  if (!this.keepAliveTimeout || this.keepAliveTimeout < 65000) this.keepAliveTimeout = 65000;
+  if (!this.headersTimeout || this.headersTimeout < 66000) this.headersTimeout = 66000;
+  return origListen.apply(this, args);
+};
+KAEOF`,
+      );
+    }
     userData.addCommands(
       `cat <<'EOF' > /etc/systemd/system/monolith.service
 [Unit]
@@ -478,8 +615,11 @@ After=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
-${pathLine}EnvironmentFile=/etc/monolith.env
+${pathLine}${keepAliveRequire}EnvironmentFile=/etc/monolith.env
 WorkingDirectory=/opt/monolith
+LimitNOFILE=65536
+StandardOutput=append:/var/log/monolith-access.log
+StandardError=append:/var/log/monolith-error.log
 ExecStartPre=/usr/local/bin/rsi-fetch-bundle.sh
 ExecStart=/bin/bash -lc '${escapeBashSingle(venvPathExport + startCmd)}'
 Restart=always
@@ -697,6 +837,8 @@ if __name__ == "__main__":
     raise SystemExit(main())
 '''
     (root / "scripts" / "verify_baseline.py").write_text(verify_py, encoding="utf-8")
+    (root / ".gitignore").write_text("node_modules\nnode_modules/\ncdk.out\ncdk.out/\n.cdk.out/\n", encoding="utf-8")
+    cache_info = ensure_cached_cdk_deps(root, install_if_missing=False)
 
     return {
         "ok": True,
@@ -706,7 +848,9 @@ if __name__ == "__main__":
         "runtime_version": rt_ver,
         "postgres_mode": pg_mode,
         "cw_namespace": cw_namespace,
+        "cdk_deps_cache": cache_info,
         "files": [
+            ".gitignore",
             "package.json",
             "tsconfig.json",
             "cdk.json",

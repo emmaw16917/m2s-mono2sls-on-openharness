@@ -31,6 +31,11 @@ import re
 import time
 import urllib.error
 import urllib.request
+try:
+    import urllib3 as _urllib3
+    _HTTP_POOL = _urllib3.PoolManager(num_pools=16, maxsize=256, retries=False)
+except Exception:
+    _HTTP_POOL = None
 
 _UNRENDERED_PLACEHOLDER_RE = re.compile(r"\\{\\{?[A-Za-z_][A-Za-z0-9_]*\\}?\\}")
 _POOL_OVERRIDE_KEYS = frozenset({
@@ -77,6 +82,19 @@ def _canary_http(method, url, headers, body, timeout_s):
     if body is not None:
         data = body.encode("utf-8") if isinstance(body, str) else json.dumps(body).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
+    if _HTTP_POOL is not None:
+        try:
+            resp = _HTTP_POOL.request(
+                str(method).upper(),
+                url,
+                body=data,
+                headers=hdrs,
+                timeout=float(timeout_s),
+                redirect=False,
+            )
+            return int(resp.status), resp.data.decode("utf-8", "replace")
+        except Exception as exc:
+            return 0, f"{type(exc).__name__}: {exc}"
     req = urllib.request.Request(url, data=data, headers=hdrs, method=str(method).upper())
     try:
         with urllib.request.urlopen(req, timeout=float(timeout_s)) as resp:
@@ -232,6 +250,8 @@ def _handle_async_canary(event):
         rate = max(0.05, float(sp.get("canary_rps", 0.5)))
         pool = list(sp.get("trigger_pool") or [])
         n_trig = max(1, int(round(rate * duration_s)))
+        if sp.get("max_triggers") is not None:
+            n_trig = min(n_trig, max(1, int(sp["max_triggers"])))
         if pool:
             n_trig = min(n_trig, len(pool))
         interval = 1.0 / rate
@@ -239,17 +259,19 @@ def _handle_async_canary(event):
             tasks.append((i * interval, sp, pool[i] if pool else None))
     tasks.sort(key=lambda x: x[0])
 
-    def _run_scheduled(item):
-        offset_s, sp, pitem = item
-        wait = (t0 + offset_s) - time.perf_counter()
-        if wait > 0:
-            time.sleep(wait)
+    def _run_dispatched(sp, pitem):
         res = _run_one_canary(base_url, sp, pitem)
         return sp["canary_id"], sp["category_id"], res
 
     max_w = min(64, max(4, len(tasks)))
+    futs = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_w) as ex:
-        rows = list(ex.map(_run_scheduled, tasks))
+        for offset_s, sp, pitem in tasks:
+            wait = (t0 + offset_s) - time.perf_counter()
+            if wait > 0:
+                time.sleep(wait)
+            futs.append(ex.submit(_run_dispatched, sp, pitem))
+        rows = [f.result() for f in futs]
 
     by_canary_raw = {}
     by_cat_raw = {}
@@ -316,29 +338,50 @@ def _one_call(req_spec):
     url = req_spec["url"]
     method = req_spec.get("method", "GET").upper()
     headers = dict(req_spec.get("headers") or {})
+    max_ok = int(req_spec.get("expected_max_status") or 399)
+    min_ok = int(req_spec.get("expected_min_status") or 200)
     body_bytes = None
     if req_spec.get("body") is not None:
         raw = req_spec["body"]
         body_bytes = raw.encode("utf-8") if isinstance(raw, str) else json.dumps(raw).encode("utf-8")
         headers.setdefault("Content-Type", "application/json")
-    req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+    timeout_v = float(req_spec.get("timeout_s", 15.0))
     t0 = time.perf_counter()
     err = False
     status = 0
     is_cold = None
-    try:
-        with urllib.request.urlopen(req, timeout=float(req_spec.get("timeout_s", 15.0))) as resp:
-            status = resp.status
+    if _HTTP_POOL is not None:
+        try:
+            resp = _HTTP_POOL.request(
+                method,
+                url,
+                body=body_bytes,
+                headers=headers,
+                timeout=timeout_v,
+                redirect=False,
+            )
+            status = int(resp.status)
             is_cold = _parse_cold_header(resp.headers)
-            resp.read()
-            if status >= 500:
+            _ = resp.data
+            if status < min_ok or status > max_ok:
                 err = True
-    except urllib.error.HTTPError as exc:
-        status = exc.code
-        is_cold = _parse_cold_header(getattr(exc, "headers", None))
-        err = status >= 500
-    except Exception:
-        err = True
+        except Exception:
+            err = True
+    else:
+        req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_v) as resp:
+                status = resp.status
+                is_cold = _parse_cold_header(resp.headers)
+                resp.read()
+                if status < min_ok or status > max_ok:
+                    err = True
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            is_cold = _parse_cold_header(getattr(exc, "headers", None))
+            err = status < min_ok or status > max_ok
+        except Exception:
+            err = True
     dur_ms = (time.perf_counter() - t0) * 1000.0
     return req_spec["category_id"], dur_ms, err, status, is_cold
 
@@ -387,6 +430,8 @@ def handler(event, context):
                 "headers": sc.get("headers") or {},
                 "body": sc.get("body"),
                 "timeout_s": sc.get("timeout_s", 15.0),
+                "expected_max_status": sc.get("expected_max_status", 399),
+                "expected_min_status": sc.get("expected_min_status", 200),
             }
             futures.append(pool.submit(_one_call, spec))
 
@@ -397,7 +442,7 @@ def handler(event, context):
     for cid, dur, err, st, is_cold in records:
         by_cat.setdefault(cid, []).append((dur, err, st, is_cold))
 
-    def _cap_samples(sorted_vals, cap=20000):
+    def _cap_samples(sorted_vals, cap=4000):
         m = len(sorted_vals)
         if m <= cap:
             return [round(v, 1) for v in sorted_vals]
@@ -431,7 +476,7 @@ def handler(event, context):
             "errors": errs,
             "throughput_rps": round(n / elapsed, 3),
             "count": n,
-            "samples_ms": _cap_samples(durs, 20000),
+            "samples_ms": _cap_samples(durs, 4000),
         }
         if err_codes:
             cat_out["error_status_counts"] = err_codes
@@ -443,11 +488,11 @@ def handler(event, context):
             if warm_durs:
                 wn = len(warm_durs)
                 cat_out["p99_warm_ms"] = round(warm_durs[min(wn - 1, max(0, math.ceil(0.99 * wn) - 1))], 3)
-                cat_out["warm_samples_ms"] = _cap_samples(warm_durs, 15000)
+                cat_out["warm_samples_ms"] = _cap_samples(warm_durs, 3000)
             if cold_durs:
                 cn = len(cold_durs)
                 cat_out["p99_cold_ms"] = round(cold_durs[min(cn - 1, max(0, math.ceil(0.99 * cn) - 1))], 3)
-                cat_out["cold_samples_ms"] = _cap_samples(cold_durs, 5000)
+                cat_out["cold_samples_ms"] = _cap_samples(cold_durs, 1500)
         out_cats[cid] = cat_out
 
     return {
@@ -917,21 +962,26 @@ def run_adaptive_steady_load(
     *,
     region: str = "us-east-1",
     slice_s: float = 60.0,
-    min_samples_per_category: int = 200,
+    warmup_slice_s: float | None = None,
+    min_samples_per_category: int = 100,
     min_aligned_cw_buckets: int = 2,
     min_duration_s: float = 120.0,
-    max_duration_s: float = 300.0,
-    convergence_rel_tol: float = 0.05,
+    max_duration_s: float = 240.0,
+    convergence_rel_tol: float = 0.08,
     skip_warmup_slices: int = 0,
+    weighted_coverage_target: float = 0.90,
+    weighted_coverage_min_samples: int = 50,
     window_runner: Any | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-5: Adaptive steady-state load runner with CW 1-min bucket alignment & convergence stopping.
+    """A-OPT-5 / V11: Adaptive steady-state load runner with CW 1-min bucket alignment & convergence stopping.
 
     Stops early once ALL hold:
       1. elapsed >= min_duration_s and aligned CloudWatch buckets >= min_aligned_cw_buckets;
-      2. every category reaches >= min_samples_per_category;
-      3. p99 across consecutive slices converges within `convergence_rel_tol`.
-    Hard-stops at `max_duration_s`, marking still-undersampled categories `insufficient_samples=True`.
+      2. every critical category (weight >= 0.03) reaches >= min_samples_per_category AND categories
+         covering >= weighted_coverage_target of traffic reach >= weighted_coverage_min_samples
+         (prevents 0.5% micro-categories like auth_register from stalling every point to max_duration_s);
+      3. core categories' p99 across consecutive slices converges within `convergence_rel_tol`.
+    Hard-stops at `max_duration_s`, marking still-undersampled categories (<30 samples) `insufficient_samples=True`.
     """
     runner = window_runner or (
         lambda rps, dur: run_in_region_open_loop_load(
@@ -939,6 +989,21 @@ def run_adaptive_steady_load(
         )
     )
     cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
+    cat_weights: dict[str, float] = {}
+    cat_crit: dict[str, bool] = {}
+    for s in scenarios:
+        cid = s["category_id"]
+        cat_weights[cid] = cat_weights.get(cid, 0.0) + float(s.get("weight", 1.0))
+        if s.get("critical_path", True):
+            cat_crit[cid] = True
+        else:
+            cat_crit.setdefault(cid, False)
+    total_w = sum(cat_weights.values()) or 1.0
+    norm_weights = {cid: cat_weights[cid] / total_w for cid in cat_ids}
+    core_cids = [cid for cid in cat_ids if cat_crit.get(cid, True) and norm_weights.get(cid, 0.0) >= 0.03] or cat_ids
+
+    eff_warmup_s = float(warmup_slice_s) if warmup_slice_s is not None else float(slice_s)
+    insufficient_floor = min(30, max(1, int(min_samples_per_category)))
 
     slices: list[dict[str, Any]] = []
     measured_slices: list[dict[str, Any]] = []
@@ -950,9 +1015,10 @@ def run_adaptive_steady_load(
 
     max_slices = max(1, skip_warmup_slices + math.ceil(max_duration_s / max(slice_s, 1.0)))
     for idx in range(max_slices):
-        res = runner(target_rps, slice_s)
+        cur_dur = eff_warmup_s if idx < skip_warmup_slices else slice_s
+        res = runner(target_rps, cur_dur)
         slices.append(res)
-        elapsed_total += float(res.get("elapsed_s", slice_s))
+        elapsed_total += float(res.get("elapsed_s", cur_dur))
 
         if idx < skip_warmup_slices:
             continue
@@ -963,17 +1029,23 @@ def run_adaptive_steady_load(
 
         steady_elapsed = sum(float(s.get("elapsed_s", slice_s)) for s in measured_slices)
         agg_cats = merge_shard_category_metrics(
-            measured_slices, cat_ids, steady_elapsed, min_samples_for_p99=min_samples_per_category
+            measured_slices, cat_ids, steady_elapsed, min_samples_for_p99=insufficient_floor
         )
         cur_p99 = {cid: float(agg_cats[cid]["p99_ms"]) for cid in cat_ids}
 
         buckets_ok = len(measured_slices) >= min_aligned_cw_buckets and steady_elapsed >= min_duration_s
-        samples_ok = all(not agg_cats[cid].get("insufficient_samples", False) for cid in cat_ids)
+        core_samples_ok = all(int(agg_cats[cid].get("count", 0)) >= int(min_samples_per_category) for cid in core_cids)
+        cov_w = sum(
+            norm_weights[cid]
+            for cid in cat_ids
+            if int(agg_cats[cid].get("count", 0)) >= min(int(weighted_coverage_min_samples), int(min_samples_per_category))
+        )
+        samples_ok = core_samples_ok and (cov_w + 1e-6 >= float(weighted_coverage_target))
         converged = False
         if prev_p99 is not None:
             deltas = [
                 abs(cur_p99[cid] - prev_p99[cid]) / max(prev_p99[cid], 1.0)
-                for cid in cat_ids
+                for cid in core_cids
                 if agg_cats[cid].get("count", 0) > 0
             ]
             converged = bool(deltas) and max(deltas) <= convergence_rel_tol
@@ -983,7 +1055,6 @@ def run_adaptive_steady_load(
             stop_reason = "converged_and_sampled"
             break
         # V10.7.2: Compare steady_elapsed (excluding warmup slices) against max_duration_s
-        # so warmup never starves min_aligned_cw_buckets or prevents convergence checks.
         if steady_elapsed >= max_duration_s:
             stop_reason = "max_duration_reached"
             break
@@ -992,7 +1063,7 @@ def run_adaptive_steady_load(
     steady_elapsed = sum(float(s.get("elapsed_s", slice_s)) for s in use_slices)
     total_sent = sum(int(s.get("total_sent", 0)) for s in use_slices)
     merged_cats = merge_shard_category_metrics(
-        use_slices, cat_ids, steady_elapsed, min_samples_for_p99=min_samples_per_category
+        use_slices, cat_ids, steady_elapsed, min_samples_for_p99=insufficient_floor
     )
     return {
         "mode": "adaptive_steady",
@@ -1018,13 +1089,21 @@ def run_event_driven_burst_load(
     *,
     region: str = "us-east-1",
     slice_s: float = 60.0,
-    peak_max_s: float = 480.0,
-    cooldown_max_s: float = 600.0,
-    convergence_rel_tol: float = 0.05,
+    peak_max_s: float = 360.0,
+    cooldown_max_s: float = 180.0,
+    convergence_rel_tol: float = 0.08,
+    max_stable_error_rate: float = 0.05,
     window_runner: Any | None = None,
     capacity_probe: Any | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-5: Event-driven BURST state machine (pre-steady -> peak until scaled+stable -> cooldown until baseline)."""
+    """A-OPT-5 / V11: Event-driven BURST state machine (pre-steady L2 -> peak L6_15x until scaled+healthy+stable -> cooldown).
+
+    V11 fixes:
+      - Requires `max_cat_err_rate <= max_stable_error_rate` before declaring `scaled_and_stable`, preventing
+        15s client-timeout ceiling flatlines (delta=0%) from triggering false early convergence (`todo-v108` bug).
+      - When `capacity_probe` is supplied for an ASG (`max_capacity >= 2`), requires `running >= 2` (scale-out actually occurred)
+        before declaring `scaled_and_stable`, and records honest ASG cooldown behavior instead of `serverless_instant_cooldown`.
+    """
     runner = window_runner or (
         lambda rps, dur: run_in_region_open_loop_load(
             run_tag, base_url, rps, dur, scenarios, region=region, include_samples=True
@@ -1032,41 +1111,61 @@ def run_event_driven_burst_load(
     )
     cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
 
-    baseline_cap = int((capacity_probe() or {}).get("running", 1)) if capacity_probe else 1
+    init_cap = (capacity_probe() or {}) if capacity_probe else {}
+    baseline_cap = int(init_cap.get("running", 1)) if capacity_probe else 1
+    max_cap = int(init_cap.get("max_capacity", 4)) if capacity_probe else 1
     pre_res = runner(baseline_rps, slice_s)
     win_start_utc = pre_res.get("window_start_utc") or datetime.now(timezone.utc).isoformat()
 
-    # Peak phase: run until scaling settled & p99 stable across 2 consecutive slices, or peak_max_s
+    # Peak phase: run until scaling settled & error rate healthy & p99 stable across 2 consecutive slices, or peak_max_s
     peak_slices: list[dict[str, Any]] = []
     peak_stop_reason = "peak_max_reached"
     prev_peak_p99: dict[str, float] | None = None
     stable_streak = 0
+    peak_max_running = baseline_cap
     for _ in range(max(1, math.ceil(peak_max_s / max(slice_s, 1.0)))):
         res = runner(peak_rps, slice_s)
         peak_slices.append(res)
         cap_state = (capacity_probe() or {}) if capacity_probe else {"desired": baseline_cap, "running": baseline_cap}
-        scaled_settled = int(cap_state.get("desired", 1)) == int(cap_state.get("running", 1))
-        cur_p99 = {cid: float((res.get("categories") or {}).get(cid, {}).get("p99_ms", 0.0)) for cid in cat_ids}
-        if prev_peak_p99 is not None and scaled_settled:
+        cur_running = int(cap_state.get("running", baseline_cap))
+        cur_desired = int(cap_state.get("desired", cur_running))
+        peak_max_running = max(peak_max_running, cur_running)
+
+        if capacity_probe and max_cap >= 2 and peak_rps > baseline_rps * 1.2:
+            scaled_settled = (cur_running >= 2) and (cur_desired == cur_running)
+        else:
+            scaled_settled = cur_desired == cur_running
+
+        cats_now = res.get("categories") or {}
+        max_err = max((float(cats_now.get(cid, {}).get("error_rate", 0.0)) for cid in cat_ids), default=0.0)
+        ach_now = float(res.get("achieved_total_rps", peak_rps))
+        healthy_slice = (max_err <= float(max_stable_error_rate)) and (peak_rps <= 0 or ach_now >= 0.80 * peak_rps)
+
+        cur_p99 = {cid: float(cats_now.get(cid, {}).get("p99_ms", 0.0)) for cid in cat_ids}
+        if prev_peak_p99 is not None and scaled_settled and healthy_slice:
             deltas = [abs(cur_p99[cid] - prev_peak_p99[cid]) / max(prev_peak_p99[cid], 1.0) for cid in cat_ids]
             if deltas and max(deltas) <= convergence_rel_tol:
                 stable_streak += 1
             else:
                 stable_streak = 0
-        prev_peak_p99 = cur_p99
+        else:
+            stable_streak = 0
+        prev_peak_p99 = cur_p99 if healthy_slice else None
         if stable_streak >= 1 and len(peak_slices) >= 2:
             peak_stop_reason = "scaled_and_stable"
             break
 
     # Cooldown phase: run until active capacity returns to baseline_cap or cooldown_max_s
     cool_slices: list[dict[str, Any]] = []
-    cool_stop_reason = "cooldown_max_reached"
+    cool_stop_reason = "asg_cooldown_window_completed" if capacity_probe else "cooldown_max_reached"
+    end_running = peak_max_running
     for _ in range(max(1, math.ceil(cooldown_max_s / max(slice_s, 1.0)))):
         res = runner(baseline_rps, slice_s)
         cool_slices.append(res)
         if capacity_probe:
             cap_state = capacity_probe() or {}
-            if int(cap_state.get("running", baseline_cap)) <= baseline_cap:
+            end_running = int(cap_state.get("running", end_running))
+            if end_running <= baseline_cap and len(cool_slices) >= 2:
                 cool_stop_reason = "returned_to_baseline_capacity"
                 break
         elif len(cool_slices) >= 2:
@@ -1087,6 +1186,9 @@ def run_event_driven_burst_load(
         "cooldown_slices": len(cool_slices),
         "baseline_rps": baseline_rps,
         "peak_rps": peak_rps,
+        "initial_instances": baseline_cap,
+        "peak_instances": peak_max_running,
+        "end_instances": end_running,
         "achieved_total_rps": round(total_sent / max(total_elapsed, 0.001), 3),
         "total_sent": total_sent,
         "elapsed_s": round(total_elapsed, 3),

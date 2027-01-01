@@ -62,12 +62,17 @@ slo:
     fallback_async_s: 10.0             # V8-OPT-5: ref_async_s 缺失时硬兜底上限，严禁 max_allowed_async_s 为 null
 
 burst_waveform:
-  baseline_point: "L2"
-  pre_steady_min: 5
+  baseline_point: "L2"                 # V11: 统一以 L2 (0.40 * R_max) 作为 BURST 起跳稳态基线，确保 1 台机器不提前触发 70% 扩容并形成 3.75x 阶跃
+  baseline_rmax_fraction: 0.40
+  pre_steady_min: 1
+  pre_steady_s: 60
   ramp_up_s: 30
   peak_rmax_multiplier: 1.5
-  peak_hold_min: 12
-  cooldown_hold_min: 20
+  peak_hold_min: 6
+  peak_max_s: 360
+  cooldown_hold_min: 3
+  cooldown_max_s: 180
+  serverless_cooldown_s: 120
 
 stage_c_defaults:
   lambda_arch: "arm64"
@@ -96,13 +101,23 @@ stage_d_controls:
   winner_pareto_preference: "cost_first"  # benchmark 模式默认偏好: cost_first 或 slo_first
 
 adaptive_load:
-  min_samples_per_category: 200        # A-OPT-5: 参评类别最小样本数
+  warmup_slice_s: 30                   # V11: 独立 30s 预热切片（不计入稳态 CW 桶）
+  slice_s: 60                          # 60s 采样切片对齐 CloudWatch 1-min 计费桶
+  min_samples_per_category: 100        # A-OPT-5 / V11: 核心类别 (critical_path & weight>=0.03) 最小收敛样本数
+  min_samples_l1: 30                   # 低载 L1 核心类别样本门槛
+  weighted_coverage_target: 0.90       # 覆盖 >=90% 流量权重的类别均 >=50 条即可视为充分采样（避免 0.5% 微小类拖满上限）
+  weighted_coverage_min_samples: 50
   min_aligned_cw_buckets: 2            # 至少覆盖 >= 2 个整分对齐的 CloudWatch 1-min 计费桶
   min_steady_duration_s: 120           # 稳态最小时长 (2 min 整分对齐)
-  max_steady_duration_s: 300           # 稳态最大时长护栏 (5 min，极低频类超限标 insufficient_samples)
-  convergence_rel_tol: 0.05            # 连续 2 个滑动窗口 p99 波动 <= 5% 视为收敛
-  burst_peak_max_s: 480                # 事件驱动突发峰值段上限 (8 min)
-  burst_cooldown_max_s: 600            # 事件驱动突发冷却段上限 (10 min)
+  max_steady_duration_s: 240           # V11: 稳态最大时长护栏 (4 min，极低频类超限标 insufficient_samples)
+  convergence_rel_tol: 0.08            # V11: 连续 2 个滑动窗口核心类 p99 波动 <= 8% 视为收敛
+  burst_peak_max_s: 360                # 事件驱动突发峰值段上限 (6 min)
+  burst_cooldown_max_s: 180            # 事件驱动突发冷却段上限 (3 min，记录 ASG 实测恢复曲线)
+  canary_max_total_rps: 2.0            # V11: 全探针合计触发速率上限 <= min(2.0, 0.05 * max(target_rps, 10))
+  canary_max_load_share: 0.05
+  canary_min_triggers: 10              # 单条 Canary 单稳态点触发下限
+  canary_max_triggers: 40              # 单条 Canary 单稳态点触发上限（防止一次性夹具池爆炸）
+  canary_l0_triggers: 3                # L0 空载点每条 Canary 仅做 3 次轻量冒烟（严禁把空载 CPU 打高）
 
 o6_self_improvement:
   min_apps_for_promotion: 2            # 跨 >= 2 个应用同向证据才起草 seed 晋升建议

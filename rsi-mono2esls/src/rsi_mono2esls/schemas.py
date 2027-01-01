@@ -90,6 +90,13 @@ class RequestCategorySpec(BaseModel):
     critical_path: bool = True
     is_write: bool = False
     is_async: bool = False
+    async_kind: Literal["monolith_async", "eventual_decouplable"] | None = Field(
+        default=None,
+        description=(
+            "V11: 'monolith_async' when the monolith itself uses a background worker/queue/fire-and-forget task; "
+            "'eventual_decouplable' when synchronous in the monolith but eligible for SQS/EventBridge decoupling in Serverless."
+        ),
+    )
     avg_payload_kb: float = 4.0
 
 
@@ -152,6 +159,10 @@ class AsyncCanarySpec(BaseModel):
             "V10.2: True if completing this async canary requires public internet / external scraping (e.g. Chromium or favicon fetch). "
             "Under full_async, at least one canary must be deterministic and internal (requires_external_network=False)."
         ),
+    )
+    async_kind: Literal["monolith_async", "eventual_decouplable"] | None = Field(
+        default=None,
+        description="V11: Distinguishes true monolith background async edges from synchronous writes eligible for Serverless async decoupling.",
     )
 
     @model_validator(mode="after")

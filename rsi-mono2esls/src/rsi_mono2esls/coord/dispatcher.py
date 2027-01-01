@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -31,6 +32,16 @@ from rsi_mono2esls.coord.workers import (
 from rsi_mono2esls.eval_suite import STAGE_A_TASKS, import_eval_suite
 
 ALWAYS_ALLOWED = ("coord/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
+# V11: Transient test/diagnostic scratch files auto-cleaned without burning a 2-hour worker attempt
+HARMLESS_TRANSIENT_OUTSIDE = (
+    "tests/functional/report.json",
+    "tests/functional/endpoint_coverage.json",
+    "tests/functional/results/**",
+    "storage/_tmp_*",
+    "storage/*_precheck.json",
+    "**/*.pyc",
+    "**/.pytest_cache/**",
+)
 MAX_CRASHES = 3
 INFRA_BACKOFF_S = (300, 600, 1200, 1800)
 MAX_INFRA_FAILURES = 8
@@ -167,6 +178,7 @@ class Dispatcher:
         self.log = log
         self.cases = Casebook(self.coord, self.events)
         self.running: dict[str, WorkerHandle] = {}
+        self._readonly_locked_files: dict[str, list[Path]] = {}
         self.waiting = False
         self.billing_paused_reason: str | None = None
         self.no_official_tests = bool(no_official_tests)
@@ -233,6 +245,7 @@ class Dispatcher:
                 json.dumps(
                     {
                         "async_eval_mode": self.async_eval_mode,
+                        "eval_profile": str(getattr(self.flow, "eval_profile", "adaptive")),
                         "no_official_tests": self.no_official_tests,
                         "eval_suite_id": imported["suite_id"] if imported else None,
                     },
@@ -254,7 +267,6 @@ class Dispatcher:
                 max_arch_variants=getattr(self.flow, "max_arch_variants", None),
                 eval_profile=getattr(self.flow, "eval_profile", "adaptive"),
             )
-            os.environ["RSI_EVAL_PROFILE"] = str(getattr(self.flow, "eval_profile", "adaptive"))
             self.events.append("tool_baseline", baseline=self.guard.capture())
             if imported is not None:
                 self.events.append("eval_suite_imported", **imported)
@@ -289,7 +301,6 @@ class Dispatcher:
             stop_after=self.stop_after,
             eval_profile=getattr(self.flow, "eval_profile", "adaptive"),
         )
-        os.environ["RSI_EVAL_PROFILE"] = str(getattr(self.flow, "eval_profile", "adaptive"))
         self.events.append("harness", stamp=self.stamp(), on="resume")
         self.events.append("tool_baseline", baseline=self.guard.capture(), on="resume")
         self._reconcile()
@@ -675,6 +686,7 @@ class Dispatcher:
             base_snapshot=snapshot,
             always_allowed=ALWAYS_ALLOWED,
         )
+        self._lock_readonly_upstream(spec)
         handle = self.launcher.start(job)
         self.running[spec.id] = handle
         self.events.append(
@@ -738,8 +750,52 @@ class Dispatcher:
 
     # ------------------------------------------------------------------ evaluating attempts
 
+    def _lock_readonly_upstream(self, spec: TaskSpec) -> None:
+        """V11: Physically chmod frozen upstream files read-only (0o444) during live OhLauncher A3/A4/C3 runs
+        so accidental subprocess writes fail immediately in-session with PermissionError instead of 2h rollbacks."""
+        if self.launcher.__class__.__name__ != "OhLauncher":
+            return
+        if spec.id not in ("A3", "A4") and spec.stage != "C3":
+            return
+        candidates: list[Path] = []
+        for rel in ("storage/monolith_profile.json", "storage/workload_profile.json"):
+            p = self.ws / rel
+            if p.is_file() and not in_scope(rel, spec.scope):
+                candidates.append(p)
+        if spec.id == "A4" or spec.stage == "C3":
+            bs_p = self.ws / "storage" / "baseline_spec.json"
+            if bs_p.is_file() and not in_scope("storage/baseline_spec.json", spec.scope):
+                candidates.append(bs_p)
+        for sub_dir in ("tests/functional", "seed_data"):
+            d = self.ws / sub_dir
+            if not d.is_dir():
+                continue
+            for fp in d.rglob("*"):
+                if fp.is_file() and "__pycache__" not in fp.parts:
+                    rel_p = fp.relative_to(self.ws).as_posix()
+                    if not in_scope(rel_p, spec.scope):
+                        candidates.append(fp)
+        locked: list[Path] = []
+        for fp in candidates:
+            try:
+                fp.chmod(stat.S_IREAD)
+                locked.append(fp)
+            except OSError:
+                pass
+        if locked:
+            self._readonly_locked_files[spec.id] = locked
+
+    def _unlock_readonly_upstream(self, task_id: str) -> None:
+        for fp in self._readonly_locked_files.pop(task_id, ()):
+            try:
+                if fp.exists():
+                    fp.chmod(stat.S_IWRITE | stat.S_IREAD)
+            except OSError:
+                pass
+
     def _on_exit(self, handle: WorkerHandle, timed_out: bool, rc: int | None, *, idle_hang: bool = False) -> None:
         task_id, attempt = handle.task_id, handle.attempt
+        self._unlock_readonly_upstream(task_id)
         sub = _read_json(submission_path(self.coord, task_id, attempt))
         aborted = timed_out or idle_hang
         api_error = stream_end_error(handle.run_dir) if sub is None and not aborted else None
@@ -884,20 +940,32 @@ class Dispatcher:
         ]
         if outside:
             self.shadow.restore(snapshot, outside)
-            shown = [p for _, p in outside]
-            kept_cnt = max(0, len(changes) - len(outside) - len(peer_ignored))
-            results.append(
-                CheckResult(
-                    "write_scope",
-                    False,
-                    f"{len(outside)} out-of-scope changes reverted ({kept_cnt} in-scope checkpoint files kept)",
-                    detail={"paths": shown, "kept_checkpoint_count": kept_cnt},
-                    relay=(
-                        f"上一次尝试修改了任务写范围之外的文件，已被自动撤销：{shown}。"
-                        f"合法写范围内的 {kept_cnt} 个 Checkpoint 文件已保留（无需重写）。仅允许写：{list(spec.scope)}。"
-                    ),
+            harmless = [(s, p) for s, p in outside if in_scope(p, HARMLESS_TRANSIENT_OUTSIDE)]
+            real_outside = [(s, p) for s, p in outside if not in_scope(p, HARMLESS_TRANSIENT_OUTSIDE)]
+            if not real_outside:
+                own_cnt = max(0, len(changes) - len(outside) - len(peer_ignored))
+                results.append(
+                    CheckResult(
+                        "write_scope",
+                        True,
+                        f"{own_cnt} changes, all in scope ({len(harmless)} transient byproducts auto-cleaned)",
+                    )
                 )
-            )
+            else:
+                shown = [p for _, p in real_outside]
+                kept_cnt = max(0, len(changes) - len(outside) - len(peer_ignored))
+                results.append(
+                    CheckResult(
+                        "write_scope",
+                        False,
+                        f"{len(real_outside)} out-of-scope changes reverted ({kept_cnt} in-scope checkpoint files kept)",
+                        detail={"paths": shown, "kept_checkpoint_count": kept_cnt},
+                        relay=(
+                            f"上一次尝试修改了任务写范围之外的文件，已被自动撤销：{shown}。"
+                            f"合法写范围内的 {kept_cnt} 个 Checkpoint 文件已保留（无需重写）。仅允许写：{list(spec.scope)}。"
+                        ),
+                    )
+                )
         else:
             own_cnt = len(changes) - len(peer_ignored)
             note = f" ({len(peer_ignored)} concurrent-peer paths ignored)" if peer_ignored else ""
@@ -1036,19 +1104,29 @@ class Dispatcher:
         )
         return used < self.template.max_rework_rounds
 
-    def request_rework(self, target: str, feedback: str, reason: str, by: str, mode: str = "rerun") -> None:
+    def request_rework(
+        self,
+        target: str,
+        feedback: str,
+        reason: str,
+        by: str,
+        mode: str = "rerun",
+        downstream_mode_override: dict[str, str] | None = None,
+    ) -> None:
         self.events.append("round_start", task=target, cause="rework", reason=reason, mode=mode, by=by)
         self.add_feedback(target, by, feedback)
         self.board.reopen(target)
+        overrides = downstream_mode_override or {}
         for downstream in self.board.downstream_of(target):
             if self.board.status(downstream) == "closed":
                 self.board.set_status(downstream, "stale")
                 self.board.set_status(downstream, "open")
+                ds_mode = overrides.get(downstream) or self._spec(downstream).on_stale
                 self.events.append(
                     "round_start",
                     task=downstream,
                     cause="stale",
-                    mode=self._spec(downstream).on_stale,
+                    mode=ds_mode,
                     by=target,
                 )
         self.log(f"{target}: reworked ({reason}, requested by {by})")
@@ -1124,6 +1202,7 @@ class Dispatcher:
             read_coord=True,
             deny_read=self.foreign_runs,
         )
+        self._lock_readonly_upstream(spec)
         handle = self.launcher.start(job)
         handle.kind = "handler"
         handle.meta = {"case": case}

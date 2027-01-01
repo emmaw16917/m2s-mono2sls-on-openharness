@@ -18,8 +18,10 @@ model: inherit
 - `mcp__rsi-server__compute_point_cost_tool` / `attribute_flow_costs_tool` / `solve_inflection_tool`：确定性计算 Q2 计入/单列成本、Q3.5 占比分摊与 `R*/u*/ρ*/N*` 拐点。
 
 ## 各阶段任务要求
-1. **A4（容量标定与 `M-asg` 基线归档，V10-STAGE-A 流程）**：
-   - 读取 `WS/baseline_infra/` 部署输出获取 `M-asg` 的 ALB URL、ASG 名称与数据库/表名；先跑通 `WS/tests/functional/` 确认单体健康并准备有效测试请求（运行 `run_tests.py` 时务必传 `--json-out` 与 `--coverage-out` 指向 `baseline_infra/` 或 `%TEMP%`，严禁写回 `tests/functional/` 触发 `write_scope` 回滚）；
+1. **A4（容量标定与 `M-asg` 基线归档，V10/V11-STAGE-A 流程）**：
+   - **V11 推荐首选路径**：在确认/完成必要的单机并发参数核验后，优先直接调用 **`python -m rsi_mono2esls stage-a4-auto --ws <WS> --destroy-on-success`（或 `mcp__rsi-server__run_stage_a4_auto_tool`）**，由确定性编排器一键自动完成：黄金功能核验（输出自动隔离至 `eval/masg_baseline/`）→ 锁 `M-ref=1` → 30s 快探 + 60s 确认收敛 `R_max` → `fit_calibration` 早撞墙/内存余量门禁 → 恢复 `M-asg` 跑完 8 点自适应扫频（`L6_15x` 自动预置 `DesiredCapacity>=2` 且预热后二次净库 reset，`BURST` 统一从 1 台冷扩并以 `L2=0.40*R_max` 起跳 + 真实 ASG 容量探针 + 流水线重叠采集 CloudWatch/DynamoDB）→ 锚定实测 SLO 并自动同步对账全部 `point.json` 与 `A4.json` → 自动销毁基线栈！
+   - 若需分步手动调试，严格遵循以下规程：
+   - 读取 `WS/baseline_infra/` 部署输出获取 `M-asg` 的 ALB URL、ASG 名称与数据库/表名；先跑通 `WS/tests/functional/` 确认单体健康并准备有效测试请求（运行 `run_tests.py` 时务必传 `--json-out` 与 `--coverage-out` 指向 `eval/masg_baseline/`、`baseline_infra/` 或 `%TEMP%`，严禁写回 `tests/functional/` 触发 `write_scope` 回滚）；
    - 将 ASG 临时锁为 `min=max=desired=1`（`M-ref`），先调用 `plan_concurrency_sweep_tool` 在单机上预扫并发度参数（workers/threads/连接池），选出无 OOM、无 5xx 且吞吐最高/尾延迟最稳的配置并记录到 `concurrency_config`（严禁照抄仓库默认低并发参数如 `uwsgi 2x2`）；**若将该配置持久化到 Launch Template 新版本，须先做语法校验（如 `node --check` / `python -m py_compile`，严禁在 JS 文件写 `#` 注释）并验证至少 1 台由新 LT 启动的全新实例进入 ALB `healthy`**；
    - 调用 `next_rmax_probe_tool` 做“指数扩张 + 二分搜索”（每档先 warmup 再采样，同时记录 `cpu_1m_pct`、`mem_free_ratio_1m`、`db_cpu_1m_pct`），收敛真实 SLO-valid `R_max`；
    - 调用 `compute_monolith_fixed_cost_tool`（统一读取 `config/prices_us_east_1.json`，**严禁手填 ALB/RDS 单价**），再调用 `fit_calibration_tool(..., calibration_mode="slo_relative", concurrency_config_json=..., current_db_class=..., use_canonical_prices=True)` 生成 `WS/storage/calibration_report.json`：

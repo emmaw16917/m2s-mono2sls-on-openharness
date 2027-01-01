@@ -363,6 +363,69 @@ def _run_single_canary_probe(
         sleep_fn(min(interval_s, remaining))
 
 
+def scale_canary_specs_for_point(
+    canary_specs: list[AsyncCanarySpec | dict[str, Any]],
+    *,
+    point_label: str = "",
+    target_rps: float | None = None,
+    duration_s: float = 120.0,
+    max_total_rps: float = 2.0,
+    max_load_share: float = 0.05,
+    min_triggers: int = 10,
+    max_triggers: int = 40,
+    l0_triggers: int = 3,
+) -> list[dict[str, Any]]:
+    """V11: Enforce per-point Canary rate budget so Canary traffic never overwhelms L0 idle or low-R_max apps.
+
+    - L0 (or target_rps <= 0): lightweight smoke only (<= l0_triggers per canary, <= 0.15 rps each).
+    - L1..L6_15x / BURST: caps sum(canary_rps) <= min(max_total_rps, max_load_share * max(target_rps, 10.0))
+      and bounds per-canary trigger count to [min_triggers, max_triggers] (respecting explicit smaller max_triggers or trigger_pool).
+    """
+    if not canary_specs:
+        return []
+    norm: list[dict[str, Any]] = [
+        s.model_dump() if isinstance(s, AsyncCanarySpec) else dict(s)
+        for s in canary_specs
+    ]
+    is_l0 = point_label.strip().upper() == "L0" or (target_rps is not None and float(target_rps) <= 0.0)
+    if is_l0:
+        out_l0: list[dict[str, Any]] = []
+        for sp in norm:
+            item = dict(sp)
+            cur_max = item.get("max_triggers")
+            eff_max = min(int(cur_max), int(l0_triggers)) if cur_max is not None else int(l0_triggers)
+            pool = item.get("trigger_pool")
+            if isinstance(pool, list) and pool:
+                eff_max = min(eff_max, len(pool))
+            item["max_triggers"] = max(1, eff_max)
+            item["canary_rps"] = round(min(float(item.get("canary_rps", 0.5) or 0.5), max(0.08, eff_max / max(duration_s, 15.0))), 4)
+            out_l0.append(item)
+        return out_l0
+
+    raw_rates = [max(0.05, float(sp.get("canary_rps", 1.0) or 1.0)) for sp in norm]
+    sum_raw = sum(raw_rates)
+    eff_target = float(target_rps) if (target_rps is not None and float(target_rps) > 0.0) else 40.0
+    budget_rps = min(float(max_total_rps), float(max_load_share) * max(eff_target, 10.0))
+    scale = min(1.0, budget_rps / sum_raw) if sum_raw > 0 else 1.0
+
+    out_steady: list[dict[str, Any]] = []
+    for sp, r_orig in zip(norm, raw_rates):
+        item = dict(sp)
+        r_new = max(0.05, round(r_orig * scale, 4))
+        planned = max(1, int(round(r_new * max(duration_s, 1.0))))
+        bounded = max(min(int(min_triggers), planned), min(int(max_triggers), planned))
+        cur_max = item.get("max_triggers")
+        if cur_max is not None:
+            bounded = min(int(cur_max), bounded)
+        pool = item.get("trigger_pool")
+        if isinstance(pool, list) and pool:
+            bounded = min(bounded, len(pool))
+        item["canary_rps"] = r_new
+        item["max_triggers"] = max(1, bounded)
+        out_steady.append(item)
+    return out_steady
+
+
 def run_async_canary_probe(
     base_url: str,
     canary_specs: list[AsyncCanarySpec | dict[str, Any]],

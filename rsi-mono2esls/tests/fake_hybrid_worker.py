@@ -191,6 +191,20 @@ def main() -> int:
                 ],
             },
         )
+        write_json_atomic(
+            ws / "storage" / "design_space.json",
+            {
+                "app_id": "bookstore-demo",
+                "base_variant_id": "v0",
+                "options": [
+                    {"option_id": "ent_http", "axis": "entry", "summary": "HTTP API Regional", "is_baseline_v0": True, "seed_ids": ["SEED-ENTRY-05"]},
+                    {"option_id": "cmp_lambda", "axis": "compute", "summary": "Lambda event handlers", "is_baseline_v0": True, "seed_ids": ["SEED-COMP-02"]},
+                    {"option_id": "net_vpcless", "axis": "network", "summary": "0-NAT VPC endpoint topology", "is_baseline_v0": True, "seed_ids": ["SEED-ENTRY-06"]},
+                    {"option_id": "dat_pg_proxy", "axis": "data_layer", "summary": "RDS PostgreSQL + Proxy", "is_baseline_v0": True, "seed_ids": ["SEED-DATA-02"]},
+                    {"option_id": "asy_sync_v0", "axis": "async", "summary": "Direct sync baseline", "is_baseline_v0": True, "seed_ids": ["SEED-COMP-05"]},
+                ],
+            },
+        )
 
     elif task.startswith("C1_"):
         scope_raw = os.environ.get("RSI_TASK_SCOPE_JSON") or ""

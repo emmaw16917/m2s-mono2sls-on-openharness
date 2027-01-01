@@ -127,6 +127,28 @@ WINDOWS_ENV_CHEATSHEET = (
 )
 
 
+WINDOWS_GIT_BASH_CHEATSHEET = (
+    "## 运行环境速查与防超时纪律（V3-OPT-3 / V11 Git Bash 已启用）\n"
+    "- 当前宿主为 Windows（原生含 **Windows PowerShell 5.1**，worker PATH 已自动注入 **Git Bash POSIX 工具链**，`CHERE_INVOKING=1` & `MSYS_NO_PATHCONV=1`）：支持标准 POSIX 工具与语法，若回退到 Windows PowerShell 5.1 请避免 `Out-File -Encoding utf8` 写入 BOM。\n"
+    "- 本机**未安装 `aws` CLI**：所有 AWS 操作一律通过 `python + boto3` 或内置 `mcp__rsi-server__*` / `python -m rsi_mono2esls ...` 工具完成，切勿尝试调用 `aws ...`。\n"
+    "- **严禁无排除递归扫盘与跨区搜索（V3-OPT-3 / V5-OPT-3）**：所有 `grep` / `glob` / `find` / `Get-ChildItem -Recurse` 必须严格限定在当前 `WS` 或 `MONOLITH` 具体子目录内，**严禁对 `rsi-mono2esls/` 外层根目录、`runs/`、`node_modules/`、`.git/` 或 `cdk.out/` 递归遍历**。\n"
+    "- **UTF-8 无 BOM 落盘**：所有 `.json` / `.js` / `.cjs` / `.ts` / `.py` 文件一律使用无 BOM UTF-8 写出（`write_file` 或 Python `encoding='utf-8'`）。\n"
+    "- **防子进程静默挂死（V4-OPT-1）**：所有自写的 Node.js 校验/单测/CLI 脚本结束时**必须**在 `main().then(() => process.exit(0)).catch(...)` 中显式调用 `process.exit(code)`，且本地测试 HTTP Server 必须在 `finally` 中 `server.close()`。\n"
+    "- **严禁按进程名批量强杀 `python` / `oh`**：父级流水线协调器运行在 `python.exe` 上，严禁执行 `taskkill /IM python.exe` / `pkill python` 等群杀命令；如需终止后台子进程仅允许按精确 PID 终止。"
+)
+
+
+def _active_env_cheatsheet() -> str:
+    try:
+        from rsi_mono2esls.coord.workers import detect_windows_git_bash
+
+        if detect_windows_git_bash() is not None:
+            return WINDOWS_GIT_BASH_CHEATSHEET
+    except Exception:
+        pass
+    return WINDOWS_ENV_CHEATSHEET
+
+
 def worker_prompt(
     spec: TaskSpec,
     ws: Path,
@@ -150,6 +172,21 @@ def worker_prompt(
     elif no_official_tests and stage_key == "A4":
         summary += (
             "\n\n【Track B Monolith-as-Oracle 黄金核验】：本次运行采用 A2 独立生成的 `WS/tests/functional/`，在开始标定压测前务必在真实 `M-asg` 上 100% 跑通所有用例以核验测试套件本身的正确性（确认零误报/零漏测），再锁 ASG=1 标定。"
+        )
+    if stage_key == "A1":
+        summary += (
+            "\n\n【V11 极速预扫】：请第一步直接调用 `mcp__rsi-server__scan_monolith_ast_tool`（或 `python -m rsi_mono2esls stage-a1-scan --monolith ...`）"
+            "在 2 秒内自动提取路由表、依赖清单、数据库引擎/表名与后台任务线索，再针对性复核关键源码产出 `monolith_profile.json`，避免几十次零碎目录枚举！"
+        )
+    elif stage_key == "A3":
+        summary += (
+            "\n\n【V11 一键验证】：部署后可直接调用 `mcp__rsi-server__verify_a3_baseline_all_tool`（或 `python -m rsi_mono2esls verify-a3-all --ws ...`）"
+            "一次性完成 CDK 静态合规、ALB HTTP 连通性、TargetGroup Healthy、CloudWatch EC2/内存指标与功能冒烟核验（测试报告自动写临时目录不越界）！"
+        )
+    elif stage_key == "A4":
+        summary += (
+            "\n\n【V11 确定性一键标定与扫频】：优先直接运行 `python -m rsi_mono2esls stage-a4-auto --ws ... --reset-cmd ...`（或 `mcp__rsi-server__run_stage_a4_auto_tool`），"
+            "由内置确定性引擎自动串联：黄金功能核验 → 并发短窗预扫 → R_max 快探与确认 → 8 点自适应扫频（L6 自动预置 >=2 台并二次净库 reset，BURST 自动从 1 台冷扩并以 L2 起跳 + 真实 ASG 探针）→ 校准拟合与全点 SLO 同步重评 → 栈销毁！"
         )
     if stage_key in ("A4", "E_INIT", "D_LOCAL", "E_FULL"):
         if eval_profile in ("adaptive", "paper"):
@@ -201,7 +238,7 @@ def worker_prompt(
     block = _feedback_block(feedback)
     if block:
         sections.append(block)
-    sections.append(WINDOWS_ENV_CHEATSHEET)
+    sections.append(_active_env_cheatsheet())
 
     sections.append(
         "## 完成与提交方式\n"

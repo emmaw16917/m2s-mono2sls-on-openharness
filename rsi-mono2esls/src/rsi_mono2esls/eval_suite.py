@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import time
 from pathlib import Path
@@ -82,6 +83,69 @@ def validate_stage_a_for_freeze(ws: Path) -> dict[str, Any]:
     return {c.name: c.summary for c in checks}
 
 
+_LIVE_JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}")
+_LIVE_AWS_ENDPOINT_RE = re.compile(
+    r"https?://[A-Za-z0-9._-]+(?:\.elb\.amazonaws\.com|\.execute-api\.[a-z0-9-]+\.amazonaws\.com|\.lambda-url\.[a-z0-9-]+\.on\.aws)(?::\d+)?(?:/[^\s\"'`<>)]*)?",
+    re.IGNORECASE,
+)
+_ARN_ACCOUNT_RE = re.compile(r"(arn:aws:[a-z0-9-]+:[a-z0-9-]*:)((?!0{12}|123456789012)\d{12})(:)")
+
+
+def sanitize_suite_directory(suite_dir: Path) -> dict[str, int]:
+    """V11: Deterministically scrub live JWT tokens, ephemeral ELB/APIGW URLs, and AWS account IDs
+    from frozen suite artifacts (seed_data/, loadtest/, tests/functional/, storage/) before hashing.
+    """
+    counts = {"jwt_redacted": 0, "urls_redacted": 0, "accounts_redacted": 0, "files_updated": 0}
+    text_exts = {".json", ".py", ".js", ".cjs", ".mjs", ".ts", ".sh", ".cmd", ".md", ".yaml", ".yml", ".sql"}
+    for sub in ("seed_data", "loadtest", "tests", "storage"):
+        root = suite_dir / sub
+        if not root.is_dir():
+            continue
+        for fp in sorted(root.rglob("*")):
+            if not fp.is_file() or fp.suffix.lower() not in text_exts:
+                continue
+            try:
+                orig = fp.read_text(encoding="utf-8")
+            except Exception:
+                continue
+            updated = orig
+            updated, n_jwt = _LIVE_JWT_RE.subn("<REDACTED_JWT_REFRESH_AT_RUNTIME>", updated)
+            updated, n_url = _LIVE_AWS_ENDPOINT_RE.subn("http://example.invalid", updated)
+            updated, n_arn = _ARN_ACCOUNT_RE.subn(r"\g<1>000000000000\g<3>", updated)
+            if updated != orig:
+                fp.write_text(updated, encoding="utf-8")
+                counts["jwt_redacted"] += n_jwt
+                counts["urls_redacted"] += n_url
+                counts["accounts_redacted"] += n_arn
+                counts["files_updated"] += 1
+    return counts
+
+
+def verify_suite_sanitized(suite_dir: Path) -> list[str]:
+    """Return list of residual sensitive-token violations across seed_data/, loadtest/, tests/, storage/."""
+    leaks: list[str] = []
+    text_exts = {".json", ".py", ".js", ".cjs", ".mjs", ".ts", ".sh", ".cmd"}
+    for sub in ("seed_data", "loadtest", "tests", "storage"):
+        root = suite_dir / sub
+        if not root.is_dir():
+            continue
+        for fp in sorted(root.rglob("*")):
+            if not fp.is_file() or fp.suffix.lower() not in text_exts:
+                continue
+            try:
+                txt = fp.read_text(encoding="utf-8")
+            except Exception:
+                continue
+            rel = fp.relative_to(suite_dir).as_posix()
+            if _LIVE_JWT_RE.search(txt):
+                leaks.append(f"{rel}:live_jwt")
+            if _LIVE_AWS_ENDPOINT_RE.search(txt):
+                leaks.append(f"{rel}:live_aws_url")
+            if _ARN_ACCOUNT_RE.search(txt):
+                leaks.append(f"{rel}:aws_account_arn")
+    return leaks
+
+
 def export_eval_suite(
     ws: Path | str,
     out_dir: Path | str,
@@ -89,6 +153,7 @@ def export_eval_suite(
     suite_id: str | None = None,
     skip_checks: bool = False,
     async_eval_mode: str | None = None,
+    auto_sanitize: bool = True,
 ) -> dict[str, Any]:
     """Freeze Stage A artifacts from ``ws`` into a clean, reusable directory with SHA-256 manifest."""
     src_ws = Path(ws).resolve()
@@ -115,6 +180,53 @@ def export_eval_suite(
         if src_dir.is_dir():
             dir_file_counts[rel_dir] = _copy_tree_clean(src_dir, dst / rel_dir)
 
+    # V11: Auto-backfill missing sweep_summary.json when masg_baseline has archived point.json files
+    masg_dir = dst / "eval" / "masg_baseline"
+    if masg_dir.is_dir():
+        pt_names = sorted(p.name for p in masg_dir.iterdir() if p.is_dir() and (p / "point.json").is_file())
+        summ_p = masg_dir / "sweep_summary.json"
+        if pt_names and not summ_p.is_file():
+            pts_payload = {}
+            for lbl in pt_names:
+                try:
+                    pts_payload[lbl] = json.loads((masg_dir / lbl / "point.json").read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            summ_p.write_text(
+                json.dumps(
+                    {
+                        "run_tag": src_ws.name,
+                        "points_total": len(pt_names),
+                        "executed_points": pt_names,
+                        "reused_points": [],
+                        "results": pts_payload,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            dir_file_counts["eval/masg_baseline"] = sum(1 for p in masg_dir.rglob("*") if p.is_file())
+
+    sanitization_stats: dict[str, int] = {}
+    if auto_sanitize:
+        sanitization_stats = sanitize_suite_directory(dst)
+        # Recompute SHA-256 of any sanitized storage/stage_report JSONs!
+        for rel in list(copied_files.keys()):
+            fp = dst / rel
+            if fp.is_file():
+                copied_files[rel] = _sha256_file(fp)
+    if not skip_checks:
+        leaks = verify_suite_sanitized(dst)
+        if leaks:
+            raise ValueError(f"[V11-FREEZE-SANITIZE] Unsanitized live credentials/endpoints in suite: {leaks[:10]}")
+        func_dst = dst / "tests" / "functional"
+        if func_dst.is_dir() and any(func_dst.iterdir()):
+            if not any((func_dst / rn).is_file() for rn in ("run_tests.py", "run_functional.py", "run.cjs")):
+                raise ValueError(
+                    "[V11-FREEZE-FUNC] tests/functional/ lacks standard entrypoint (run_tests.py / run_functional.py / run.cjs)"
+                )
+
     mp = MonolithProfile.model_validate_json((dst / "storage" / "monolith_profile.json").read_text(encoding="utf-8"))
     wp = WorkloadProfile.model_validate_json((dst / "storage" / "workload_profile.json").read_text(encoding="utf-8"))
     cal = CalibrationReport.model_validate_json((dst / "storage" / "calibration_report.json").read_text(encoding="utf-8"))
@@ -140,15 +252,44 @@ def export_eval_suite(
                             f"[V10.5-FREEZE] A4.json r_max_rps={hl_rmax} disagrees with calibration_report.json "
                             f"r_max_rps={cal.r_max_rps} (diff={rel_diff*100:.1f}% > 1%). Sync A4.json before freezing."
                         )
+                # V11: Also check load_points_rps inside A4.json (headline or deliverables) against calibration_report.json
+                hl_pts = hl.get("load_points_rps") if isinstance(hl, dict) else None
+                if not isinstance(hl_pts, dict):
+                    deliv = a4_raw.get("deliverables")
+                    if isinstance(deliv, dict) and isinstance(deliv.get("storage/calibration_report.json"), dict):
+                        hl_pts = deliv["storage/calibration_report.json"].get("load_points_rps")
+                if isinstance(hl_pts, dict):
+                    pt_diffs: list[str] = []
+                    for pk in ("L1", "L2", "L3", "L4", "L5"):
+                        if pk in hl_pts and pk in cal.load_points_rps:
+                            v_a4 = float(hl_pts[pk])
+                            v_cal = float(cal.load_points_rps[pk])
+                            if abs(v_a4 - v_cal) > max(0.25, 0.02 * max(v_cal, 1.0)):
+                                pt_diffs.append(f"{pk}:A4={v_a4}!=cal={v_cal}")
+                    if pt_diffs:
+                        raise ValueError(
+                            f"[V11-FREEZE-SYNC] A4.json load_points_rps disagrees with calibration_report.json: {pt_diffs}"
+                        )
         except json.JSONDecodeError:
             pass
 
-    masg_dir = dst / "eval" / "masg_baseline"
     archived_pts = (
         sorted(p.name for p in masg_dir.iterdir() if p.is_dir() and (p / "point.json").is_file())
         if masg_dir.is_dir()
         else []
     )
+
+    if not skip_checks and cal.bottleneck_resource == "cpu" and "L6_15x" in archived_pts:
+        try:
+            l6_pd = json.loads((masg_dir / "L6_15x" / "point.json").read_text(encoding="utf-8"))
+            l6_sr = l6_pd.get("asg_scale_readiness")
+            if isinstance(l6_sr, dict) and l6_sr.get("ok") is False:
+                raise ValueError(
+                    f"[V11-FREEZE-L6] Cannot freeze CPU-bound suite with unscaled L6_15x (asg_scale_readiness.ok=False, "
+                    f"in_service={l6_sr.get('in_service_healthy')})"
+                )
+        except json.JSONDecodeError:
+            pass
 
     eff_async_mode = async_eval_mode
     if not eff_async_mode:
@@ -207,6 +348,7 @@ def export_eval_suite(
         "stage_a_checks": check_summaries,
         "frozen_file_sha256": copied_files,
         "dir_file_counts": dir_file_counts,
+        **({"sanitization": sanitization_stats} if sanitization_stats.get("files_updated") else {}),
     }
     (dst / MANIFEST_NAME).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return manifest

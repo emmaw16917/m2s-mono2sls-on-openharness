@@ -1549,6 +1549,17 @@ class HybridMigrationFlow:
         return coord_dir / f"d_local_{variant}_state.json"
 
     def on_task_closed(self, spec: TaskSpec, dispatcher: "Dispatcher") -> None:
+        # 0. V11: Deterministic post-A4 baseline stack teardown safeguard on live AWS runs (zero leaked EC2/RDS cost)
+        if spec.id == "A4" and dispatcher.launcher.__class__.__name__ == "OhLauncher":
+            try:
+                destroyed, _failed = self._destroy_aws_stacks_matching(
+                    run_tag=dispatcher.ws.name, variant_suffix="baseline", max_wait_s=900
+                )
+                if destroyed:
+                    dispatcher.log(f"A4_CLEANUP: deterministically destroyed baseline stack(s): {destroyed}")
+            except Exception as exc:
+                dispatcher.log(f"A4_CLEANUP warning: {type(exc).__name__}: {exc}")
+
         # 1. B4 user-mode scenario confirmation gate & C-OPT-1 optional per-unit parallel C1 expansion
         if spec.id == "B4":
             plan = _read_json(dispatcher.ws / "storage" / "migration_plan.json") or {}
@@ -2113,9 +2124,15 @@ class HybridMigrationFlow:
         raw = str(sub.get("suspected_module") or "").strip()
         all_ids = {tid.upper(): tid for tid in dispatcher.board.tasks()}
         target = all_ids.get(raw.upper())
+        raw_l = raw.lower().replace("\\", "/")
+        # V11: Map Stage A file/module paths reported by A3/A4 (e.g. 'seed_data/snapshot_ctl.py', 'loadtest/prepare_point.py')
+        if not target and spec.stage in ("A3", "A4"):
+            if any(tok in raw_l for tok in ("seed_data", "loadtest", "tests/functional", "workload_profile", "a2")):
+                target = all_ids.get("A2")
+            elif spec.stage == "A4" and any(tok in raw_l for tok in ("baseline_infra", "baseline_spec", "a3")):
+                target = all_ids.get("A3")
         # V10.1c: Map file/module paths reported by C3 (e.g. 'services/core-api/http_model.py') back to C1_<v>/C2_<v>
         if not target and spec.stage == "C3":
-            raw_l = raw.lower().replace("\\", "/")
             variant = spec.variant or "v0"
             if any(tok in raw_l for tok in ("services/", "shared/", "output/repo", ".py", ".js", ".ts", ".cjs")):
                 target = all_ids.get(f"C1_{variant}".upper())
@@ -2126,6 +2143,13 @@ class HybridMigrationFlow:
         if not dispatcher.rework_budget_ok(target):
             return False
         text = f"{spec.id} 报告受阻，定位上游任务 {target}：\n{sub.get('reason', '')}\n证据：\n{sub.get('evidence', '')}"
-        dispatcher.request_rework(target, text, reason="blocked", by=spec.id)
+        # V11: When A4 reroutes to A2 for a test/seed/loadtest script fix and A3's baseline_spec already exists,
+        # keep A3's live deployed AWS stack via 'recheck' instead of tearing down & re-running A3 for 2 hours!
+        ds_override = (
+            {"A3": "recheck"}
+            if (spec.id == "A4" and target == "A2" and (dispatcher.ws / "storage" / "baseline_spec.json").is_file())
+            else None
+        )
+        dispatcher.request_rework(target, text, reason="blocked", by=spec.id, downstream_mode_override=ds_override)
         dispatcher.wait_for_upstream(spec.id, "blocked")
         return True

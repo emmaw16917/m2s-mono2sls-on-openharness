@@ -35,6 +35,15 @@ def _async_workload() -> WorkloadProfile:
         business_flows=[
             BusinessFlowSpec(flow_id="f1", outcome_unit="order", request_categories=["checkout"], outcomes_per_request_mix=0.1)
         ],
+        async_canary_specs=[
+            AsyncCanarySpec(
+                canary_id="c1",
+                category_id="checkout",
+                trigger_path="/orders",
+                extract_id_path="id",
+                poll_path_template="/orders/{id}",
+            )
+        ],
     )
 
 
@@ -143,7 +152,7 @@ def test_v8_opt_5_async_slo_never_null_and_checks(tmp_path: Path) -> None:
     good_cal = bad_cal.model_copy(
         update={
             "steady_slos_by_point": {
-                "L4": [bad_cal.steady_slos_by_point["L4"][0].model_copy(update={"max_allowed_async_s": 10.0})]
+                "L4": [bad_cal.steady_slos_by_point["L4"][0].model_copy(update={"ref_async_s": 0.5, "max_allowed_async_s": 10.0})]
             }
         }
     )

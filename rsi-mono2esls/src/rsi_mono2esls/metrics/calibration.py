@@ -1,8 +1,10 @@
 """A4 Capacity Calibration, U(R) fitting, R_max solver, and Relative SLO derivation."""
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from rsi_mono2esls.config_loader import load_defaults
@@ -136,21 +138,34 @@ def recommend_concurrency_grid(language: str, vcpu: int = 2) -> list[dict[str, A
     cores = max(1, int(vcpu))
     if lang == "python":
         proc_opts = sorted({cores, 2 * cores, 2 * cores + 1})
-        thread_opts = [1, 2, 4]
+        thread_opts = [1, 2, 4, 8]
         return [
             {
                 "processes": p,
                 "threads": t,
                 "total_slots": p * t,
                 "uwsgi_args": f"--processes {p} --threads {t} --enable-threads",
-                "gunicorn_args": f"--worker-class gthread --workers {p} --threads {t}",
+                "gunicorn_args": f"--worker-class gthread --workers {p} --threads {t} --keep-alive 65 --backlog 2048",
             }
             for p in proc_opts
             for t in thread_opts
         ]
     if lang in ("nodejs", "node", "javascript", "typescript"):
         worker_opts = sorted({1, cores, max(2, 2 * cores)})
-        return [{"workers": w, "total_slots": w, "env": {"UV_THREADPOOL_SIZE": str(max(4, 2 * cores))}} for w in worker_opts]
+        return [
+            {
+                "workers": w,
+                "total_slots": w,
+                "keep_alive_timeout_ms": 65000,
+                "headers_timeout_ms": 66000,
+                "env": {
+                    "RSI_NODE_WORKERS": str(w),
+                    "UV_THREADPOOL_SIZE": str(max(8, 4 * cores)),
+                    "AWS_NODEJS_CONNECTION_REUSE_ENABLED": "1",
+                },
+            }
+            for w in worker_opts
+        ]
     if lang in ("java", "kotlin"):
         return [{"threads": t, "total_slots": t, "env": {"SERVER_TOMCAT_THREADS_MAX": str(t)}} for t in (32, 64, 128, 200)]
     if lang == "go":
@@ -518,6 +533,18 @@ def fit_calibration(
     xs = [s.achieved_rps for s in fit_candidates]
     ys = [_util_of(s) for s in fit_candidates]
     slope, intercept, r2 = _ols_linear(xs, ys)
+    # V11: Guard against 2-point near-saturation OLS producing non-physical negative intercepts (e.g. -41% / -26%)
+    if intercept < -5.0 and xs and xs[0] > 0.0:
+        idle_anchor_u = round(min(5.0, max(0.5, ys[0] * 0.25)), 2)
+        slope, intercept, r2 = _ols_linear([0.0, *xs], [idle_anchor_u, *ys])
+        if intercept < 0.0:
+            intercept = idle_anchor_u
+            denom = sum(x * x for x in xs) or 1.0
+            slope = sum(x * (y - intercept) for x, y in zip(xs, ys)) / denom
+            mean_y = sum(ys) / len(ys)
+            ss_tot = sum((y - mean_y) ** 2 for y in ys)
+            ss_res = sum((y - (slope * x + intercept)) ** 2 for x, y in zip(xs, ys))
+            r2 = max(0.0, min(1.0, 1.0 - (ss_res / ss_tot) if ss_tot > 1e-12 else 1.0))
     if slope <= 1e-9:
         slope = max(ys[-1] - ys[0], 1.0) / max(xs[-1] - xs[0], 1.0)
 
@@ -545,15 +572,55 @@ def fit_calibration(
     for label, mult in cal_cfg["overload_multipliers"].items():
         load_points_rps[label] = round(float(mult) * r_max, 3)
 
-    # 5. Derive per-point steady SLOs and burst SLO anchored to M-asg steady L4 (§4.1 A4 + V4-OPT-3 anti-self-anchoring)
-    p99_table = masg_p99_by_point or {}
+    # 5. Derive per-point steady SLOs and burst SLO anchored to M-asg steady L4 (§4.1 A4 + V4-OPT-3 / V11 anti-self-anchoring)
+    p99_table = {pt: dict(v) for pt, v in (masg_p99_by_point or {}).items()}
     async_table = {pt: dict(v) for pt, v in (masg_async_by_point or {}).items()}
     degraded_overrides: dict[str, Any] = {}
 
-    # V4-OPT-3 / V10.5: Guard against extreme baseline degradation self-anchoring (e.g., bookstore M-asg L4 40.7s vs 2.0s).
-    # Exempt overload/burst points (L6_15x, L6_20x, BURST) and require > max(15.0, 5.0 * med) so legitimate
-    # high-load async queueing is never clamped stricter than M-asg's own measurement.
-    exempt_pts = {"L6_15x", "L6_20x", "BURST"}
+    # V11: Guard synchronous ref_p99_ms against unscaled/collapsed M-asg points poisoning relative SLOs
+    # (e.g. airline-booking L6_15x 4,243ms single-node collapse -> 6.4s SLO, or kutt single-node L4 1.65s -> 3.99s BURST SLO).
+    overload_pts = {"L6_15x", "L6_20x", "BURST"}
+    p99_by_cat_steady: dict[str, list[tuple[str, float]]] = {}
+    for pt, cat_map in p99_table.items():
+        if pt in overload_pts or pt == "L0":
+            continue
+        for cid, val in cat_map.items():
+            if val is not None and float(val) > 0:
+                p99_by_cat_steady.setdefault(cid, []).append((pt, float(val)))
+    for cid, pairs in p99_by_cat_steady.items():
+        vals_sorted = sorted(v for _, v in pairs)
+        med_ms = vals_sorted[len(vals_sorted) // 2]
+        steady_cap_ms = max(1200.0, 5.0 * med_ms)
+        if len(pairs) >= 2:
+            for pt, val in pairs:
+                if val > steady_cap_ms:
+                    non_deg = [v for _, v in pairs if v <= steady_cap_ms]
+                    safe_ms = sorted(non_deg)[len(non_deg) // 2] if non_deg else med_ms
+                    p99_table[pt][cid] = round(safe_ms, 3)
+                    degraded_overrides[f"{pt}.{cid}.p99_ms"] = {
+                        "observed_degraded_ref_p99_ms": round(val, 3),
+                        "substituted_safe_ref_p99_ms": round(safe_ms, 3),
+                        "reason": f"steady point exceeded 5x non-degraded median ({med_ms:.1f}ms) and 1200ms floor (V11-P99-GUARD)",
+                    }
+        # Also guard L6_15x / L6_20x against unscaled single-node queueing collapse (> max(2000ms, 6x high-steady anchor))
+        high_steady_ms = float(
+            (p99_table.get("L5") or {}).get(cid)
+            or (p99_table.get("L4") or {}).get(cid)
+            or vals_sorted[-1]
+        )
+        overload_cap_ms = max(2000.0, 6.0 * high_steady_ms)
+        for ov_pt in ("L6_15x", "L6_20x"):
+            ov_val = (p99_table.get(ov_pt) or {}).get(cid)
+            if ov_val is not None and float(ov_val) > overload_cap_ms:
+                safe_ov_ms = round(max(high_steady_ms * 1.5, min(1500.0, med_ms * 2.0)), 3)
+                p99_table[ov_pt][cid] = safe_ov_ms
+                degraded_overrides[f"{ov_pt}.{cid}.p99_ms"] = {
+                    "observed_degraded_ref_p99_ms": round(float(ov_val), 3),
+                    "substituted_safe_ref_p99_ms": safe_ov_ms,
+                    "reason": f"overload point exceeded 6x steady anchor ({high_steady_ms:.1f}ms) and 2000ms ceiling (V11-P99-GUARD)",
+                }
+
+    # V4-OPT-3 / V10.5 / V11: Guard against extreme baseline async degradation self-anchoring.
     async_by_cat: dict[str, list[tuple[str, float]]] = {}
     for pt, cat_map in async_table.items():
         for cid, val in cat_map.items():
@@ -562,20 +629,25 @@ def fit_calibration(
     for cid, pairs in async_by_cat.items():
         if len(pairs) < 2:
             continue
-        vals_sorted = sorted(v for _, v in pairs)
+        steady_vals = sorted(v for p, v in pairs if p not in overload_pts)
+        vals_sorted = steady_vals or sorted(v for _, v in pairs)
         med = vals_sorted[len(vals_sorted) // 2]
         cap = max(15.0, 5.0 * med)
+        ov_cap = max(25.0, 8.0 * med)
         for pt, val in pairs:
-            if pt in exempt_pts:
-                continue
-            if val > cap:
-                non_deg = [v for _, v in pairs if v <= cap]
-                safe_ref = sorted(non_deg)[len(non_deg) // 2] if non_deg else med
-                async_table[pt][cid] = round(safe_ref, 3)
+            eff_cap = ov_cap if pt in overload_pts else cap
+            if val > eff_cap:
+                non_deg = [v for p, v in pairs if p not in overload_pts and v <= cap] or [v for _, v in pairs if v <= eff_cap]
+                safe_ref = (
+                    round(max(sorted(non_deg)[len(non_deg) // 2] * (1.5 if pt in overload_pts else 1.0), med), 3)
+                    if non_deg
+                    else round(med, 3)
+                )
+                async_table[pt][cid] = safe_ref
                 degraded_overrides[f"{pt}.{cid}"] = {
                     "observed_degraded_ref_async_s": round(val, 3),
-                    "substituted_safe_ref_async_s": round(safe_ref, 3),
-                    "reason": f"exceeded 5x non-degraded median ({med:.3f}s) and 15s floor (V4-OPT-3/V10.5)",
+                    "substituted_safe_ref_async_s": safe_ref,
+                    "reason": f"exceeded {'8x/25s overload' if pt in overload_pts else '5x/15s steady'} median ({med:.3f}s) cap (V4-OPT-3/V11)",
                 }
 
     fallback_p99 = valid_steps[-1].category_p99_ms or base_p99
@@ -675,3 +747,63 @@ def check_fixture_skew(
                 )
 
     return {"skewed": bool(warnings), "warnings": warnings, "stats": stats}
+
+
+def reconcile_archived_points_with_calibration(
+    ws: Path,
+    calibration: CalibrationReport,
+    *,
+    min_samples_per_category: int | None = 30,
+) -> list[str]:
+    """V11: Re-evaluate all archived `eval/masg_baseline/<point>/point.json` files against `calibration`.
+
+    Eliminates stale `slo_ratio` / `all_slo_passed` drift when `fit_calibration` is called after `bench-sweep`.
+    """
+    from rsi_mono2esls.metrics.k6_parser import evaluate_k6_categories
+
+    masg_dir = Path(ws) / "eval" / "masg_baseline"
+    if not masg_dir.is_dir():
+        return []
+
+    updated: list[str] = []
+    for pt_dir in sorted(masg_dir.iterdir()):
+        pt_file = pt_dir / "point.json"
+        if not pt_dir.is_dir() or not pt_file.is_file():
+            continue
+        try:
+            data = json.loads(pt_file.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        lbl = str(data.get("label") or pt_dir.name)
+        raw_cats = ((data.get("load") or {}).get("categories")) or {}
+        if not isinstance(raw_cats, dict) or (lbl.upper() != "L0" and not raw_cats):
+            continue
+        slos = (
+            calibration.burst_slos_anchored_l4
+            if lbl.upper() == "BURST"
+            else calibration.steady_slos_by_point.get(lbl, calibration.burst_slos_anchored_l4)
+        )
+        if not slos:
+            continue
+        eff_min = None if lbl.upper() == "L0" else min_samples_per_category
+        all_ok, eval_rows = evaluate_k6_categories(raw_cats, slos, min_samples_per_category=eff_min)
+        data["all_slo_passed"] = True if lbl.upper() == "L0" else all_ok
+        data["category_results"] = [r.model_dump() for r in eval_rows]
+        pt_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        updated.append(lbl)
+
+    summ_file = masg_dir / "sweep_summary.json"
+    if updated and summ_file.is_file():
+        try:
+            summ = json.loads(summ_file.read_text(encoding="utf-8"))
+            if isinstance(summ, dict) and isinstance(summ.get("results"), dict):
+                for lbl in updated:
+                    pf = masg_dir / lbl / "point.json"
+                    if pf.is_file():
+                        summ["results"][lbl] = json.loads(pf.read_text(encoding="utf-8"))
+                summ_file.write_text(json.dumps(summ, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    return updated

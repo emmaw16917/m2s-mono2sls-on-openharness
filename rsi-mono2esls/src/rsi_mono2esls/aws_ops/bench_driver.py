@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe
+from rsi_mono2esls.aws_ops.async_canary import run_async_canary_probe, scale_canary_specs_for_point
 from rsi_mono2esls.aws_ops.in_region_loadgen import (
     collect_asg_1m_cpu_metrics,
     collect_cwagent_memory_metrics,
@@ -73,12 +73,32 @@ def populate_fixture_pool_concurrent(
     }
 
 
-def build_subprocess_reset_hook(reset_cmd: str, cwd: Path | None = None, timeout_s: float = 300.0) -> Callable[[str], None]:
-    """V3-OPT-5: Wrap a shell command (supporting `{label}` placeholder & `RSI_LOAD_POINT` env var) as a point reset hook."""
+def build_subprocess_reset_hook(
+    reset_cmd: str,
+    cwd: Path | None = None,
+    timeout_s: float = 300.0,
+    *,
+    points_rps_map: dict[str, float] | None = None,
+    default_duration_s: float = 240.0,
+) -> Callable[[str], None]:
+    """V3-OPT-5 / V11: Wrap a shell command (supporting `{label}`, `{rps}`, `{target_rps}`, `{duration}`
+    placeholders & `RSI_LOAD_POINT` / `RSI_TARGET_RPS` / `RSI_DURATION_S` env vars) as a point reset hook."""
+    rps_lookup = dict(points_rps_map or {})
+
     def _hook(label: str) -> None:
-        cmd = reset_cmd.replace("{label}", label)
+        pt_rps = float(rps_lookup.get(label, 1.0))
+        eff_rps_str = f"{max(0.1, pt_rps):.3f}" if pt_rps > 0 else "1.0"
+        eff_dur_str = str(int(max(30.0, float(default_duration_s))))
+        cmd = (
+            reset_cmd.replace("{label}", label)
+            .replace("{rps}", eff_rps_str)
+            .replace("{target_rps}", eff_rps_str)
+            .replace("{duration}", eff_dur_str)
+        )
         env = dict(os.environ)
         env["RSI_LOAD_POINT"] = label
+        env["RSI_TARGET_RPS"] = str(pt_rps)
+        env["RSI_DURATION_S"] = eff_dur_str
         subprocess.run(cmd, shell=True, cwd=str(cwd) if cwd else None, env=env, check=True, timeout=timeout_s)
 
     return _hook
@@ -126,6 +146,73 @@ def enable_asg_detailed_monitoring(asg_name: str, region: str = "us-east-1") -> 
         return iids
     except Exception:
         return []
+
+
+def make_asg_capacity_probe(asg_name: str, region: str = "us-east-1") -> Callable[[], dict[str, Any]]:
+    """V11: Live ASG + ALB capacity probe for event-driven BURST scale-out & cooldown tracking."""
+    def _probe() -> dict[str, Any]:
+        try:
+            import boto3
+
+            asg = boto3.client("autoscaling", region_name=region)
+            groups = asg.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name]).get("AutoScalingGroups") or []
+            if not groups:
+                return {"desired": 1, "running": 1, "max_capacity": 1}
+            g = groups[0]
+            instances = g.get("Instances") or []
+            in_svc = sum(
+                1
+                for inst in instances
+                if inst.get("LifecycleState") == "InService" and inst.get("HealthStatus") == "Healthy"
+            )
+            tg_arns = list(g.get("TargetGroupARNs") or [])
+            if tg_arns:
+                elb = boto3.client("elbv2", region_name=region)
+                tg_counts = []
+                for arn in tg_arns:
+                    desc = elb.describe_target_health(TargetGroupArn=arn).get("TargetHealthDescriptions") or []
+                    tg_counts.append(sum(1 for d in desc if (d.get("TargetHealth") or {}).get("State") == "healthy"))
+                if tg_counts:
+                    in_svc = min(in_svc, min(tg_counts))
+            return {
+                "desired": int(g.get("DesiredCapacity", 1)),
+                "running": max(0, in_svc),
+                "max_capacity": int(g.get("MaxSize", 4)),
+            }
+        except Exception:
+            return {"desired": 1, "running": 1, "max_capacity": 4}
+
+    return _probe
+
+
+def prescale_asg_for_steady_overload(
+    asg_name: str,
+    min_healthy: int = 2,
+    *,
+    region: str = "us-east-1",
+) -> dict[str, Any]:
+    """V11: Deterministically pre-scale M-asg DesiredCapacity >= min_healthy for steady L6_15x/L6_20x.
+
+    Steady L6 measures multi-instance horizontal capacity (cold scale-out lag is measured separately by BURST).
+    Pre-setting DesiredCapacity eliminates the 3-minute TargetTracking alarm lag that caused 4/7 suites to time out at 420s.
+    """
+    try:
+        import boto3
+
+        asg = boto3.client("autoscaling", region_name=region)
+        groups = asg.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name]).get("AutoScalingGroups") or []
+        if not groups:
+            return {"prescaled": False, "reason": "asg_not_found"}
+        g = groups[0]
+        cur_des = int(g.get("DesiredCapacity", 1))
+        max_sz = int(g.get("MaxSize", max(cur_des, min_healthy)))
+        want = min(max_sz, max(cur_des, int(min_healthy)))
+        if want > cur_des:
+            asg.set_desired_capacity(AutoScalingGroupName=asg_name, DesiredCapacity=want, HonorCooldown=False)
+            return {"prescaled": True, "previous_desired": cur_des, "new_desired": want}
+        return {"prescaled": False, "previous_desired": cur_des, "new_desired": cur_des}
+    except Exception as exc:
+        return {"prescaled": False, "reason": f"{type(exc).__name__}: {exc}"}
 
 
 def reset_asg_to_single_instance(
@@ -370,6 +457,67 @@ def _is_reusable_point_json(pt_file: Path, label: str, target_rps: float) -> dic
     return data
 
 
+def _collect_point_telemetry(
+    result: dict[str, Any],
+    *,
+    raw: dict[str, Any],
+    region: str = "us-east-1",
+    asg_name: str | None = None,
+    cw_namespace: str | None = None,
+    rds_instance_id: str | None = None,
+    dynamodb_tables: list[str] | None = None,
+    cpu_collector: Callable[..., dict[str, Any]] | None = None,
+    mem_collector: Callable[..., dict[str, Any]] | None = None,
+    db_cpu_collector: Callable[..., dict[str, Any]] | None = None,
+    dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
+    settle_delay_s: float = 0.0,
+    out_path: Path | None = None,
+) -> dict[str, Any]:
+    """V11: Collect 1-min CloudWatch EC2/CWAgent/RDS/DynamoDB telemetry into ``result`` (optionally pipelined)."""
+    if not (asg_name or rds_instance_id or dynamodb_tables):
+        return result
+    if settle_delay_s > 0.0:
+        time.sleep(float(settle_delay_s))
+    win_s, win_e = _padded_utc_window(raw)
+    headroom: dict[str, Any] = {}
+    if asg_name:
+        c_fn = cpu_collector or collect_asg_1m_cpu_metrics
+        headroom["asg_cpu"] = c_fn(asg_name=asg_name, region=region, start_utc=win_s, end_utc=win_e)
+        if cw_namespace:
+            m_fn = mem_collector or collect_cwagent_memory_metrics
+            headroom["cwagent_memory"] = m_fn(
+                asg_name=asg_name,
+                cw_namespace=cw_namespace,
+                region=region,
+                start_utc=win_s,
+                end_utc=win_e,
+            )
+    if rds_instance_id:
+        db_fn = db_cpu_collector or collect_rds_1m_cpu_metrics
+        db_metrics = db_fn(rds_instance_id=rds_instance_id, region=region, start_utc=win_s, end_utc=win_e)
+        headroom["rds_cpu"] = db_metrics
+        headroom["db_cpu_1m_pct"] = db_metrics.get("avg_1m_pct") or []
+    if dynamodb_tables:
+        ddb_fn = dynamodb_collector or collect_dynamodb_consumed_capacity
+        ddb_metrics = ddb_fn(
+            table_names=list(dynamodb_tables),
+            region=region,
+            start_utc=win_s,
+            end_utc=win_e,
+            total_sent=int(raw.get("total_sent") or 0),
+        )
+        result["dynamodb_usage"] = ddb_metrics
+        result["per_request_var_cost_usd"] = ddb_metrics.get("per_request_var_cost_usd", 0.0)
+    if headroom:
+        result["host_headroom"] = headroom
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_p = out_path.with_suffix(".json.tmp")
+        tmp_p.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp_p.replace(out_path)
+    return result
+
+
 def run_standard_load_point(
     *,
     run_tag: str,
@@ -384,12 +532,14 @@ def run_standard_load_point(
     adaptive_max_duration_s: float | None = None,
     convergence_rel_tol: float | None = None,
     skip_warmup_slices: int = 0,
+    warmup_slice_s: float | None = None,
     min_healthy_instances: int | None = None,
     scale_wait_timeout_s: float = 420.0,
     asg_waiter: Callable[[str, int], dict[str, Any]] | None = None,
     warmup_runner: Callable[[float, float, list[dict[str, Any]]], Any] | None = None,
     burst_baseline_rps: float | None = None,
     burst_canary_duration_s: float | None = None,
+    burst_capacity_probe: Callable[[], dict[str, Any]] | None = None,
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
     canary_render_hook: Callable[[str, float, float], list[Any]] | None = None,
@@ -406,6 +556,7 @@ def run_standard_load_point(
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
+    defer_cw_collection: bool = False,
     out_path: Path | None = None,
 ) -> dict[str, Any]:
     """A-OPT-1 / V2-OPT-2 / V6-OPT-1: Execute one standardized load point.
@@ -430,7 +581,7 @@ def run_standard_load_point(
     effective_canary_duration_s = (
         float(burst_canary_duration_s)
         if point_label.upper() == "BURST" and burst_canary_duration_s is not None
-        else float(duration_s)
+        else (240.0 if point_label.upper() == "BURST" and adaptive else float(duration_s))
     )
 
     scale_readiness: dict[str, Any] | None = None
@@ -440,10 +591,15 @@ def run_standard_load_point(
         # V10.8.1: Ensure BURST always starts cold from 1 instance (never inherits 2 warm instances from L6_15x)
         scale_readiness = reset_asg_to_single_instance(str(asg_name), region=region, timeout_s=180.0)
     if min_healthy_instances is not None and min_healthy_instances > 0 and (asg_name or asg_waiter):
-        # V10.8: On CPU-bound monoliths (Target Tracking 70%), waiting idle BEFORE traffic can never
-        # trigger scale-out. Check immediately; if below min_healthy, drive concurrent warmup traffic
-        # at target_rps while polling until ASG/ALB reaches >= min_healthy and settles!
+        # V10.8 + V11: Pre-scale DesiredCapacity on live AWS for steady L6 and drive concurrent warmup traffic
+        # while polling until ASG/ALB reaches >= min_healthy, then re-reset DB so L6 measures clean state!
         import threading
+
+        prescale_meta: dict[str, Any] = {}
+        if asg_waiter is None and load_runner is None and asg_name and int(min_healthy_instances) >= 2:
+            prescale_meta = prescale_asg_for_steady_overload(
+                str(asg_name), min_healthy=int(min_healthy_instances), region=region
+            )
 
         def _drive_scale_wait(wait_fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
             should_warmup = (
@@ -513,6 +669,42 @@ def run_standard_load_point(
                         timeout_s=float(scale_wait_timeout_s),
                     )
                 )
+            if prescale_meta:
+                scale_readiness["prescale"] = prescale_meta
+
+        # V11: Re-reset DB & reload rendered pools AFTER warmup traffic mutated tables/consumed one-shot fixtures!
+        if (
+            scale_readiness
+            and scale_readiness.get("warmup_traffic_sent")
+            and reset_hook is not None
+            and asg_waiter is None
+        ):
+            reset_hook(point_label)
+            if render_hook is not None:
+                rendered_post = render_hook(point_label, target_rps, duration_s)
+                if isinstance(rendered_post, tuple) and len(rendered_post) == 2:
+                    active_scenarios, active_canaries = rendered_post
+                else:
+                    active_scenarios = rendered_post
+            if canary_render_hook is not None:
+                active_canaries = canary_render_hook(point_label, target_rps, duration_s)
+            scale_readiness["post_warmup_reset"] = True
+
+    if active_canaries and canary_runner is None:
+        active_canaries = scale_canary_specs_for_point(
+            active_canaries,
+            point_label=point_label,
+            target_rps=target_rps,
+            duration_s=effective_canary_duration_s,
+        )
+
+    def _resolve_burst_baseline() -> float:
+        if burst_baseline_rps is not None and float(burst_baseline_rps) > 0.0:
+            return float(burst_baseline_rps)
+        if calibration is not None and float(calibration.load_points_rps.get("L2", 0.0)) > 0.0:
+            return float(calibration.load_points_rps["L2"])
+        # Canonical L2 / L6_15x ratio = 0.40 / 1.50
+        return round(max(1.0, float(target_rps) * (0.40 / 1.50)), 3)
 
     def _exec_main_load() -> dict[str, Any]:
         if load_runner is not None:
@@ -530,13 +722,17 @@ def run_standard_load_point(
                 min_samples_for_p99=None,
             )
         if point_label.upper() == "BURST" and adaptive:
+            cap_probe = burst_capacity_probe or (
+                make_asg_capacity_probe(str(asg_name), region=region) if asg_name else None
+            )
             return run_event_driven_burst_load(
                 run_tag=run_tag,
                 base_url=base_url,
-                baseline_rps=burst_baseline_rps or max(1.0, target_rps * 0.5),
+                baseline_rps=_resolve_burst_baseline(),
                 peak_rps=target_rps,
                 scenarios=active_scenarios,
                 region=region,
+                capacity_probe=cap_probe,
             )
         if adaptive:
             extra_kw: dict[str, Any] = {}
@@ -544,13 +740,16 @@ def run_standard_load_point(
                 extra_kw["max_duration_s"] = float(adaptive_max_duration_s)
             if convergence_rel_tol is not None:
                 extra_kw["convergence_rel_tol"] = float(convergence_rel_tol)
+            if warmup_slice_s is not None:
+                extra_kw["warmup_slice_s"] = float(warmup_slice_s)
+            eff_min_samples = min_samples_per_category or (30 if point_label.upper() == "L1" else 100)
             return run_adaptive_steady_load(
                 run_tag=run_tag,
                 base_url=base_url,
                 target_rps=target_rps,
                 scenarios=active_scenarios,
                 region=region,
-                min_samples_per_category=min_samples_per_category or 200,
+                min_samples_per_category=eff_min_samples,
                 skip_warmup_slices=max(0, int(skip_warmup_slices)),
                 **extra_kw,
             )
@@ -608,39 +807,22 @@ def run_standard_load_point(
         result["async_canary"] = canary_res
         result["q2_canary_requests_total"] = int(canary_res.get("q2_canary_requests_total", 0))
 
-    if asg_name or rds_instance_id or dynamodb_tables:
-        win_s, win_e = _padded_utc_window(raw)
-        headroom: dict[str, Any] = {}
-        if asg_name:
-            c_fn = cpu_collector or collect_asg_1m_cpu_metrics
-            headroom["asg_cpu"] = c_fn(asg_name=asg_name, region=region, start_utc=win_s, end_utc=win_e)
-            if cw_namespace:
-                m_fn = mem_collector or collect_cwagent_memory_metrics
-                headroom["cwagent_memory"] = m_fn(
-                    asg_name=asg_name,
-                    cw_namespace=cw_namespace,
-                    region=region,
-                    start_utc=win_s,
-                    end_utc=win_e,
-                )
-        if rds_instance_id:
-            db_fn = db_cpu_collector or collect_rds_1m_cpu_metrics
-            db_metrics = db_fn(rds_instance_id=rds_instance_id, region=region, start_utc=win_s, end_utc=win_e)
-            headroom["rds_cpu"] = db_metrics
-            headroom["db_cpu_1m_pct"] = db_metrics.get("avg_1m_pct") or []
-        if dynamodb_tables:
-            ddb_fn = dynamodb_collector or collect_dynamodb_consumed_capacity
-            ddb_metrics = ddb_fn(
-                table_names=list(dynamodb_tables),
-                region=region,
-                start_utc=win_s,
-                end_utc=win_e,
-                total_sent=int(raw.get("total_sent") or 0),
-            )
-            result["dynamodb_usage"] = ddb_metrics
-            result["per_request_var_cost_usd"] = ddb_metrics.get("per_request_var_cost_usd", 0.0)
-        if headroom:
-            result["host_headroom"] = headroom
+    if not defer_cw_collection and (asg_name or rds_instance_id or dynamodb_tables):
+        _collect_point_telemetry(
+            result,
+            raw=raw,
+            region=region,
+            asg_name=asg_name,
+            cw_namespace=cw_namespace,
+            rds_instance_id=rds_instance_id,
+            dynamodb_tables=dynamodb_tables,
+            cpu_collector=cpu_collector,
+            mem_collector=mem_collector,
+            db_cpu_collector=db_cpu_collector,
+            dynamodb_collector=dynamodb_collector,
+            settle_delay_s=0.0,
+            out_path=None,
+        )
 
     if calibration is not None:
         slos = (
@@ -675,11 +857,14 @@ def run_bench_sweep(
     adaptive_max_duration_s: float | None = None,
     convergence_rel_tol: float | None = None,
     skip_warmup_slices: int = 0,
+    warmup_slice_s: float | None = None,
     min_healthy_by_point: dict[str, int] | None = None,
     scale_wait_timeout_s: float = 420.0,
     asg_waiter: Callable[[str, int], dict[str, Any]] | None = None,
     warmup_runner: Callable[[float, float, list[dict[str, Any]]], Any] | None = None,
+    burst_baseline_rps: float | None = None,
     burst_canary_duration_s: float | None = None,
+    burst_capacity_probe: Callable[[], dict[str, Any]] | None = None,
     min_samples_per_category: int | None = None,
     canary_specs: list[Any] | None = None,
     canary_render_hook: Callable[[str, float, float], list[Any]] | None = None,
@@ -697,26 +882,51 @@ def run_bench_sweep(
     reset_cwd: Path | None = None,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
     resume_existing: bool = False,
+    overlap_cw_collection: bool = False,
+    cw_settle_delay_s: float | None = None,
     reset_hook: Callable[[str], None] | None = None,
     render_hook: Callable[[str, float, float], Any] | None = None,
     load_runner: Callable[[str, float, float, list[dict[str, Any]]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-3 / E-OPT-1 / V3-OPT-5 / V10.6: Batch-execute a full ladder or 8-point E_FULL sweep.
+    """A-OPT-3 / E-OPT-1 / V3-OPT-5 / V10.6 / V11: Batch-execute a full ladder or 8-point E_FULL sweep.
 
     When ``reuse_from_points`` is supplied (e.g., winner had 0 kept D-local rounds so `tuned == init`),
     matching points are reused verbatim without re-running AWS load windows!
     When ``resume_existing=True``, already-completed on-disk ``point.json`` files matching ``(label, target_rps)``
     are skipped idempotently and ``sweep_checkpoint.json`` is updated after every single point.
+    When ``overlap_cw_collection=True``, 1-min CloudWatch/DynamoDB metric queries for point N are pipelined
+    in the background while point N+1 resets and runs, eliminating tail-bucket wait time between points.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     reusable = reuse_from_points or {}
-    effective_reset = reset_hook or (build_subprocess_reset_hook(reset_cmd, cwd=reset_cwd) if reset_cmd else None)
+    pts_rps_map = {lbl: float(r) for lbl, r in points}
+    eff_reset_dur = float(adaptive_max_duration_s or (240.0 if adaptive else duration_s))
+    effective_reset = reset_hook or (
+        build_subprocess_reset_hook(
+            reset_cmd,
+            cwd=reset_cwd,
+            points_rps_map=pts_rps_map,
+            default_duration_s=eff_reset_dur,
+        )
+        if reset_cmd
+        else None
+    )
 
     results: dict[str, Any] = {}
     reused_labels: list[str] = []
     executed_labels: list[str] = []
     ckpt_path = out_dir / "sweep_checkpoint.json"
+    has_telemetry_targets = bool(asg_name or rds_instance_id or dynamodb_tables)
+    use_cw_pipeline = bool(overlap_cw_collection and has_telemetry_targets)
+    all_live_collectors = (
+        cpu_collector is None and mem_collector is None and db_cpu_collector is None and dynamodb_collector is None
+    )
+    eff_settle_s = (
+        float(cw_settle_delay_s)
+        if cw_settle_delay_s is not None
+        else (15.0 if (use_cw_pipeline and all_live_collectors and load_runner is None) else 0.0)
+    )
 
     def _write_checkpoint() -> None:
         ckpt_path.write_text(
@@ -734,65 +944,96 @@ def run_bench_sweep(
             encoding="utf-8",
         )
 
-    for label, rps in points:
-        pt_file = out_dir / label / "point.json"
-        if label in reusable:
-            pt_file.parent.mkdir(parents=True, exist_ok=True)
-            cached = dict(reusable[label])
-            cached["reused_from_e_init"] = True
-            pt_file.write_text(json.dumps(cached, ensure_ascii=False, indent=2), encoding="utf-8")
-            results[label] = cached
-            reused_labels.append(label)
-            _write_checkpoint()
-            continue
-
-        if resume_existing:
-            existing = _is_reusable_point_json(pt_file, label, rps)
-            if existing is not None:
-                results[label] = existing
+    cw_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2) if use_cw_pipeline else None
+    cw_futures: list[tuple[str, concurrent.futures.Future[dict[str, Any]]]] = []
+    try:
+        for label, rps in points:
+            pt_file = out_dir / label / "point.json"
+            if label in reusable:
+                pt_file.parent.mkdir(parents=True, exist_ok=True)
+                cached = dict(reusable[label])
+                cached["reused_from_e_init"] = True
+                pt_file.write_text(json.dumps(cached, ensure_ascii=False, indent=2), encoding="utf-8")
+                results[label] = cached
                 reused_labels.append(label)
                 _write_checkpoint()
                 continue
 
-        res = run_standard_load_point(
-            run_tag=run_tag,
-            point_label=label,
-            base_url=base_url,
-            target_rps=rps,
-            scenarios=scenarios,
-            calibration=calibration,
-            region=region,
-            duration_s=duration_s,
-            adaptive=adaptive,
-            adaptive_max_duration_s=adaptive_max_duration_s,
-            convergence_rel_tol=convergence_rel_tol,
-            skip_warmup_slices=skip_warmup_slices,
-            min_healthy_instances=(min_healthy_by_point or {}).get(label),
-            scale_wait_timeout_s=scale_wait_timeout_s,
-            asg_waiter=asg_waiter,
-            warmup_runner=warmup_runner,
-            burst_canary_duration_s=burst_canary_duration_s,
-            min_samples_per_category=min_samples_per_category,
-            canary_specs=canary_specs,
-            canary_render_hook=canary_render_hook,
-            canary_runner=canary_runner,
-            in_region_canary=in_region_canary,
-            asg_name=asg_name,
-            cw_namespace=cw_namespace,
-            rds_instance_id=rds_instance_id,
-            dynamodb_tables=dynamodb_tables,
-            cpu_collector=cpu_collector,
-            mem_collector=mem_collector,
-            db_cpu_collector=db_cpu_collector,
-            dynamodb_collector=dynamodb_collector,
-            reset_hook=effective_reset,
-            render_hook=render_hook,
-            load_runner=load_runner,
-            out_path=pt_file,
-        )
-        results[label] = res
-        executed_labels.append(label)
-        _write_checkpoint()
+            if resume_existing:
+                existing = _is_reusable_point_json(pt_file, label, rps)
+                if existing is not None:
+                    results[label] = existing
+                    reused_labels.append(label)
+                    _write_checkpoint()
+                    continue
+
+            res = run_standard_load_point(
+                run_tag=run_tag,
+                point_label=label,
+                base_url=base_url,
+                target_rps=rps,
+                scenarios=scenarios,
+                calibration=calibration,
+                region=region,
+                duration_s=duration_s,
+                adaptive=adaptive,
+                adaptive_max_duration_s=adaptive_max_duration_s,
+                convergence_rel_tol=convergence_rel_tol,
+                skip_warmup_slices=skip_warmup_slices,
+                warmup_slice_s=warmup_slice_s,
+                min_healthy_instances=(min_healthy_by_point or {}).get(label),
+                scale_wait_timeout_s=scale_wait_timeout_s,
+                asg_waiter=asg_waiter,
+                warmup_runner=warmup_runner,
+                burst_baseline_rps=burst_baseline_rps,
+                burst_canary_duration_s=burst_canary_duration_s,
+                burst_capacity_probe=burst_capacity_probe,
+                min_samples_per_category=min_samples_per_category,
+                canary_specs=canary_specs,
+                canary_render_hook=canary_render_hook,
+                canary_runner=canary_runner,
+                in_region_canary=in_region_canary,
+                asg_name=asg_name,
+                cw_namespace=cw_namespace,
+                rds_instance_id=rds_instance_id,
+                dynamodb_tables=dynamodb_tables,
+                cpu_collector=cpu_collector,
+                mem_collector=mem_collector,
+                db_cpu_collector=db_cpu_collector,
+                dynamodb_collector=dynamodb_collector,
+                reset_hook=effective_reset,
+                render_hook=render_hook,
+                load_runner=load_runner,
+                defer_cw_collection=use_cw_pipeline,
+                out_path=pt_file,
+            )
+            results[label] = res
+            executed_labels.append(label)
+            _write_checkpoint()
+            if cw_pool is not None:
+                fut = cw_pool.submit(
+                    _collect_point_telemetry,
+                    res,
+                    raw=res.get("load") or {},
+                    region=region,
+                    asg_name=asg_name,
+                    cw_namespace=cw_namespace,
+                    rds_instance_id=rds_instance_id,
+                    dynamodb_tables=dynamodb_tables,
+                    cpu_collector=cpu_collector,
+                    mem_collector=mem_collector,
+                    db_cpu_collector=db_cpu_collector,
+                    dynamodb_collector=dynamodb_collector,
+                    settle_delay_s=eff_settle_s,
+                    out_path=pt_file,
+                )
+                cw_futures.append((label, fut))
+
+        for lbl, fut in cw_futures:
+            results[lbl] = fut.result()
+    finally:
+        if cw_pool is not None:
+            cw_pool.shutdown(wait=True)
 
     summary = {
         "run_tag": run_tag,
