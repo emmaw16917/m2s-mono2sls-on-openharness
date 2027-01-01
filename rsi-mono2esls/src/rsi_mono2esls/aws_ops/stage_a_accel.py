@@ -605,6 +605,76 @@ def _default_pin_asg_bounds(asg_name: str, min_sz: int, max_sz: int, desired: in
     return {"asg_name": asg_name, "min": min_sz, "max": max_sz, "desired": desired, "wait": wait_res}
 
 
+def _extract_raw_load_stats(raw: dict[str, Any], fallback_rps: float) -> tuple[float, float, float, dict[str, float]]:
+    """V11.1: Extract real achieved_total_rps, overall error_rate, max category error_rate, and p99 map from raw loadgen output."""
+    cats = raw.get("categories") or {}
+    cat_p99: dict[str, float] = {}
+    tot_cnt = 0
+    tot_err = 0
+    max_cat_err = 0.0
+    for cid, cm in cats.items():
+        if not isinstance(cm, dict):
+            continue
+        cnt = int(cm.get("count") or 0)
+        if cnt <= 0:
+            continue
+        if cm.get("p99_ms") is not None:
+            cat_p99[cid] = float(cm["p99_ms"])
+        er = float(cm.get("error_rate") or 0.0)
+        errs = int(cm["errors"]) if cm.get("errors") is not None else int(round(er * cnt))
+        tot_cnt += cnt
+        tot_err += errs
+        max_cat_err = max(max_cat_err, er)
+    overall_err = (
+        (tot_err / tot_cnt)
+        if tot_cnt > 0
+        else float(raw.get("overall_error_rate") if raw.get("overall_error_rate") is not None else raw.get("error_rate", 0.0))
+    )
+    ach_raw = raw.get("achieved_total_rps") if raw.get("achieved_total_rps") is not None else raw.get("achieved_rps")
+    ach_rps = float(ach_raw) if (ach_raw is not None and float(ach_raw) > 0.0) else float(fallback_rps)
+    return ach_rps, round(overall_err, 6), round(max_cat_err, 6), cat_p99
+
+
+def _extract_archived_masg_steps(masg_dir: Path) -> list[StepObservation]:
+    """V11.1: Build real multi-minute StepObservations from archived `eval/masg_baseline/L1..L5/point.json` CloudWatch series."""
+    steps: list[StepObservation] = []
+    for lbl in ("L1", "L2", "L3", "L4", "L5"):
+        pt_p = masg_dir / lbl / "point.json"
+        if not pt_p.is_file():
+            continue
+        try:
+            pd = json.loads(pt_p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        ld = pd.get("load") or {}
+        hh = pd.get("host_headroom") or {}
+        asg_cpu = hh.get("asg_cpu") or {}
+        cpu_pts = [float(x) for x in (asg_cpu.get("cpu_avg_1m_pct") or asg_cpu.get("avg_1m_pct") or asg_cpu.get("cpu_1m_pct") or [])]
+        if not cpu_pts:
+            continue
+        mem_pts = [float(x) for x in ((hh.get("cwagent_memory") or {}).get("mem_free_ratio_1m") or [])]
+        if not mem_pts:
+            mem_pts = [0.55]
+        db_pts_raw = hh.get("db_cpu_1m_pct") or ((hh.get("rds_cpu") or {}).get("avg_1m_pct") or [])
+        db_pts = [float(x) for x in db_pts_raw] if db_pts_raw else None
+        tgt = float(ld.get("target_rps") or pd.get("target_rps") or 0.0)
+        if tgt <= 0.0:
+            continue
+        ach, err_rate, _max_ce, cat_p99 = _extract_raw_load_stats(ld, tgt)
+        steps.append(
+            StepObservation(
+                target_rps=tgt,
+                achieved_rps=ach,
+                cpu_1m_pct=cpu_pts,
+                mem_free_ratio_1m=mem_pts,
+                db_cpu_1m_pct=db_pts,
+                error_rate=err_rate,
+                category_p99_ms=cat_p99 or None,
+            )
+        )
+    return steps
+
+
 def _extract_archived_masg_maps(masg_dir: Path) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]], float]:
     """Extract measured HTTP `p99_ms`, `async_completion_p99_s`, and mean L2..L5 variable cost from `eval/masg_baseline/`."""
     p99_by_pt: dict[str, dict[str, float]] = {}
@@ -658,7 +728,8 @@ def run_stage_a4_auto(
     start_rps: float = 20.0,
     max_probe_steps: int = 8,
     probe_duration_s: float = 30.0,
-    confirm_duration_s: float = 60.0,
+    confirm_duration_s: float = 90.0,
+    reset_timeout_s: float = 900.0,
     skip_golden: bool = False,
     destroy_on_success: bool = False,
     overlap_cw: bool = True,
@@ -745,7 +816,7 @@ def run_stage_a4_auto(
         env["RSI_LOAD_POINT"] = lbl
         env["RSI_TARGET_RPS"] = str(rps)
         env["RSI_DURATION_S"] = dur_str
-        subprocess.run(cmd, shell=True, cwd=str(ws), env=env, check=True, timeout=360.0)
+        subprocess.run(cmd, shell=True, cwd=str(ws), env=env, check=True, timeout=float(reset_timeout_s))
 
     def _load_scenarios_for(lbl: str) -> list[dict[str, Any]]:
         rel = eff_scenarios_tpl.replace("{label}", lbl)
@@ -787,7 +858,7 @@ def run_stage_a4_auto(
     m_fn = mem_collector or collect_cwagent_memory_metrics
     db_fn = db_cpu_collector or collect_rds_1m_cpu_metrics
 
-    def _exec_probe(lbl: str, rps: float, dur_s: float) -> tuple[dict[str, Any], StepObservation]:
+    def _exec_probe(lbl: str, rps: float, dur_s: float) -> tuple[dict[str, Any], StepObservation, dict[str, Any]]:
         _run_reset_for(lbl, rps, dur_s)
         scens = _load_scenarios_for(lbl)
         if load_probe_fn is not None:
@@ -801,81 +872,96 @@ def run_stage_a4_auto(
                 scenarios=scens,
                 region=region,
             )
+        # V11.1: On live AWS steady confirmation windows (>=60s), wait 15s for CloudWatch 1-min bucket ingestion
+        if dur_s >= 60.0 and load_probe_fn is None and cpu_collector is None and eff_asg:
+            time.sleep(15.0)
         win_s, win_e = _padded_utc_window(raw)
-        cpu_series = [45.0]
-        mem_series = [0.55]
+        real_cpu_pts: list[float] = []
+        real_mem_pts: list[float] = []
         db_series: list[float] | None = None
         if eff_asg:
             c_res = c_fn(asg_name=eff_asg, region=region, start_utc=win_s, end_utc=win_e)
-            cpu_pts = c_res.get("avg_1m_pct") or c_res.get("cpu_1m_pct") or []
+            cpu_pts = c_res.get("cpu_avg_1m_pct") or c_res.get("avg_1m_pct") or c_res.get("cpu_1m_pct") or []
             if cpu_pts:
-                cpu_series = [float(x) for x in cpu_pts]
+                real_cpu_pts = [float(x) for x in cpu_pts]
             m_res = m_fn(asg_name=eff_asg, cw_namespace=eff_cw_ns, region=region, start_utc=win_s, end_utc=win_e)
             mem_pts = m_res.get("mem_free_ratio_1m") or []
             if mem_pts:
-                mem_series = [float(x) for x in mem_pts]
+                real_mem_pts = [float(x) for x in mem_pts]
         if eff_rds:
             d_res = db_fn(rds_instance_id=eff_rds, region=region, start_utc=win_s, end_utc=win_e)
             d_pts = d_res.get("avg_1m_pct") or []
             if d_pts:
                 db_series = [float(x) for x in d_pts]
 
-        cats = raw.get("categories") or {}
-        cat_p99 = {cid: float(cm.get("p99_ms", 50.0)) for cid, cm in cats.items() if isinstance(cm, dict) and int(cm.get("count") or 0) > 0}
-        err_rate = float(raw.get("overall_error_rate") if raw.get("overall_error_rate") is not None else raw.get("error_rate", 0.0))
-        ach_rps = float(raw.get("achieved_rps") or rps)
+        ach_rps, err_rate, max_cat_err, cat_p99 = _extract_raw_load_stats(raw, float(rps))
         obs = StepObservation(
             target_rps=float(rps),
             achieved_rps=ach_rps,
-            cpu_1m_pct=cpu_series,
-            mem_free_ratio_1m=mem_series,
+            cpu_1m_pct=real_cpu_pts or [45.0],
+            mem_free_ratio_1m=real_mem_pts or [0.55],
             db_cpu_1m_pct=db_series,
             error_rate=err_rate,
             category_p99_ms=cat_p99 or None,
         )
-        return raw, obs
+        meta = {
+            "has_real_cpu_cw": bool(real_cpu_pts),
+            "has_real_mem_cw": bool(real_mem_pts),
+            "real_max_cpu_pct": round(max(real_cpu_pts), 2) if real_cpu_pts else None,
+            "max_cat_err": max_cat_err,
+        }
+        return raw, obs, meta
 
     probe_records: list[dict[str, Any]] = []
     step_observations: list[StepObservation] = []
+    baseline_p99_ms: float | None = None
     for step_idx in range(1, max(2, int(max_probe_steps)) + 1):
         ctrl = next_rmax_probe_rps(probe_records, start_rps=float(start_rps))
         if ctrl.get("done") or ctrl.get("next_rps") is None:
             break
         nxt_rps = float(ctrl["next_rps"])
         lbl = f"PROBE_{step_idx}"
-        raw_p, obs_p = _exec_probe(lbl, nxt_rps, float(probe_duration_s))
+        raw_p, obs_p, meta_p = _exec_probe(lbl, nxt_rps, float(probe_duration_s))
         max_cat_p99 = max((obs_p.category_p99_ms or {"_": 0.0}).values())
+        p99_ceiling_ms = min(2000.0, max(1000.0, 5.0 * baseline_p99_ms)) if baseline_p99_ms is not None else 1500.0
+        cpu_ok = (meta_p["real_max_cpu_pct"] is None) or (float(meta_p["real_max_cpu_pct"]) <= 92.0)
         slo_ok = (
             obs_p.error_rate <= 0.01
-            and obs_p.achieved_rps >= 0.88 * nxt_rps
-            and max_cat_p99 <= 5000.0
-            and max(obs_p.cpu_1m_pct or [0.0]) <= 92.0
+            and float(meta_p["max_cat_err"]) <= 0.02
+            and obs_p.achieved_rps >= 0.90 * nxt_rps
+            and max_cat_p99 <= p99_ceiling_ms
+            and cpu_ok
         )
+        if slo_ok and baseline_p99_ms is None and max_cat_p99 > 0.0:
+            baseline_p99_ms = max_cat_p99
         probe_records.append(
             {
                 "label": lbl,
                 "target_rps": nxt_rps,
-                "achieved_rps": obs_p.achieved_rps,
+                "achieved_rps": round(obs_p.achieved_rps, 3),
                 "error_rate": obs_p.error_rate,
+                "max_cat_error_rate": meta_p["max_cat_err"],
                 "max_cat_p99_ms": round(max_cat_p99, 2),
-                "max_cpu_pct": round(max(obs_p.cpu_1m_pct or [0.0]), 2),
+                "p99_ceiling_ms": round(p99_ceiling_ms, 2),
+                "max_cpu_pct": meta_p["real_max_cpu_pct"],
+                "cw_observed": meta_p["has_real_cpu_cw"],
                 "slo_valid": slo_ok,
             }
         )
-        if slo_ok:
+        if slo_ok and meta_p["has_real_cpu_cw"]:
             step_observations.append(obs_p)
 
     final_ctrl = next_rmax_probe_rps(probe_records, start_rps=float(start_rps))
     valid_probes = [r for r in probe_records if r.get("slo_valid")]
     best_rps = float(final_ctrl.get("r_max_rps") or (valid_probes[-1]["target_rps"] if valid_probes else start_rps))
 
-    # Run 60s steady confirmation at best_rps (+ a 0.4x anchor if <2 valid steps exist so OLS always has >=2 distinct points)
-    _, confirm_obs = _exec_probe("CONFIRM_RMAX", best_rps, float(confirm_duration_s))
+    # Run >=90s steady confirmation at best_rps (+ a 0.4x anchor if <2 CW-backed steps exist so OLS always uses real CW data)
+    _, confirm_obs, _ = _exec_probe("CONFIRM_RMAX", best_rps, float(confirm_duration_s))
     step_observations = [s for s in step_observations if abs(s.target_rps - best_rps) > max(0.5, 0.05 * best_rps)]
     step_observations.append(confirm_obs)
     if len(step_observations) < 2:
         anchor_rps = round(max(1.0, 0.40 * best_rps), 3)
-        _, anchor_obs = _exec_probe("ANCHOR_04X", anchor_rps, float(probe_duration_s))
+        _, anchor_obs, _ = _exec_probe("ANCHOR_04X", anchor_rps, max(60.0, float(probe_duration_s)))
         step_observations.insert(0, anchor_obs)
 
     coord_tools.write_json_atomic(
@@ -924,7 +1010,13 @@ def run_stage_a4_auto(
         return _load_canaries_for(lbl)
 
     sweep_reset_hook = (
-        (lambda lbl: _run_reset_for(lbl, float(dict(sweep_points).get(lbl, best_rps)), 240.0))
+        (
+            lambda lbl: _run_reset_for(
+                lbl,
+                float(dict(sweep_points).get(lbl, best_rps)),
+                45.0 if lbl.upper() == "L0" else (240.0 if lbl.upper() == "BURST" else 180.0),
+            )
+        )
         if (reset_runner_fn is not None or eff_reset_cmd)
         else None
     )
@@ -980,19 +1072,49 @@ def run_stage_a4_auto(
         overlap_cw_collection=bool(overlap_cw),
     )
 
-    # Step 7: Final SLO anchoring from archived M-asg points + point.json reconciliation + synchronized A4.json
+    # Step 7: Final calibration refit from REAL multi-minute archived L1..L5 CloudWatch telemetry + SLO reconciliation
     masg_p99_map, masg_async_map, mean_var_cost = _extract_archived_masg_maps(masg_dir)
-    final_cal = fit_calibration(
-        steps=step_observations,
-        workload=wl,
-        monolith_hourly_fixed_cost_usd=fm_usd,
-        masg_p99_by_point=masg_p99_map,
-        masg_async_by_point=masg_async_map,
-        calibration_mode="slo_relative",
-        concurrency_config=eff_conc,
-        current_db_class=spec.db_instance_class,
-        monolith_per_request_var_cost_usd=mean_var_cost,
-    )
+    archived_steps = _extract_archived_masg_steps(masg_dir)
+    fit_steps = step_observations
+    if len(archived_steps) >= 2:
+        cand_cal = fit_calibration(
+            steps=archived_steps,
+            workload=wl,
+            monolith_hourly_fixed_cost_usd=fm_usd,
+            masg_p99_by_point=masg_p99_map,
+            masg_async_by_point=masg_async_map,
+            calibration_mode="slo_relative",
+            concurrency_config=eff_conc,
+            current_db_class=spec.db_instance_class,
+            monolith_per_request_var_cost_usd=mean_var_cost,
+        )
+        if abs(cand_cal.r_max_rps - init_cal.r_max_rps) <= max(2.0, 0.05 * max(init_cal.r_max_rps, 1.0)):
+            final_cal = cand_cal
+            fit_steps = archived_steps
+        else:
+            final_cal = fit_calibration(
+                steps=step_observations,
+                workload=wl,
+                monolith_hourly_fixed_cost_usd=fm_usd,
+                masg_p99_by_point=masg_p99_map,
+                masg_async_by_point=masg_async_map,
+                calibration_mode="slo_relative",
+                concurrency_config=eff_conc,
+                current_db_class=spec.db_instance_class,
+                monolith_per_request_var_cost_usd=mean_var_cost,
+            )
+    else:
+        final_cal = fit_calibration(
+            steps=fit_steps,
+            workload=wl,
+            monolith_hourly_fixed_cost_usd=fm_usd,
+            masg_p99_by_point=masg_p99_map,
+            masg_async_by_point=masg_async_map,
+            calibration_mode="slo_relative",
+            concurrency_config=eff_conc,
+            current_db_class=spec.db_instance_class,
+            monolith_per_request_var_cost_usd=mean_var_cost,
+        )
     coord_tools.write_json_atomic(ws / "storage" / "calibration_report.json", final_cal.model_dump())
     reconciled_points = reconcile_archived_points_with_calibration(ws, final_cal)
 

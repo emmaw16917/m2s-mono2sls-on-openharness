@@ -135,7 +135,7 @@ def _check_write_scope_preflight(ws: Path, task_id: str) -> list[str]:
         always_allowed = (
             tuple(json.loads(always_json))
             if always_json
-            else ("coord/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
+            else ("coord/**", "eval/tmp/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
         )
         coord_env = os.environ.get("RSI_COORD_DIR", "").strip()
         peer_scopes: list[str] = []

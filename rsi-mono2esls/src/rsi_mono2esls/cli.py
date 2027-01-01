@@ -360,6 +360,7 @@ def _cmd_bench_sweep(args: argparse.Namespace) -> int:
         in_region_canary=not bool(getattr(args, "local_canary", False)),
         reset_cmd=args.reset_cmd or None,
         reset_cwd=ws,
+        reset_timeout_s=float(getattr(args, "reset_timeout_s", 900.0)),
         resume_existing=not bool(getattr(args, "no_resume", False)),
         overlap_cw_collection=bool(getattr(args, "overlap_cw", False)),
         asg_name=eff_asg,
@@ -421,6 +422,7 @@ def _cmd_stage_a4_auto(args: argparse.Namespace) -> int:
         max_probe_steps=int(args.max_probe_steps),
         probe_duration_s=float(args.probe_duration_s),
         confirm_duration_s=float(args.confirm_duration_s),
+        reset_timeout_s=float(getattr(args, "reset_timeout_s", 900.0)),
         skip_golden=bool(args.skip_golden),
         destroy_on_success=bool(args.destroy_on_success),
         overlap_cw=not bool(args.no_overlap_cw),
@@ -580,7 +582,8 @@ def main(argv: list[str] | None = None) -> int:
     p_sweep.add_argument("--local-canary", action="store_true", help="V10.7: Run async canaries locally instead of in-region Lambda (not recommended)")
     p_sweep.add_argument("--dynamodb-tables", default="", help="V10.7: Comma-separated DynamoDB table names to collect RRU/WRU variable cost")
     p_sweep.add_argument("--rds-instance-id", default="", help="V11: RDS DBInstanceIdentifier to auto-collect 1m AWS/RDS CPUUtilization")
-    p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label} placeholder supported)")
+    p_sweep.add_argument("--reset-cmd", default="", help="V3-OPT-5: Shell command executed before each load point ({label}, {rps}, {duration} supported)")
+    p_sweep.add_argument("--reset-timeout-s", type=float, default=900.0, help="V11.1: Subprocess timeout in seconds for --reset-cmd (default: 900s)")
     p_sweep.add_argument("--asg-name", default="", help="V3-OPT-5: Auto-collect 1m ASG CPUUtilization for each load point window")
     p_sweep.add_argument("--cw-namespace", default="", help="V3-OPT-5: CloudWatch Agent namespace for auto-collecting mem_used_percent/mem_free")
     p_sweep.add_argument("--overlap-cw", action="store_true", help="V11: Pipeline 1-min CloudWatch/DynamoDB metric collection across consecutive load points")
@@ -614,7 +617,8 @@ def main(argv: list[str] | None = None) -> int:
     p_a4.add_argument("--start-rps", type=float, default=20.0)
     p_a4.add_argument("--max-probe-steps", type=int, default=8)
     p_a4.add_argument("--probe-duration-s", type=float, default=30.0)
-    p_a4.add_argument("--confirm-duration-s", type=float, default=60.0)
+    p_a4.add_argument("--confirm-duration-s", type=float, default=90.0)
+    p_a4.add_argument("--reset-timeout-s", type=float, default=900.0)
     p_a4.add_argument("--skip-golden", action="store_true")
     p_a4.add_argument("--destroy-on-success", action="store_true")
     p_a4.add_argument("--no-overlap-cw", action="store_true")

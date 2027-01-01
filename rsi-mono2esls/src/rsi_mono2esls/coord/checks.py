@@ -229,10 +229,18 @@ def check_a2_workload(ws: Path) -> CheckResult:
     seed_dir = ws / "seed_data"
     if seed_dir.is_dir():
         raw_bwi_files: list[str] = []
+        raw_float_files: list[str] = []
         for py_f in sorted(seed_dir.glob("*.py")):
             stxt = py_f.read_text(encoding="utf-8", errors="replace")
             if ".batch_write_item(" in stxt and "TypeSerializer" not in stxt and "batch_writer" not in stxt and '{"S":' not in stxt and "{'S':" not in stxt:
                 raw_bwi_files.append(py_f.name)
+            if (
+                ("batch_writer" in stxt or ".put_item(" in stxt)
+                and ("json.load(" in stxt or "json.loads(" in stxt)
+                and "Decimal" not in stxt
+                and "parse_float" not in stxt
+            ):
+                raw_float_files.append(py_f.name)
         if raw_bwi_files:
             return CheckResult(
                 "check_a2_workload",
@@ -241,6 +249,17 @@ def check_a2_workload(ws: Path) -> CheckResult:
                 relay=(
                     f"seed_data/{raw_bwi_files} 直接调用了低级 `boto3.client('dynamodb').batch_write_item(...)` 但未使用 `TypeSerializer`（线上必报 ParamValidationError）。"
                     "请改用 `boto3.resource('dynamodb').Table(...).batch_writer()` 或显式用 `TypeSerializer()` 序列化。"
+                ),
+            )
+        if raw_float_files:
+            return CheckResult(
+                "check_a2_workload",
+                False,
+                f"[V11-A2-DDB-FLOAT] DynamoDB seed script loads JSON without Decimal conversion: {raw_float_files}",
+                relay=(
+                    f"seed_data/{raw_float_files} 使用 `json.load(s)` 读取数据并写入 DynamoDB (`batch_writer`/`put_item`)，"
+                    "但未做 `parse_float=Decimal` 转换（线上遇价格/浮点字段必报 `Float types are not supported. Use Decimal types instead`！）。"
+                    "请引入 `from decimal import Decimal` 并在 `json.load(..., parse_float=Decimal)` 或写入前递归转换 float。"
                 ),
             )
 

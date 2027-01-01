@@ -76,19 +76,20 @@ def populate_fixture_pool_concurrent(
 def build_subprocess_reset_hook(
     reset_cmd: str,
     cwd: Path | None = None,
-    timeout_s: float = 300.0,
+    timeout_s: float = 900.0,
     *,
     points_rps_map: dict[str, float] | None = None,
     default_duration_s: float = 240.0,
 ) -> Callable[[str], None]:
-    """V3-OPT-5 / V11: Wrap a shell command (supporting `{label}`, `{rps}`, `{target_rps}`, `{duration}`
+    """V3-OPT-5 / V11.1: Wrap a shell command (supporting `{label}`, `{rps}`, `{target_rps}`, `{duration}`
     placeholders & `RSI_LOAD_POINT` / `RSI_TARGET_RPS` / `RSI_DURATION_S` env vars) as a point reset hook."""
     rps_lookup = dict(points_rps_map or {})
 
     def _hook(label: str) -> None:
         pt_rps = float(rps_lookup.get(label, 1.0))
         eff_rps_str = f"{max(0.1, pt_rps):.3f}" if pt_rps > 0 else "1.0"
-        eff_dur_str = str(int(max(30.0, float(default_duration_s))))
+        pt_dur = 45.0 if label.upper() == "L0" else max(30.0, float(default_duration_s))
+        eff_dur_str = str(int(pt_dur))
         cmd = (
             reset_cmd.replace("{label}", label)
             .replace("{rps}", eff_rps_str)
@@ -880,6 +881,7 @@ def run_bench_sweep(
     dynamodb_collector: Callable[..., dict[str, Any]] | None = None,
     reset_cmd: str | None = None,
     reset_cwd: Path | None = None,
+    reset_timeout_s: float = 900.0,
     reuse_from_points: dict[str, dict[str, Any]] | None = None,
     resume_existing: bool = False,
     overlap_cw_collection: bool = False,
@@ -906,6 +908,7 @@ def run_bench_sweep(
         build_subprocess_reset_hook(
             reset_cmd,
             cwd=reset_cwd,
+            timeout_s=float(reset_timeout_s),
             points_rps_map=pts_rps_map,
             default_duration_s=eff_reset_dur,
         )

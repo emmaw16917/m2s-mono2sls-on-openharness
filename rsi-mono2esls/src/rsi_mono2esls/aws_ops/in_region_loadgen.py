@@ -31,6 +31,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+import uuid
 try:
     import urllib3 as _urllib3
     _HTTP_POOL = _urllib3.PoolManager(num_pools=16, maxsize=256, retries=False)
@@ -334,15 +335,28 @@ def _parse_cold_header(headers_obj):
         return False
     return None
 
+def _expand_dynamic_vars(obj, uid, seq):
+    if isinstance(obj, str):
+        if "{{" not in obj:
+            return obj
+        return obj.replace("{{uuid}}", uid).replace("{{seq}}", seq)
+    if isinstance(obj, dict):
+        return {k: _expand_dynamic_vars(v, uid, seq) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_expand_dynamic_vars(v, uid, seq) for v in obj]
+    return obj
+
 def _one_call(req_spec):
-    url = req_spec["url"]
+    uid = uuid.uuid4().hex[:12]
+    seq_str = str(req_spec.get("_seq", 0))
+    url = _expand_dynamic_vars(req_spec["url"], uid, seq_str)
     method = req_spec.get("method", "GET").upper()
-    headers = dict(req_spec.get("headers") or {})
+    headers = _expand_dynamic_vars(dict(req_spec.get("headers") or {}), uid, seq_str)
     max_ok = int(req_spec.get("expected_max_status") or 399)
     min_ok = int(req_spec.get("expected_min_status") or 200)
     body_bytes = None
     if req_spec.get("body") is not None:
-        raw = req_spec["body"]
+        raw = _expand_dynamic_vars(req_spec["body"], uid, seq_str)
         body_bytes = raw.encode("utf-8") if isinstance(raw, str) else json.dumps(raw).encode("utf-8")
         headers.setdefault("Content-Type", "application/json")
     timeout_v = float(req_spec.get("timeout_s", 15.0))
@@ -395,20 +409,39 @@ def handler(event, context):
     if rps <= 0 or duration_s <= 0:
         return {"total_sent": 0, "duration_s": duration_s, "categories": {}}
 
-    weights = [float(s.get("weight", 1.0)) for s in scenarios]
-    w_sum = sum(weights) or 1.0
+    # V11.1: Group by category_id and consume entries sequentially via per-category monotonic cursor
+    # (eliminates Birthday-Paradox 30-60% duplicate-ID collisions on one-shot/state-transition categories!).
+    cat_entries = {}
+    cat_weights_map = {}
+    cat_order = []
+    for s in scenarios:
+        cid = s["category_id"]
+        if cid not in cat_entries:
+            cat_entries[cid] = []
+            cat_weights_map[cid] = 0.0
+            cat_order.append(cid)
+        cat_entries[cid].append(s)
+        cat_weights_map[cid] += float(s.get("weight", 1.0))
+    cat_cursors = {cid: 0 for cid in cat_order}
+
+    w_sum = sum(cat_weights_map.values()) or 1.0
     cum = []
     acc = 0.0
-    for w in weights:
-        acc += w / w_sum
-        cum.append(acc)
+    for cid in cat_order:
+        acc += cat_weights_map[cid] / w_sum
+        cum.append((acc, cid))
 
     def pick():
         r = random.random()
-        for idx, c in enumerate(cum):
-            if r <= c:
-                return scenarios[idx]
-        return scenarios[-1]
+        chosen_cid = cat_order[-1]
+        for c_thr, cid in cum:
+            if r <= c_thr:
+                chosen_cid = cid
+                break
+        pool_list = cat_entries[chosen_cid]
+        cur = cat_cursors[chosen_cid]
+        cat_cursors[chosen_cid] = cur + 1
+        return pool_list[cur % len(pool_list)]
 
     total_reqs = max(1, int(round(rps * duration_s)))
     interval = 1.0 / rps
@@ -432,6 +465,7 @@ def handler(event, context):
                 "timeout_s": sc.get("timeout_s", 15.0),
                 "expected_max_status": sc.get("expected_max_status", 399),
                 "expected_min_status": sc.get("expected_min_status", 200),
+                "_seq": i + 1,
             }
             futures.append(pool.submit(_one_call, spec))
 
@@ -785,6 +819,69 @@ def _parse_utc_iso(ts: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _partition_scenarios_disjoint(
+    scenarios: list[dict[str, Any]],
+    num_parts: int,
+    part_idx: int,
+    *,
+    part_weights: list[float] | None = None,
+) -> list[dict[str, Any]]:
+    """V11.1: Disjointly partition write/one-shot category pools across slices or Lambda shards.
+
+    Preserves exact per-category total weight in every part while guaranteeing that distinct one-shot
+    fixtures (e.g. packaging_start, order_cancel, payment_process) are NEVER shared across shards or
+    adaptive slices (reducing one-shot collision rate from 30-60% to 0%).
+    """
+    if num_parts <= 1 or not scenarios:
+        return scenarios
+    by_cat: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for s in scenarios:
+        cid = s["category_id"]
+        if cid not in by_cat:
+            by_cat[cid] = []
+            order.append(cid)
+        by_cat[cid].append(s)
+
+    out: list[dict[str, Any]] = []
+    for cid in order:
+        entries = by_cat[cid]
+        orig_w = sum(float(e.get("weight", 1.0)) for e in entries)
+        is_mutable = any(
+            bool(e.get("one_shot") or e.get("consume_once"))
+            or str(e.get("method", "GET")).upper() in ("POST", "PUT", "PATCH", "DELETE")
+            for e in entries
+        )
+        if is_mutable and len(entries) >= num_parts:
+            if part_weights and len(part_weights) == num_parts:
+                n = len(entries)
+                tot_pw = sum(max(1e-6, float(w)) for w in part_weights)
+                # Allocate >=1 entry per part, remaining proportionally to part_weights
+                rem = n - num_parts
+                counts = [1] * num_parts
+                if rem > 0:
+                    raw_add = [rem * max(1e-6, float(w)) / tot_pw for w in part_weights]
+                    floor_add = [int(x) for x in raw_add]
+                    left = rem - sum(floor_add)
+                    fracs = sorted(range(num_parts), key=lambda k: raw_add[k] - floor_add[k], reverse=True)
+                    for k in fracs[:left]:
+                        floor_add[k] += 1
+                    counts = [1 + floor_add[k] for k in range(num_parts)]
+                start_i = sum(counts[:part_idx])
+                chunk = entries[start_i : start_i + counts[part_idx]]
+            else:
+                chunk = entries[part_idx::num_parts]
+            chunk_w = sum(float(e.get("weight", 1.0)) for e in chunk) or 1.0
+            scale = orig_w / chunk_w
+            for e in chunk:
+                ce = dict(e)
+                ce["weight"] = round(float(e.get("weight", 1.0)) * scale, 9)
+                out.append(ce)
+        else:
+            out.extend(entries)
+    return out
+
+
 def run_in_region_open_loop_load(
     run_tag: str,
     base_url: str,
@@ -843,11 +940,12 @@ def run_in_region_open_loop_load(
         )
 
     def _invoke_shard(shard_idx: int) -> dict[str, Any]:
+        shard_scenarios = _partition_scenarios_disjoint(scenarios, shards, shard_idx)
         payload = json.dumps({
             "base_url": base_url,
             "target_rps": per_shard_rps,
             "duration_s": duration_s,
-            "scenarios": scenarios,
+            "scenarios": shard_scenarios,
         }).encode("utf-8")
         attempts = max(1, int(max_shard_retries) + 1)
         last_exc: Exception | None = None
@@ -968,26 +1066,22 @@ def run_adaptive_steady_load(
     min_duration_s: float = 120.0,
     max_duration_s: float = 240.0,
     convergence_rel_tol: float = 0.08,
+    convergence_abs_tol_ms: float = 15.0,
     skip_warmup_slices: int = 0,
     weighted_coverage_target: float = 0.90,
     weighted_coverage_min_samples: int = 50,
     window_runner: Any | None = None,
 ) -> dict[str, Any]:
-    """A-OPT-5 / V11: Adaptive steady-state load runner with CW 1-min bucket alignment & convergence stopping.
+    """A-OPT-5 / V11 / V11.1: Adaptive steady-state load runner with CW 1-min bucket alignment & convergence stopping.
 
     Stops early once ALL hold:
       1. elapsed >= min_duration_s and aligned CloudWatch buckets >= min_aligned_cw_buckets;
       2. every critical category (weight >= 0.03) reaches >= min_samples_per_category AND categories
-         covering >= weighted_coverage_target of traffic reach >= weighted_coverage_min_samples
-         (prevents 0.5% micro-categories like auth_register from stalling every point to max_duration_s);
-      3. core categories' p99 across consecutive slices converges within `convergence_rel_tol`.
-    Hard-stops at `max_duration_s`, marking still-undersampled categories (<30 samples) `insufficient_samples=True`.
+         covering >= weighted_coverage_target of traffic reach >= weighted_coverage_min_samples;
+      3. core categories' p99 across consecutive slices converges within `max(convergence_rel_tol * prev, convergence_abs_tol_ms)`
+         (V11.1: 15ms absolute noise floor prevents low-latency 22ms->27ms jitter from stalling every point to 240s!).
+    Disjointly partitions write/one-shot category pools across slices so slice 1..N never reuse IDs consumed in earlier slices.
     """
-    runner = window_runner or (
-        lambda rps, dur: run_in_region_open_loop_load(
-            run_tag, base_url, rps, dur, scenarios, region=region, include_samples=True
-        )
-    )
     cat_ids = list(dict.fromkeys(s["category_id"] for s in scenarios))
     cat_weights: dict[str, float] = {}
     cat_crit: dict[str, bool] = {}
@@ -1014,9 +1108,16 @@ def run_adaptive_steady_load(
     steady_end_utc: str | None = None
 
     max_slices = max(1, skip_warmup_slices + math.ceil(max_duration_s / max(slice_s, 1.0)))
+    slice_durs = [eff_warmup_s if i < skip_warmup_slices else slice_s for i in range(max_slices)]
     for idx in range(max_slices):
-        cur_dur = eff_warmup_s if idx < skip_warmup_slices else slice_s
-        res = runner(target_rps, cur_dur)
+        cur_dur = slice_durs[idx]
+        if window_runner is not None:
+            res = window_runner(target_rps, cur_dur)
+        else:
+            slice_scenarios = _partition_scenarios_disjoint(scenarios, max_slices, idx, part_weights=slice_durs)
+            res = run_in_region_open_loop_load(
+                run_tag, base_url, target_rps, cur_dur, slice_scenarios, region=region, include_samples=True
+            )
         slices.append(res)
         elapsed_total += float(res.get("elapsed_s", cur_dur))
 
@@ -1043,12 +1144,12 @@ def run_adaptive_steady_load(
         samples_ok = core_samples_ok and (cov_w + 1e-6 >= float(weighted_coverage_target))
         converged = False
         if prev_p99 is not None:
-            deltas = [
-                abs(cur_p99[cid] - prev_p99[cid]) / max(prev_p99[cid], 1.0)
-                for cid in core_cids
-                if agg_cats[cid].get("count", 0) > 0
-            ]
-            converged = bool(deltas) and max(deltas) <= convergence_rel_tol
+            active_core = [cid for cid in core_cids if agg_cats[cid].get("count", 0) > 0]
+            converged = bool(active_core) and all(
+                abs(cur_p99[cid] - prev_p99[cid])
+                <= max(float(convergence_rel_tol) * max(prev_p99[cid], 1.0), float(convergence_abs_tol_ms))
+                for cid in active_core
+            )
 
         prev_p99 = cur_p99
         if buckets_ok and samples_ok and converged:

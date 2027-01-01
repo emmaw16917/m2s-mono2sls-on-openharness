@@ -31,7 +31,7 @@ from rsi_mono2esls.coord.workers import (
 )
 from rsi_mono2esls.eval_suite import STAGE_A_TASKS, import_eval_suite
 
-ALWAYS_ALLOWED = ("coord/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
+ALWAYS_ALLOWED = ("coord/**", "eval/tmp/**", "**/node_modules/**", "**/__pycache__/**", "**/cdk.out/**")
 # V11: Transient test/diagnostic scratch files auto-cleaned without burning a 2-hour worker attempt
 HARMLESS_TRANSIENT_OUTSIDE = (
     "tests/functional/report.json",

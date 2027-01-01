@@ -816,3 +816,235 @@ setInterval(() => {}, 60000);
     frozen_manifest = export_eval_suite(ws, tmp_path / "frozen_ecom_v11")
     assert frozen_manifest["frozen"] is True
     assert frozen_manifest["async_eval_mode"] == "full_async"
+
+
+def test_v11_1_one_shot_disjoint_partition_and_dynamic_uuid_seq() -> None:
+    from rsi_mono2esls.aws_ops.in_region_loadgen import _partition_scenarios_disjoint
+
+    # 1. Verify disjoint partitioning across 5 adaptive slices (proportional durations) & 3 shards -> 0% overlap + preserved weight
+    scenarios = [{"category_id": "browse", "weight": 0.8, "method": "GET", "path": "/books"}] + [
+        {"category_id": "pkg_start", "weight": 0.2 / 50.0, "method": "POST", "path": f"/pkg/{i}/start", "one_shot": True}
+        for i in range(50)
+    ]
+    durs = [30.0, 60.0, 60.0, 60.0, 60.0]
+    seen_paths: set[str] = set()
+    for s_idx in range(len(durs)):
+        part = _partition_scenarios_disjoint(scenarios, len(durs), s_idx, part_weights=durs)
+        pkg_items = [x for x in part if x["category_id"] == "pkg_start"]
+        assert abs(sum(x["weight"] for x in pkg_items) - 0.2) < 1e-6
+        for it in pkg_items:
+            assert it["path"] not in seen_paths, f"Duplicate one-shot ID across slices: {it['path']}"
+            seen_paths.add(it["path"])
+    assert len(seen_paths) == 50
+
+    shard_paths: set[str] = set()
+    for sh in range(3):
+        sp = _partition_scenarios_disjoint(scenarios, 3, sh)
+        pkg_items = [x for x in sp if x["category_id"] == "pkg_start"]
+        assert abs(sum(x["weight"] for x in pkg_items) - 0.2) < 1e-6
+        for it in pkg_items:
+            assert it["path"] not in shard_paths
+            shard_paths.add(it["path"])
+    assert len(shard_paths) == 50
+
+    # 2. Verify _PROBE_CODE consumes one-shot category entries sequentially (0 duplicates) and expands {{uuid}}/{{seq}}
+    mod = _exec_probe_module()
+    seen_urls: list[str] = []
+    seen_bodies: list[dict[str, Any]] = []
+
+    class FakeResp:
+        def __init__(self):
+            self.status = 200
+            self.data = b"{}"
+            self.headers: dict[str, str] = {}
+
+    class FakePool:
+        def request(self, method: str, url: str, body=None, headers=None, timeout=None, redirect=False):
+            seen_urls.append(url)
+            if body:
+                seen_bodies.append(json.loads(body.decode("utf-8")))
+            return FakeResp()
+
+    mod._HTTP_POOL = FakePool()
+    out = mod.handler(
+        {
+            "base_url": "http://example.invalid",
+            "target_rps": 10.0,
+            "duration_s": 1.0,
+            "scenarios": [
+                {
+                    "category_id": "pkg_start",
+                    "weight": 0.1,
+                    "method": "POST",
+                    "path": f"/pkg/{i}/start",
+                    "body": {"email": "u-{{uuid}}-{{seq}}@bench.test"},
+                }
+                for i in range(10)
+            ],
+        },
+        None,
+    )
+    assert out["categories"]["pkg_start"]["count"] == 10
+    assert out["categories"]["pkg_start"]["error_rate"] == 0.0
+    # Strictly without-replacement: all 10 paths and all 10 {{uuid}} emails are distinct!
+    assert len(set(seen_urls)) == 10
+    emails = [b["email"] for b in seen_bodies]
+    assert len(set(emails)) == 10 and all("{{" not in e for e in emails)
+
+
+def test_v11_1_adaptive_15ms_noise_floor_and_ddb_float_gate_and_eval_tmp(tmp_path: Path) -> None:
+    from rsi_mono2esls.coord.dispatcher import ALWAYS_ALLOWED
+
+    assert "eval/tmp/**" in ALWAYS_ALLOWED
+
+    # 1. Fast app with 5ms jitter (22ms -> 27ms = 22.7% > 8%) MUST still converge at 2 slices via 15ms noise floor!
+    call_n = [0]
+
+    def _jitter_runner(rps: float, dur_s: float) -> dict[str, Any]:
+        call_n[0] += 1
+        p99_v = 22.0 if call_n[0] % 2 == 0 else 27.0
+        return {
+            "target_rps": rps,
+            "achieved_total_rps": rps,
+            "total_sent": 200,
+            "elapsed_s": dur_s,
+            "window_start_utc": "2026-12-30T10:00:00+00:00",
+            "window_end_utc": "2026-12-30T10:01:00+00:00",
+            "categories": {
+                "book_detail": {
+                    "p50_ms": 8.0,
+                    "p95_ms": 15.0,
+                    "p99_ms": p99_v,
+                    "error_rate": 0.0,
+                    "count": 200,
+                    "samples_ms": [8.0] * 195 + [p99_v] * 5,
+                }
+            },
+        }
+
+    out = run_adaptive_steady_load(
+        run_tag="v11-1-jitter",
+        base_url="http://example.invalid",
+        target_rps=100.0,
+        scenarios=[{"category_id": "book_detail", "weight": 1.0, "method": "GET", "path": "/books/1"}],
+        slice_s=60.0,
+        warmup_slice_s=30.0,
+        skip_warmup_slices=1,
+        max_duration_s=240.0,
+        min_samples_per_category=100,
+        window_runner=_jitter_runner,
+    )
+    assert out["stop_reason"] == "converged_and_sampled"
+    assert out["measured_cw_buckets"] == 2
+
+    # 2. [V11-A2-DDB-FLOAT] catches json.load + batch_writer without Decimal
+    ws = tmp_path / "ws_ddb_float"
+    (ws / "storage").mkdir(parents=True)
+    (ws / "seed_data").mkdir(parents=True)
+    wl = WorkloadProfile(
+        app_id="book",
+        frozen=True,
+        categories=[RequestCategorySpec(category_id="browse", weight=1.0, critical_path=True, is_async=False)],
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="view", request_categories=["browse"], outcomes_per_request_mix=1.0)],
+    )
+    (ws / "storage" / "workload_profile.json").write_text(wl.model_dump_json(), encoding="utf-8")
+    (ws / "seed_data" / "seed_ddb.py").write_text(
+        "import json, boto3\ndata = json.load(open('books.json'))\nwith boto3.resource('dynamodb').Table('B').batch_writer() as b:\n    b.put_item(Item=data[0])\n",
+        encoding="utf-8",
+    )
+    chk_bad = check_a2_workload(ws)
+    assert not chk_bad.ok and "V11-A2-DDB-FLOAT" in chk_bad.summary
+
+    (ws / "seed_data" / "seed_ddb.py").write_text(
+        "import json, boto3\nfrom decimal import Decimal\ndata = json.load(open('books.json'), parse_float=Decimal)\nwith boto3.resource('dynamodb').Table('B').batch_writer() as b:\n    b.put_item(Item=data[0])\n",
+        encoding="utf-8",
+    )
+    assert check_a2_workload(ws).ok
+
+
+def test_v11_1_stage_a4_auto_real_cw_keys_strict_rmax_and_masg_refit(tmp_path: Path) -> None:
+    ws = tmp_path / "ws_a4_v11_1"
+    (ws / "storage" / "stage_reports").mkdir(parents=True)
+    (ws / "baseline_infra").mkdir(parents=True)
+    (ws / "loadtest" / "rendered").mkdir(parents=True)
+
+    wl = WorkloadProfile(
+        app_id="book",
+        frozen=True,
+        categories=[RequestCategorySpec(category_id="browse", weight=1.0, critical_path=True, is_async=False)],
+        business_flows=[BusinessFlowSpec(flow_id="f1", outcome_unit="view", request_categories=["browse"], outcomes_per_request_mix=1.0)],
+    )
+    bs = BaselineSpec(
+        region="us-east-1",
+        primary_az="us-east-1a",
+        secondary_subnet_az="us-east-1b",
+        instance_type="m7g.large",
+        instance_vcpu=2,
+        instance_memory_gb=8.0,
+        arm64_used=True,
+        db_engine="dynamodb",
+        db_instance_class="on-demand",
+        asg_min_capacity=1,
+        asg_target_utilization_pct=70.0,
+    )
+    (ws / "storage" / "workload_profile.json").write_text(wl.model_dump_json(), encoding="utf-8")
+    (ws / "storage" / "baseline_spec.json").write_text(bs.model_dump_json(), encoding="utf-8")
+    (ws / "baseline_infra" / "cdk_outputs.json").write_text(
+        json.dumps({"rsi-book": {"AlbUrl": "http://example.invalid", "AsgName": "book-asg", "CwNamespace": "RSI/Baseline"}}),
+        encoding="utf-8",
+    )
+    (ws / "loadtest" / "scenarios.json").write_text(
+        json.dumps([{"category_id": "browse", "weight": 1.0, "method": "GET", "path": "/api/books"}]),
+        encoding="utf-8",
+    )
+
+    last_rps = [100.0]
+
+    def _mock_load(lbl: str, rps: float, dur_s: float, _scens: list[dict[str, Any]]) -> dict[str, Any]:
+        last_rps[0] = rps
+        # Simulate bookstore knee: <= 200 rps healthy (p99=120ms, err=0), > 200 rps degraded (p99=3200ms, err=0.05)
+        over = lbl.startswith("PROBE_") and rps > 200.0
+        return {
+            "mode": "event_driven_burst" if lbl == "BURST" else "adaptive_steady",
+            "target_rps": rps,
+            "achieved_total_rps": rps * (0.85 if over else 1.0),
+            "total_sent": max(1, int(rps * dur_s)),
+            "window_start_utc": "2026-12-30T10:00:00+00:00",
+            "window_end_utc": "2026-12-30T10:01:00+00:00",
+            "categories": {
+                "browse": {
+                    "p50_ms": 20.0,
+                    "p95_ms": 60.0,
+                    "p99_ms": 3200.0 if over else 120.0,
+                    "error_rate": 0.05 if over else 0.0,
+                    "errors": 5 if over else 0,
+                    "count": 100,
+                    "throughput_rps": rps * (0.85 if over else 1.0),
+                }
+            },
+        }
+
+    # Return REAL key `cpu_avg_1m_pct` (like collect_asg_1m_cpu_metrics!) and distinct real memory headroom 0.94
+    a4_res = run_stage_a4_auto(
+        ws,
+        start_rps=100.0,
+        max_probe_steps=5,
+        skip_golden=True,
+        overlap_cw=True,
+        asg_pin_fn=lambda a, mn, mx, ds: {"asg": a, "min": mn, "max": mx, "desired": ds},
+        load_probe_fn=_mock_load,
+        cpu_collector=lambda **_kw: {"cpu_avg_1m_pct": [round(4.0 + 0.30 * last_rps[0], 2)]},
+        mem_collector=lambda **_kw: {"mem_free_ratio_1m": [0.94]},
+    )
+    assert a4_res["ok"] is True, a4_res
+    # Strict knee gate MUST reject 3200ms/5%-error probes above 200 rps!
+    assert a4_res["r_max_rps"] <= 205.0
+    cal = json.loads((ws / "storage" / "calibration_report.json").read_text(encoding="utf-8"))
+    # Real CW telemetry (NOT fake [45.0] / [0.55] placeholders!)
+    assert cal["min_observed_memory_headroom"] == 0.94
+    assert abs(cal["intercept_u_pct"] - 4.0) < 2.0
+    assert abs(cal["slope_u_per_rps"] - 0.30) < 0.02
+    probes = json.loads((ws / "eval" / "masg_baseline" / "_rmax_probes.json").read_text(encoding="utf-8"))["probes"]
+    over_probes = [p for p in probes if p["target_rps"] > 200.0]
+    assert over_probes and all(p["slo_valid"] is False and p["error_rate"] == 0.05 for p in over_probes)
+
