@@ -1,0 +1,78 @@
+{
+  "task_id": "A2",
+  "stage": "A2",
+  "attempt": 1,
+  "app_id": "airline-booking",
+  "status": "completed",
+  "summary": "完成 Stage A 生成的 Track B 功能契约、冻结请求混合比、可复现快照及点前渲染；A2 确定性门禁及离线预检通过。真实 M-asg 黄金验证留待 A4。",
+  "artifacts": [
+    "storage/workload_profile.json",
+    "tests/functional/run_tests.py",
+    "tests/functional/cases.py",
+    "tests/functional/auth_adapter.py",
+    "tests/functional/envelope_adapter.py",
+    "tests/functional/http_client.py",
+    "tests/functional/README.md",
+    "seed_data/catalog.json",
+    "seed_data/fixtures.py",
+    "seed_data/reset.py",
+    "seed_data/README.md",
+    "loadtest/prepare_point.py",
+    "loadtest/check_contract.py",
+    "loadtest/README.md"
+  ],
+  "functional_contract": {
+    "tiers": {"L-Core": 5, "L-Sec": 2, "L-Strict": 2},
+    "source_routes": 18,
+    "public_routes": 9,
+    "protected_routes": 9,
+    "coverage_target_pct": 100,
+    "live_coverage_pct": null,
+    "coverage_policy": "全量运行要求全部源码端点至少有一条经过断言的成功响应。",
+    "error_semantics": "JWT 缺失/无效为 401，越权为 403，缺失订单为 404，缺失航班/支付、重复注册及库存冲突为 400。源码未定义 409 或 DELETE，不伪造契约。",
+    "poll_timeout_s": 60,
+    "default_report_location": "system tempfile directory"
+  },
+  "workload": {
+    "mix_source": "synthesized_core_flow",
+    "frozen": true,
+    "request_categories": 14,
+    "weight_total": 1.0,
+    "business_flows": 5,
+    "reference_traffic_pattern": "bursty",
+    "async_kind": "eventual_decouplable",
+    "async_note": "单体没有真实后台工作队列；预订落库及积分累加在单体同步执行，迁移后可解耦。两个内网 Canary 分别按新预订 ID 查状态、按隔离买家查询积分正增量。",
+    "internal_canaries": 2,
+    "combined_unscaled_canary_rps": 0.45
+  },
+  "seed_snapshot": {
+    "flights_total": 1150,
+    "browse_flights": 786,
+    "distinct_search_terms": 144,
+    "stable_bookings": 382,
+    "loyalty_entries": 64,
+    "checkout_buyers": 64,
+    "history_readers": 64,
+    "isolated_transition_owners": 12,
+    "native_backend": "dynamodb"
+  },
+  "verification": {
+    "check_a2_workload": "PASS: workload_profile ok (14 categories)",
+    "offline_preflight": "PASS: 18 routes match source and profile; category weights and runtime scenario weights reconcile; full catalog and unique transition pools verified; both canary specs materialize through the installed pipeline adapter; auth redirect recheck verified.",
+    "render_trials": [
+      {"target_rps": 0, "duration_s": 45, "scenarios": 2649, "canary_fixtures": 25},
+      {"target_rps": 175, "duration_s": 74, "scenarios": 5171, "canary_fixtures": 41}
+    ],
+    "render_provisioning_stubbed": true,
+    "official_tests_accessed": false,
+    "network_or_cloud_accessed": false,
+    "live_m_asg_oracle": "not run; pending A4",
+    "postgres_ssm_live_verified": false
+  },
+  "handoff": [
+    "A3/A4 使用测试隔离表、共享 JWT_SECRET_KEY，并保持 STRIPE_SECRET_KEY 未设置。模拟支付缓存是单进程状态；黄金测试须确保关联请求读到同一应用进程，线程并发可用。多进程/多实例压测需关注真实暖支付记录跨进程不可见的问题。",
+    "A4 使用 prepare_point.py 刷新真实登录凭据及点级场景/探针，填写显式输出路径后运行全量功能套件；全部 PASS 才冻结。",
+    "对不同存储实现提供隔离目标映射或远端重置及对应种子。API 本身没有删除账户/订单或建航班目录的接口，因此强制重置无法完成时拒绝使用脏状态。",
+    "独立负载窗口不得复用一次性订单夹具。现有 BURST 驱动会复用同一场景数组，若需多窗口严格保证一次消费，应由调用方切分/装载不重叠的池；本文不修改流水线源码。"
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "app_id": "airline-booking",
+  "language": "python",
+  "runtime_version": "python3.12",
+  "framework": "flask",
+  "arm64_compatible": true,
+  "cpu_intensive": false,
+  "official_min_memory_gb": 1.0,
+  "measured_idle_memory_gb": 0.5,
+  "init_startup_s": 2.0,
+  "unpacked_bundle_mb": 0.075,
+  "max_tmp_mb": 0.0,
+  "heavy_os_binaries": [],
+  "in_process_state": [
+    "PaymentService._payments: per-process payment records in simulation mode and a read-first cache in Stripe mode",
+    "PaymentService._refunds: per-process refund records in simulation and Stripe modes",
+    "AuthService.SECRET_KEY: process-local random fallback when JWT_SECRET_KEY is unset"
+  ],
+  "auth_mechanism": "stateless_jwt",
+  "endpoints": [
+    {"method": "GET", "path": "/flights/search", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 1.0, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 10.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/flights/<flight_id>", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/flights/<flight_id>/reserve", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/flights/<flight_id>/release", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/bookings", "max_req_payload_mb": 0.1, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 25.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/bookings/<booking_id>", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/bookings/<booking_id>/confirm", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/bookings/<booking_id>/cancel", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 25.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/customers/<customer_id>/bookings", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 1.0, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 10.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/payments/collect", "max_req_payload_mb": 0.1, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 15.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/payments/refund", "max_req_payload_mb": 0.1, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 15.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/payments/<charge_id>", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 15.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/loyalty/<customer_id>", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 10.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/loyalty/<customer_id>/points", "max_req_payload_mb": 0.1, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/auth/register", "max_req_payload_mb": 0.1, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 10.0, "out_of_band_ops": false},
+    {"method": "POST", "path": "/auth/login", "max_req_payload_mb": 0.1, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": false, "estimated_max_duration_s": 10.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/auth/me", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 0.1, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 5.0, "out_of_band_ops": false},
+    {"method": "GET", "path": "/auth/users", "max_req_payload_mb": 0.0, "max_resp_payload_mb": 1.0, "streaming": false, "protocol": "http", "auth_required": true, "estimated_max_duration_s": 10.0, "out_of_band_ops": false}
+  ],
+  "database": {
+    "engine_family": "dynamodb",
+    "engine_version": "2012-08-10",
+    "extensions": [],
+    "uses_stored_procs_or_triggers": false,
+    "cross_table_transactions": [],
+    "tables": ["Airline-Flight-dev", "Airline-Booking-dev", "Airline-Loyalty-dev", "Airline-Users-dev"]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "ok": true,
+  "spec_check": {
+    "ok": true,
+    "summary": "baseline_spec ok (m7g.large, on-demand)",
+    "relay": ""
+  },
+  "cdk_compliance": {
+    "passed": true,
+    "violations": []
+  },
+  "functional_smoke": {
+    "ok": true,
+    "returncode": 0,
+    "runner": "run_tests.py",
+    "report_summary": {
+      "ok": true,
+      "passed": 9,
+      "failed": 0,
+      "total": 9,
+      "coverage_pct": 100.0
+    }
+  },
+  "live_health": {
+    "ok": true,
+    "http_status": 200,
+    "asg_in_service": 1,
+    "alb_healthy_targets": 1,
+    "ec2_cpu_datapoints": 1,
+    "cwagent_mem_datapoints": 1
+  },
+  "redacted": true
+}

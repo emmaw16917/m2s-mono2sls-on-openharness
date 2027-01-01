@@ -1,0 +1,34 @@
+{
+  "task_id": "A1",
+  "stage": "A1",
+  "attempt": 1,
+  "status": "completed",
+  "summary": "完成 shopping-cart 单体静态预扫与源码复核：Python / Flask，10 条显式 HTTP API（2 条强制 JWT），原生 DynamoDB 单表。",
+  "artifacts": ["storage/monolith_profile.json", "storage/stage_reports/A1.json"],
+  "source_evidence": [
+    {"file": "requirements.txt", "finding": "直接依赖含 Flask 3.0.0、boto3、PyJWT 和 Werkzeug；源码没有固定 Python 版本。"},
+    {"file": "app.py", "finding": "10 条显式应用路由均为同步、非流式 JSON HTTP。Flask 隐式 HEAD/OPTIONS 与未提供静态资源的默认静态路径不计为独立业务端点。启动入口默认端口 5000；导入即调用 init_dynamodb。"},
+    {"file": "app.py / auth.py", "finding": "POST /cart/migrate 和 POST /cart/checkout 强制 JWT；核心购物车读写可选 JWT，匿名购物车使用 cartId Cookie 识别，Cookie 不代表登录会话。/auth/register 和 /auth/login 有密码哈希开销，其余业务以 DynamoDB I/O 为主。"},
+    {"file": "db.py / init_dynamodb.py / models.py", "finding": "单物理表默认 shopping-cart-monolith，由 DYNAMODB_TABLE_NAME 覆盖。复合字符串键 pk/sk，初始化包含 username-index，并在建表时尝试启用 expirationTime TTL。用户、商品详情、购物车项和商品总量共享同一物理表；单项原子更新、顺序多项更新和批量删除不构成跨表事务。"},
+    {"file": "db.py / models.py / app.py", "finding": "Flask g 仅缓存请求上下文内的 SDK 对象；未见持久进程内业务状态、本地临时文件写入、应用层后台 worker 或已接入的定时任务。cleanup_expired_items 是未接入的辅助函数，DynamoDB TTL 是服务托管行为。"}
+  ],
+  "estimates_and_limits": {
+    "runtime_version": "python3.12 为本地分析环境和迁移候选，不是仓库声明的最低版本。",
+    "arm64_compatible": "依赖静态预判，未在 ARM64 构建或运行验证；未发现重型系统二进制依赖。",
+    "official_min_memory_gb": "源码无 README、部署清单或官方最低内存规格；1.0 GiB 为 schema 默认占位。",
+    "measured_idle_memory_gb": "未实测；0.15 GiB 是静态规划占位，不是 RSS 观测值。",
+    "init_startup_s": "未实测；2.0 s 仅为表已预置时的规划占位，不含 DynamoDB 建表或等待时间，不代表启动上限。",
+    "unpacked_bundle_mb": "0.036 MB 是扫描器给出的源码与依赖清单体积，不含已安装依赖，亦非部署包大小。",
+    "max_tmp_mb": "静态分析未见应用主动写入临时文件；0.0 MB 不含运行时或平台自身使用量。",
+    "endpoint_payloads_and_durations": "画像数值是离线规划估计，不是实测或应用硬上限。源码未配置 Flask MAX_CONTENT_LENGTH；0.0 表示处理器不读取请求体。GET /product 会遍历 DynamoDB Scan 的所有页并聚合返回，没有应用侧全局响应限额；迁移和结算同步按购物车商品逐项操作。这三条路径的延迟随数据量和 SDK 调用变化，应在后续阶段用代表性数据验证。"
+  },
+  "verification": {
+    "method": "offline_static_analysis",
+    "ast_prescan": {"status": "passed", "source_files": 6, "explicit_route_count": 10},
+    "json_schema": {"status": "passed", "validator": "jsonschema Draft202012Validator", "scope": "按题给 MonolithProfile 的字段类型、必填项和枚举逐项校验，并拒绝额外字段。"},
+    "source_parity": {"status": "passed", "python_modules_parsed": 5, "http_endpoints": 10, "jwt_required_endpoints": 2, "dynamodb_table_default_verified": true},
+    "service_started": false,
+    "cloud_accessed": false,
+    "official_tests_accessed": false
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "task_id": "A2",
+  "stage": "A2",
+  "attempt": 1,
+  "status": "completed",
+  "summary": "完成 Stage A 生成的 shopping-cart Track B 黑盒契约、冻结负载、点前夹具及种子重置；离线门禁通过，真实 M-asg 黄金验证留待 A4。",
+  "artifacts": [
+    "storage/workload_profile.json",
+    "tests/functional/run_tests.py",
+    "tests/functional/contracts.py",
+    "tests/functional/routes.json",
+    "tests/functional/auth_adapter.py",
+    "tests/functional/envelope_adapter.py",
+    "tests/functional/http_client.py",
+    "tests/functional/README.md",
+    "seed_data/catalog.py",
+    "seed_data/reset.py",
+    "seed_data/README.md",
+    "loadtest/prepare_point.py",
+    "loadtest/verify_a2_offline.py",
+    "loadtest/README.md",
+    "storage/stage_reports/A2.json"
+  ],
+  "contracts": {
+    "source_route_parity": {"covered_in_design": 10, "explicit_routes": 10, "public": 8, "jwt_required": 2},
+    "tiers": {"L-Core": 3, "L-Sec": 2, "L-Strict": 2},
+    "errors": "实际源码的用户名冲突为结构化 400，不存在 409 路由契约。负数数量等输入错误为 400，缺失商品查询/购物车写入为 404；未跟踪 SKU 的汇总为 200/0。",
+    "async": "单体没有应用 worker 或队列。唯一候选边是新增购物车商品对公开单 SKU 总量的增量，标为 eventual_decouplable；每个探针使用独立冷 SKU 与匿名购物车，先读取基线再触发，随后只轮询原有 GET API。",
+    "workload": {"categories": 10, "weight_sum": 1.0, "frozen": true, "mix_source": "synthesized_core_flow", "business_flows": 8, "internal_canaries": 1},
+    "seed": {"business_products": 384, "contract_products": 4, "canary_products": 96, "stable_login_accounts": 64},
+    "point_preparation": "按 RPS、类别权重和窗口长度并发准备一次性夹具；读购物车与迁移/结账身份隔离；每点重新认证，从公共 API 校验可见性并输出场景、Canary 和可选租户密钥交接。"
+  },
+  "verification": {
+    "mode": "offline_only",
+    "deterministic_gate": {"name": "check_a2_workload", "async_eval_mode": "full_async", "status": "passed"},
+    "schema_and_source_parity": "Pydantic WorkloadProfile/AsyncCanarySpec、源码 AST、A1 端点清单以及功能与负载路由清单一致。",
+    "offline_render": {"target_rps": 102, "duration_s": 60, "catalog_skus": 484, "one_shot_rows": {"cart_update": 845, "cart_migrate": 184, "cart_checkout": 258}, "canary_pool_size": 15},
+    "offline_behavior": "校验同路径 301/308 后的匿名拒绝、状态码失败条件、开环权重和夹具隔离，并用脚本化 HTTP 响应验证本地与 Lambda Canary 均在触发前读取非零基线，等待实际增量。",
+    "official_tests_accessed": false,
+    "external_network_accessed": false,
+    "cloud_accessed": false,
+    "live_functional_oracle_pass": null,
+    "live_reset_verified": false
+  },
+  "handoff": [
+    "A3/A4 连接专用基准表：可用匹配 ALB URL 的 baseline CDK DynamoDB 输出，或显式配置 RSI_TABLE_MAP_JSON / DYNAMODB_TABLE_NAME。RSI_FORCE_RESET=1 缺少有效目标时严格失败，不会隐式写入默认共享表。",
+    "A4 在已种入目录且无并发用户流量的 M-asg 上验证全套契约，取得实际 10/10 与 H7 PASS 后才冻结黄金套件。",
+    "目标如果迁移到 PostgreSQL，使用变体提供的表清单/种子 SQL；无 NAT 的 RDS 使用 VPC 内 SSM 执行节点。源应用无 ping_key；变体可按 README 显式提供真实测试密钥。"
+  ]
+}

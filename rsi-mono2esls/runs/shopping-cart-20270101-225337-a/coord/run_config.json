@@ -1,0 +1,6 @@
+{
+  "async_eval_mode": "full_async",
+  "eval_profile": "adaptive",
+  "no_official_tests": true,
+  "eval_suite_id": null
+}

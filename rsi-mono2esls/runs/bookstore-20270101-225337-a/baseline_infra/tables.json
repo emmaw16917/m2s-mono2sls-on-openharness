@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Bookstore-Books",
+    "partitionKey": "id",
+    "gsis": [{"indexName": "category-index", "partitionKey": "category"}]
+  },
+  {
+    "name": "Bookstore-Cart",
+    "partitionKey": "customerId",
+    "sortKey": "bookId"
+  },
+  {
+    "name": "Bookstore-Orders",
+    "partitionKey": "customerId",
+    "sortKey": "orderId"
+  },
+  {
+    "name": "Bookstore-Users",
+    "partitionKey": "userId",
+    "gsis": [{"indexName": "email-index", "partitionKey": "email"}]
+  },
+  {
+    "name": "Bookstore-Bestsellers",
+    "partitionKey": "bookId"
+  }
+]

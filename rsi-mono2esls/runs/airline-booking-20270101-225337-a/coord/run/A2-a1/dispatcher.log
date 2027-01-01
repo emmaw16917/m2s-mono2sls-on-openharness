@@ -1,0 +1,4 @@
+# Sanitized dispatcher log
+A2: started workload-A2-a1 (pid omitted)
+A2: attempt 1 passed
+run stopped; report in coord/report.md

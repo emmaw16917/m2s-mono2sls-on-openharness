@@ -1,0 +1,87 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/baseline.ts",
+  "context": {
+    "runTag": "bookstore-20270101-225337-a",
+    "appId": "bookstore",
+    "stackName": "rsi-bookstore-20270101-225337-a-baseline",
+    "region": "us-east-1",
+    "primaryAz": "us-east-1a",
+    "secondaryAz": "us-east-1b",
+    "instanceType": "m7g.large",
+    "arm64Used": true,
+    "asgMin": 1,
+    "asgMax": 4,
+    "targetCpuPct": 70.0,
+    "appPort": 3000,
+    "healthPath": "/health",
+    "startCmd": "node /usr/local/bin/rsi-node-cluster.cjs rsi-bookstore-entry.cjs",
+    "runtime": "nodejs",
+    "runtimeVersion": "22",
+    "useVenv": false,
+    "systemPackages": [],
+    "preStartCmd": "",
+    "postgresMode": "none",
+    "dbInstanceClass": "on-demand",
+    "dbInstanceTypeBare": "on-demand",
+    "dbName": "appdb",
+    "dbUsername": "appadmin",
+    "dbEngineVersion": "16",
+    "dbAllocatedStorageGb": 20,
+    "cwNamespace": "RSI/Baseline",
+    "bundleKey": "monolith-bundle.zip",
+    "tablePrefix": "rsi-bookstore-20270101-225337-a-",
+    "dynamodbTables": [
+      {
+        "name": "Bookstore-Books",
+        "partitionKey": "id",
+        "gsis": [
+          {
+            "indexName": "category-index",
+            "partitionKey": "category"
+          }
+        ]
+      },
+      {
+        "name": "Bookstore-Cart",
+        "partitionKey": "customerId",
+        "sortKey": "bookId"
+      },
+      {
+        "name": "Bookstore-Orders",
+        "partitionKey": "customerId",
+        "sortKey": "orderId"
+      },
+      {
+        "name": "Bookstore-Users",
+        "partitionKey": "userId",
+        "gsis": [
+          {
+            "indexName": "email-index",
+            "partitionKey": "email"
+          }
+        ]
+      },
+      {
+        "name": "Bookstore-Bestsellers",
+        "partitionKey": "bookId"
+      }
+    ],
+    "envVars": {
+      "LOG_LEVEL": "INFO",
+      "PORT": "3000",
+      "AUTH_DEV_MODE": "false",
+      "PYTHONUNBUFFERED": "1",
+      "AWS_NODEJS_CONNECTION_REUSE_ENABLED": "1",
+      "UV_THREADPOOL_SIZE": "8",
+      "RSI_NODE_WORKERS": "2",
+      "NODE_ENV": "production",
+      "AWS_REGION": "us-east-1",
+      "RSI_BOOKSTORE_JWT_PARAMETER": "/rsi/bookstore-20270101-225337-a/bookstore/jwt",
+      "BOOKS_TABLE": "rsi-bookstore-20270101-225337-a-Bookstore-Books",
+      "CART_TABLE": "rsi-bookstore-20270101-225337-a-Bookstore-Cart",
+      "ORDERS_TABLE": "rsi-bookstore-20270101-225337-a-Bookstore-Orders",
+      "USERS_TABLE": "rsi-bookstore-20270101-225337-a-Bookstore-Users",
+      "BESTSELLERS_TABLE": "rsi-bookstore-20270101-225337-a-Bookstore-Bestsellers"
+    }
+  }
+}

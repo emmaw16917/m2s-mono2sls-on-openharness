@@ -1,0 +1,24 @@
+{"seq":1,"ts":"2027-01-01T22:53:35+0800","type":"harness"}
+{"seq":2,"ts":"2027-01-01T22:53:35+0800","type":"run_start","template":"hybrid_ae","max_workers":1,"stop_after":"A1","no_official_tests":true,"async_eval_mode":"full_async","max_arch_variants":null,"eval_profile":"adaptive","ws":"rsi-mono2esls/runs/bookstore-20270101-225337-a","monolith":"Mono2Sls-artifacts/mono_benchmark/bookstore"}
+{"seq":3,"ts":"2027-01-01T22:53:36+0800","type":"tool_baseline"}
+{"seq":4,"ts":"2027-01-01T22:53:37+0800","type":"spawn","task":"A1","attempt":1,"worker":"analyzer-A1-a1","timeout_s":7200.0,"feedback_items":0,"run_dir":"coord/run/A1-a1"}
+{"seq":5,"ts":"2027-01-01T22:56:21+0800","type":"worker_exit","task":"A1","attempt":1,"rc":0,"timed_out":false,"submitted":true,"crashed":false,"duration_s":164,"resume_hops":0,"last_input_tokens":32975}
+{"seq":6,"ts":"2027-01-01T22:56:22+0800","type":"checks","task":"A1","attempt":1,"results":[{"name":"write_scope","ok":true,"summary":"2 changes, all in scope"},{"name":"tools_unchanged","ok":true,"summary":"pipeline tools untouched"},{"name":"check_a1_profile","ok":true,"summary":"monolith_profile ok (15 endpoints)"}]}
+{"seq":7,"ts":"2027-01-01T22:56:23+0800","type":"status","task":"A1","to":"closed"}
+{"seq":8,"ts":"2027-01-01T22:56:23+0800","type":"run_end","outcome":"stopped","stop_after":"A1"}
+{"seq":9,"ts":"2027-01-01T22:56:24+0800","type":"run_resume","stop_after":"A2","eval_profile":"adaptive"}
+{"seq":10,"ts":"2027-01-01T22:56:25+0800","type":"harness"}
+{"seq":11,"ts":"2027-01-01T22:56:25+0800","type":"tool_baseline"}
+{"seq":12,"ts":"2027-01-01T22:56:26+0800","type":"spawn","task":"A2","attempt":1,"worker":"workload-A2-a1","timeout_s":9000.0,"feedback_items":1,"run_dir":"coord/run/A2-a1"}
+{"seq":13,"ts":"2027-01-01T23:15:20+0800","type":"worker_exit","task":"A2","attempt":1,"rc":0,"timed_out":false,"submitted":true,"crashed":false,"duration_s":1134,"resume_hops":0,"last_input_tokens":98042}
+{"seq":14,"ts":"2027-01-01T23:15:21+0800","type":"checks","task":"A2","attempt":1,"results":[{"name":"write_scope","ok":true,"summary":"14 changes, all in scope"},{"name":"tools_unchanged","ok":true,"summary":"pipeline tools untouched"},{"name":"check_a2_workload","ok":true,"summary":"workload_profile ok (14 categories)"}]}
+{"seq":15,"ts":"2027-01-01T23:15:22+0800","type":"status","task":"A2","to":"closed"}
+{"seq":16,"ts":"2027-01-01T23:15:22+0800","type":"run_end","outcome":"stopped","stop_after":"A2"}
+{"seq":17,"ts":"2027-01-02T00:28:50+0800","type":"run_resume","stop_after":"A3","eval_profile":"adaptive"}
+{"seq":18,"ts":"2027-01-02T00:28:51+0800","type":"harness"}
+{"seq":19,"ts":"2027-01-02T00:28:51+0800","type":"tool_baseline"}
+{"seq":20,"ts":"2027-01-02T00:28:53+0800","type":"spawn","task":"A3","attempt":1,"worker":"cdk-engineer-A3-a1","timeout_s":9000.0,"feedback_items":1,"run_dir":"coord/run/A3-a1"}
+{"seq":21,"ts":"2027-01-02T00:50:32+0800","type":"worker_exit","task":"A3","attempt":1,"rc":0,"timed_out":false,"submitted":true,"crashed":false,"duration_s":1298,"resume_hops":0,"last_input_tokens":74589}
+{"seq":22,"ts":"2027-01-02T00:50:36+0800","type":"checks","task":"A3","attempt":1,"results":[{"name":"write_scope","ok":true,"summary":"35 changes, all in scope"},{"name":"tools_unchanged","ok":true,"summary":"pipeline tools untouched"},{"name":"check_a3_baseline","ok":true,"summary":"baseline_spec ok (m7g.large, on-demand)"}]}
+{"seq":23,"ts":"2027-01-02T00:50:36+0800","type":"status","task":"A3","to":"closed"}
+{"seq":24,"ts":"2027-01-02T00:50:37+0800","type":"run_end","outcome":"stopped","stop_after":"A3"}

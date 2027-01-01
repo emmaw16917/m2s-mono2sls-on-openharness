@@ -1,0 +1,7 @@
+# Sanitized MCP request log
+[01/02/27 00:29:06] INFO Processing request of type server.py:733
+ListToolsRequest
+INFO Processing request of type server.py:733
+ListResourcesRequest
+[01/02/27 00:50:26] INFO Processing request of type server.py:733
+CallToolRequest

@@ -1,0 +1,13 @@
+{
+  "public": [
+    "POST /auth/register", "POST /auth/login", "GET /product", "GET /product/<product_id>",
+    "GET /cart", "POST /cart", "PUT /cart/<product_id>", "GET /cart/<product_id>/total"
+  ],
+  "protected": ["POST /cart/migrate", "POST /cart/checkout"],
+  "public_framework_paths": [
+    "/admin/login", "/admin/login/", "/accounts/login", "/accounts/login/", "/login", "/login/",
+    "/accounts/register", "/accounts/register/", "/accounts/signup/", "/register", "/register/",
+    "/accounts/password_reset/", "/accounts/password_reset/done/", "/reset-password", "/reset-password/",
+    "/password-reset", "/password-reset/"
+  ]
+}

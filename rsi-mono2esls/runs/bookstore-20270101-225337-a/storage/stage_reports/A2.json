@@ -1,0 +1,77 @@
+{
+  "task_id": "A2",
+  "stage": "A2",
+  "attempt": 1,
+  "status": "completed",
+  "app_id": "bookstore",
+  "track": "B",
+  "official_tests_accessed": false,
+  "summary": "Built Bookstore's Stage A-generated three-level functional suite, frozen workload, reproducible seed/reset, and concurrent point renderer. The deterministic A2 gate and loopback verification passed; the deployed M-asg golden run remains an A4 requirement.",
+  "outputs": [
+    "storage/workload_profile.json",
+    "tests/functional/run_tests.py",
+    "tests/functional/auth_adapter.py",
+    "tests/functional/envelope_adapter.py",
+    "tests/functional/client.py",
+    "tests/functional/README.md",
+    "seed_data/catalog.py",
+    "seed_data/reset.py",
+    "seed_data/README.md",
+    "loadtest/prepare_point.py",
+    "loadtest/verify_offline.py",
+    "loadtest/README.md",
+    "storage/stage_reports/A2.json"
+  ],
+  "functional": {
+    "source_basis": ["storage/monolith_profile.json", "server.js", "routes/", "middleware/auth.js", "utils/bestsellers.js"],
+    "explicit_endpoints": 15,
+    "access_token_exempt": 3,
+    "protected": 12,
+    "levels": ["L-Core", "L-Sec", "L-Strict"],
+    "report_defaults": "OS temporary directory; caller-relative overrides resolve from cwd",
+    "c4": "Only HTTP is used. Checkout polls GET /api/bestsellers for its exact previously unranked book within T_func (default 60 seconds). A committed order alone is not considered evidence of the background effect."
+  },
+  "workload": {
+    "mix_source": "synthesized_core_flow",
+    "frozen": true,
+    "category_count": 14,
+    "weight_sum": 1.0,
+    "reference_traffic_pattern": "bursty",
+    "signup_login_refresh_weight": 0.02,
+    "outcome_units": ["account operation", "catalog view delivered", "basket mutation", "checkout with rank update"],
+    "catalog_titles": 384,
+    "catalog_categories": 12,
+    "cart_pool_rule": "ceil(target_rps * category_weight * duration_s * 1.2), with optional user lower bound",
+    "history_isolation": "Checkout and canary writes use other buyer identities from fixed-history read traffic. Cart readers do not share keys or tenants with mutable pools.",
+    "canary_count": 1,
+    "canary": {
+      "id": "checkout_cold_bestseller_delta",
+      "kind": "monolith_async",
+      "requires_external_network": false,
+      "rate_rps": 0.1,
+      "poll_target": "GET /api/bestsellers",
+      "baseline": "Prime all titles that measured checkouts can buy, then wait for them to be visible before rendering.",
+      "completion": "An unranked cold title from a distinct prepared buyer must strictly increase the Top-20 list length; consume independent fixtures and cap the number of probes to observed ranking headroom.",
+      "bounded_view_exception": "POST /api/orders returns orderId, which the probe extracts. The async worker changes the existing book's rank entry, not the order. No public per-order or per-book sales/status endpoint exists, so the real effect is observed at the original bounded list rather than substituting synchronous order history."
+    }
+  },
+  "reset": {
+    "native": "Verify mapped DynamoDB layout and tie it to a serving identity before renderer writes; reuse snapshot_reset.fast_purge_dynamodb_tables for mutable tables and remove only A2 dynamic users. Preserve static users and existing catalog rows.",
+    "postgres": "Optional explicit migration adapter with local psql or SSM execution on a private host. The private host supplies the DSN. Benchmark catalog seeding is target-specific.",
+    "http_fallback": "Pure HTTP fixture creation and validation on a preseeded, isolated target. Forced reset requires a configured reset backend because no public API clears shared ranks/orders."
+  },
+  "verification": {
+    "deterministic_gate": "check_a2_workload: PASS (14 categories)",
+    "source_syntax": "Node --check passed for server, the six route modules, and the bestseller worker utility.",
+    "loopback": {
+      "functional_cases_passed": 9,
+      "endpoints_exercised": 15,
+      "endpoint_coverage_pct": 100.0,
+      "scenario_rows": 3699,
+      "distinct_cold_canary_inputs": 11,
+      "observations": "Verified cwd-relative report outputs, exact match to A1 endpoint inventory, valid issued refresh tokens, positive request samples in all categories, pool uniqueness and tenant isolation, full catalog paths, and successful and unsuccessful C4 results with the loopback worker enabled/disabled. Verified OS-temp defaults separately."
+    },
+    "not_run": ["deployed M-asg golden functional suite", "AWS DynamoDB reset", "private PostgreSQL/SSM reset", "in-region load testing"],
+    "a4_next_step": "Use the isolated M-asg table map/CDK outputs and AUTH_DEV_MODE=false. Run GOLDEN preparation plus the default all-level black-box suite on M-asg and freeze only after the real golden gate passes."
+  }
+}

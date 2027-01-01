@@ -1,0 +1,54 @@
+{
+  "app_id": "shopping-cart",
+  "mix_source": "synthesized_core_flow",
+  "mix_citation": "Track B model from app.py (auth, catalog, cart and aggregate routes), models.py and storage/monolith_profile.json. Synthetic, not production telemetry: most traffic browses and reads carts, followed by edits; only 2% hashes credentials. No application search or refresh route. Views and even the long tail use present SKUs. Migration and checkout preserve synchronous response contracts; only the add-to-cart aggregate increment is an eventual-decoupling candidate.",
+  "frozen": true,
+  "reference_traffic_pattern": "bursty",
+  "data_grows_with_load": true,
+  "reset_strategy": "snapshot_restore",
+  "categories": [
+    {"category_id": "register", "endpoints": ["POST /auth/register"], "weight": 0.005, "is_write": true},
+    {"category_id": "login", "endpoints": ["POST /auth/login"], "weight": 0.015},
+    {"category_id": "catalog", "endpoints": ["GET /product"], "weight": 0.07},
+    {"category_id": "product_detail", "endpoints": ["GET /product/<product_id>"], "weight": 0.285},
+    {"category_id": "cart_read", "endpoints": ["GET /cart"], "weight": 0.25},
+    {"category_id": "cart_add", "endpoints": ["POST /cart"], "weight": 0.15, "is_write": true, "is_async": true, "async_kind": "eventual_decouplable", "description": "The source updates the aggregate inline. The public total projection could be updated asynchronously by a variant; this is not a source worker."},
+    {"category_id": "cart_update", "endpoints": ["PUT /cart/<product_id>"], "weight": 0.115, "is_write": true},
+    {"category_id": "cart_migrate", "endpoints": ["POST /cart/migrate"], "weight": 0.025, "is_write": true},
+    {"category_id": "cart_checkout", "endpoints": ["POST /cart/checkout"], "weight": 0.035, "is_write": true},
+    {"category_id": "cart_total", "endpoints": ["GET /cart/<product_id>/total"], "weight": 0.05}
+  ],
+  "business_flows": [
+    {"flow_id": "create_account", "outcome_unit": "account registered", "request_categories": ["register"], "outcomes_per_request_mix": 0.005},
+    {"flow_id": "authenticate", "outcome_unit": "login token issued", "request_categories": ["login"], "outcomes_per_request_mix": 0.015},
+    {"flow_id": "inspect_catalog", "outcome_unit": "catalog or product response", "request_categories": ["catalog", "product_detail"], "outcomes_per_request_mix": 0.355},
+    {"flow_id": "inspect_cart", "outcome_unit": "cart or product aggregate read", "request_categories": ["cart_read", "cart_total"], "outcomes_per_request_mix": 0.30},
+    {"flow_id": "add_cart_line", "outcome_unit": "cart addition reflected in the aggregate", "request_categories": ["cart_add"], "outcomes_per_request_mix": 0.15, "has_async_completion": true, "t_func_override_s": 60},
+    {"flow_id": "update_cart_line", "outcome_unit": "cart quantity edit applied", "request_categories": ["cart_update"], "outcomes_per_request_mix": 0.115},
+    {"flow_id": "migrate_cart", "outcome_unit": "nonempty anonymous cart merged into account", "request_categories": ["cart_migrate"], "outcomes_per_request_mix": 0.025},
+    {"flow_id": "checkout_cart", "outcome_unit": "nonempty authenticated cart checked out", "request_categories": ["cart_checkout"], "outcomes_per_request_mix": 0.035}
+  ],
+  "async_canary_specs": [
+    {
+      "canary_id": "add_visible_in_product_total",
+      "category_id": "cart_add",
+      "description": "Pre-read the cold SKU's total, then add one unit using a new isolated guest cart; poll the same public per-SKU total until it strictly increases. The SKU already exists and is known before the trigger. The monolith effect is inline; the measured edge is eligible for async decoupling in a variant.",
+      "trigger_method": "POST",
+      "trigger_path": "/cart",
+      "trigger_headers": {"Content-Type": "application/json", "Cookie": "cartId={canary_cart}"},
+      "trigger_body": {"productId": "{canary_sku}", "quantity": 1},
+      "poll_method": "GET",
+      "extract_id_path": "productId",
+      "poll_path_template": "/cart/{id}/total",
+      "expect_status": 200,
+      "expect_json_path": "quantity",
+      "expect_numeric_delta": true,
+      "poll_interval_ms": 200,
+      "timeout_s": 60.0,
+      "canary_rps": 0.2,
+      "requires_external_network": false,
+      "async_kind": "eventual_decouplable",
+      "trigger_pool": []
+    }
+  ]
+}

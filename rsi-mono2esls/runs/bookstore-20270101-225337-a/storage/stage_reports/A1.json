@@ -1,0 +1,149 @@
+{
+  "task_id": "A1",
+  "stage": "A1",
+  "attempt": 1,
+  "status": "completed",
+  "app_id": "bookstore",
+  "summary": "Verified the Node.js/Express monolith: 15 explicit HTTP endpoints, native DynamoDB across five tables, stateless JWT, and one in-process post-checkout side effect.",
+  "outputs": [
+    "storage/monolith_profile.json",
+    "storage/stage_reports/A1.json"
+  ],
+  "runtime": {
+    "entrypoint": "node server.js",
+    "configured_port": "PORT (default 3000)",
+    "manifest_node_range": ">=14.0.0",
+    "profile_runtime": "nodejs22.x",
+    "runtime_basis": "Node v22.14.0 was available for syntax checks. The manifest declares a minimum, not a pinned Node version. The application was not started.",
+    "declared_production_dependencies": {
+      "express": "^4.18.2",
+      "cors": "^2.8.5",
+      "body-parser": "^1.20.2",
+      "aws-sdk": "^2.1490.0",
+      "uuid": "^9.0.1",
+      "dotenv": "^16.3.1",
+      "jsonwebtoken": "^9.0.2",
+      "bcryptjs": "^2.4.3"
+    },
+    "declared_dev_dependencies": {
+      "nodemon": "^3.0.1"
+    },
+    "locked_production_versions": {
+      "aws-sdk": "2.1692.0",
+      "bcryptjs": "2.4.3",
+      "body-parser": "1.20.3",
+      "cors": "2.8.5",
+      "dotenv": "16.6.1",
+      "express": "4.21.2",
+      "jsonwebtoken": "9.0.2",
+      "uuid": "9.0.1"
+    },
+    "lock_only_direct_dependencies": [
+      "@acuris/aws-es-connection",
+      "@elastic/elasticsearch",
+      "gremlin",
+      "redis"
+    ],
+    "lock_note": "package-lock.json describes an older root dependency set. The lock-only packages were not found in the application imports and were not treated as runtime services.",
+    "arm64_basis": "No architecture-specific production dependency or heavy OS binary was identified in the active source and manifest. ARM64 compatibility is a static assessment, not an execution result."
+  },
+  "api": {
+    "explicit_endpoint_count": 15,
+    "access_token_required_count": 12,
+    "access_token_exempt_paths": [
+      "/api/auth/register",
+      "/api/auth/login",
+      "/api/auth/refresh"
+    ],
+    "refresh_contract": "The refresh endpoint requires a valid JWT refresh token in the JSON body but does not run access-token middleware. Do not put it behind an access-token authorizer.",
+    "auth_scope": "auth_required refers to access-token middleware with AUTH_DEV_MODE disabled. Explicit development mode relaxes the access-token requirement; keep it disabled in production. Configure both JWT secrets for production.",
+    "implicit_methods": "Express handles HEAD for GET routes and the global cors middleware handles OPTIONS preflight. Neither is an extra explicit business route.",
+    "health_route": "No dedicated health endpoint is registered.",
+    "request_size_basis": "bodyParser.json() and bodyParser.urlencoded() use their default 100 KiB body limit (about 0.1 MiB); query strings and headers are separate.",
+    "response_size_basis": "Planning estimates for normal JSON responses, not enforced maxima. List and search handlers return at most one DynamoDB Query/Scan page (1 MiB of evaluated DynamoDB data before JSON serialization); 2 MiB allows for ordinary JSON formatting and search wrappers. Single-item and small-command responses use smaller estimates.",
+    "duration_basis": "Static planning estimates (5 s generally, 10 s for checkout due to a put and parallel cart deletes). No application deadline was found; SDK retries and request cardinality can affect latency. The estimates were not load-tested."
+  },
+  "database": {
+    "client": "AWS SDK for JavaScript v2 DynamoDB DocumentClient",
+    "api_version_basis": "2012-08-10 is the DynamoDB service API version, not an engine release or the SDK version.",
+    "table_names_by_environment_variable": {
+      "BOOKS_TABLE": "Bookstore-Books",
+      "CART_TABLE": "Bookstore-Cart",
+      "ORDERS_TABLE": "Bookstore-Orders",
+      "USERS_TABLE": "Bookstore-Users",
+      "BESTSELLERS_TABLE": "Bookstore-Bestsellers"
+    },
+    "table_keys": {
+      "Bookstore-Books": {
+        "partition_key": "id",
+        "gsi": {
+          "category-index": "category"
+        }
+      },
+      "Bookstore-Cart": {
+        "partition_key": "customerId",
+        "sort_key": "bookId"
+      },
+      "Bookstore-Orders": {
+        "partition_key": "customerId",
+        "sort_key": "orderId"
+      },
+      "Bookstore-Users": {
+        "partition_key": "userId",
+        "gsi": {
+          "email-index": "email"
+        }
+      },
+      "Bookstore-Bestsellers": {
+        "partition_key": "bookId"
+      }
+    },
+    "checkout_semantics": "The order put and per-item cart deletes are awaited but are separate DynamoDB writes, not a cross-table transaction. Afterwards, checkout starts a best-effort, unawaited bestseller update and returns the order ID. Bestseller updates issue sequential per-book ADDs to salesCount, and failures do not fail checkout.",
+    "async_migration_note": "The AST pre-scan did not flag the unawaited Promise chain; confirmed in routes/orders.js and utils/bestsellers.js. A request-scoped serverless runtime cannot be assumed to finish this work after the response.",
+    "initialization": "scripts/init-db.js is an operator-invoked table creation and seed script, not a worker or runtime trigger."
+  },
+  "resources": {
+    "cpu_assessment": "Mostly DynamoDB I/O. Registration/login have bcryptjs CPU work and catalog/search/bestsellers perform in-process scan-result processing; recheck under workload.",
+    "source_only_unpacked_mb": 0.11,
+    "dependency_inclusive_unpacked_mb": null,
+    "bundle_basis": "The AST scanner measured 0.11 MB for 16 source/manifest files. The profile value is source-only, not deployment package size; measure again after dependency resolution (particularly aws-sdk v2).",
+    "max_tmp_basis": "No temporary-file use in the serving path was identified (0 MiB of application-managed temporary storage).",
+    "official_min_memory_gb": null,
+    "measured_idle_memory_gb": null,
+    "init_startup_s": null,
+    "missing_measurement_basis": "No minimum-memory documentation was found in the supplied tree. Dependencies were not installed and there was no startup/RSS measurement. Those three fields are left out of the JSON profile, whose model defaults (1.0 GB, 0.5 GB and 2.0 s) are placeholders only."
+  },
+  "verification": {
+    "ast_pre_scan": {
+      "ok": true,
+      "scanned_files": 16,
+      "discovered_routes": 15
+    },
+    "reviewed_sources": [
+      "server.js",
+      "config.js",
+      "package.json",
+      "package-lock.json",
+      "middleware/auth.js",
+      "routes/auth.js",
+      "routes/books.js",
+      "routes/cart.js",
+      "routes/orders.js",
+      "routes/bestsellers.js",
+      "routes/search.js",
+      "utils/dynamodb.js",
+      "utils/bestsellers.js",
+      "utils/jwt.js",
+      "utils/password.js",
+      "scripts/init-db.js"
+    ],
+    "node_syntax_check": {
+      "node": "v22.14.0",
+      "files_passed": 14,
+      "files_checked": 14
+    },
+    "route_and_auth_source_parity": "15/15",
+    "profile_validation": "Installed MonolithProfile Pydantic model (strict) and its Draft 2020-12 JSON Schema.",
+    "scope": "Offline analysis only. No application startup, live AWS, dependency installation, or external test suite was used."
+  }
+}

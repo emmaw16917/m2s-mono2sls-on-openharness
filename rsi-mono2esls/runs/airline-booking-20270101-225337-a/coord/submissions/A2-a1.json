@@ -1,0 +1,9 @@
+{
+  "task": "A2",
+  "attempt": 1,
+  "role": "rsi-workload",
+  "variant": "",
+  "status": "done",
+  "time": "2027-01-01T23:13:58+0800",
+  "summary": "完成 Stage A 生成的 Track B 功能契约、冻结请求混合比、可复现快照及点前渲染；A2 确定性门禁及离线预检通过。真实 M-asg 黄金验证留待 A4。"
+}

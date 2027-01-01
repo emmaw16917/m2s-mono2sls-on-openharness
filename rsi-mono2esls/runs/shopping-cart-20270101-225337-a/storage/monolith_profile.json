@@ -1,0 +1,138 @@
+{
+  "app_id": "shopping-cart",
+  "language": "python",
+  "runtime_version": "python3.12",
+  "framework": "flask",
+  "arm64_compatible": true,
+  "cpu_intensive": false,
+  "official_min_memory_gb": 1.0,
+  "measured_idle_memory_gb": 0.15,
+  "init_startup_s": 2.0,
+  "unpacked_bundle_mb": 0.036,
+  "max_tmp_mb": 0.0,
+  "heavy_os_binaries": [],
+  "in_process_state": [],
+  "auth_mechanism": "stateless_jwt",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/auth/register",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/product",
+      "max_req_payload_mb": 0.0,
+      "max_resp_payload_mb": 5.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 60.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/product/<product_id>",
+      "max_req_payload_mb": 0.0,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/cart",
+      "max_req_payload_mb": 0.0,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/cart",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 10.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "PUT",
+      "path": "/cart/<product_id>",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 10.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/cart/migrate",
+      "max_req_payload_mb": 0.0,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 60.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/cart/checkout",
+      "max_req_payload_mb": 0.0,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 60.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/cart/<product_id>/total",
+      "max_req_payload_mb": 0.0,
+      "max_resp_payload_mb": 0.01,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    }
+  ],
+  "database": {
+    "engine_family": "dynamodb",
+    "engine_version": "managed",
+    "extensions": [],
+    "uses_stored_procs_or_triggers": false,
+    "cross_table_transactions": [],
+    "tables": [
+      "shopping-cart-monolith"
+    ]
+  }
+}

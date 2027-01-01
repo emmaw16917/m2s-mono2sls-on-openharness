@@ -1,0 +1,21 @@
+{
+  "task_id": "A3",
+  "app_id": "bookstore",
+  "region": "us-east-1",
+  "health_path": "/health",
+  "baseline_spec": "storage/baseline_spec.json",
+  "handoff": "baseline_infra/HANDOFF.md",
+  "cdk_project": "baseline_infra",
+  "cdk_compliance": "baseline_infra/cdk_compliance.json",
+  "bundle_source": "baseline_infra/bundle_src",
+  "bundle_uploader": "baseline_infra/scripts/upload_bundle.py",
+  "catalog_seed": "baseline_infra/scripts/seed_catalog.py",
+  "local_checks_passed": [
+    "Strict BaselineSpec schema and CDK context agreement",
+    "Five on-demand table definitions and both GSI schemas match native A2 contract",
+    "16-file archive matched monolith inputs and deployment-only overlay byte for byte",
+    "Node/Python syntax and mocked entrypoint liveness/fail-closed behavior"
+  ],
+  "run_tag": "bookstore-20270101-225337-a",
+  "record": "Pre-deployment handoff only. See a3_verify_all.json for subsequent checks."
+}

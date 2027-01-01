@@ -1,0 +1,46 @@
+{
+  "source_commit": "8b4fde84b69d5b6cb2b55e9244c24da61d8213a7",
+  "model": "gpt-6.2-sol",
+  "reasoning_effort": "xhigh",
+  "mode": "benchmark",
+  "stages": [
+    {
+      "stage": "A1",
+      "attempt": 1,
+      "started": "2027-01-01T22:53:37+0800",
+      "worker_wall_s": 142,
+      "checks": [
+        "write_scope",
+        "tools_unchanged",
+        "check_a1_profile"
+      ],
+      "calls": 11,
+      "input_tokens": 237297,
+      "cached_input_tokens": 194485,
+      "output_tokens": 9447,
+      "reasoning_in_output": 4614,
+      "stream_events": 32,
+      "tool_calls": 10,
+      "tool_errors": 0
+    },
+    {
+      "stage": "A2",
+      "attempt": 1,
+      "started": "2027-01-01T22:56:04+0800",
+      "worker_wall_s": 1725,
+      "checks": [
+        "write_scope",
+        "tools_unchanged",
+        "check_a2_workload"
+      ],
+      "calls": 85,
+      "input_tokens": 5493875,
+      "cached_input_tokens": 5060154,
+      "output_tokens": 134003,
+      "reasoning_in_output": 99332,
+      "stream_events": 280,
+      "tool_calls": 97,
+      "tool_errors": 1
+    }
+  ]
+}

@@ -1,0 +1,448 @@
+{
+  "total_endpoints": 15,
+  "covered_endpoints": 15,
+  "coverage_pct": 100.0,
+  "full_passing_coverage": true,
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "auth_required": false,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_auth_roundtrip",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_catalog",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_auth_errors",
+          "level": "L-Strict",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        },
+        {
+          "test": "strict_rank_shape",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "auth_required": false,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_auth_roundtrip",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "strict_auth_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "auth_required": false,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_auth_roundtrip",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "strict_auth_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_auth_roundtrip",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_auth_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/books",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_catalog",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/books/:id",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_catalog",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/cart",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/cart/:bookId",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/cart",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/cart",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/cart",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_cart_crud",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/orders",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/orders",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/bestsellers",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_checkout_and_async_ranking",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "sec_owner_isolation",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        },
+        {
+          "test": "strict_rank_shape",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/search",
+      "auth_required": true,
+      "covered": true,
+      "passing": true,
+      "tests": [
+        {
+          "test": "core_catalog",
+          "level": "L-Core",
+          "passed": true
+        },
+        {
+          "test": "sec_auth_boundary",
+          "level": "L-Sec",
+          "passed": true
+        },
+        {
+          "test": "strict_resource_errors",
+          "level": "L-Strict",
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

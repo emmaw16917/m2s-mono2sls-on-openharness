@@ -1,0 +1,9 @@
+{
+  "task": "A1",
+  "attempt": 1,
+  "role": "rsi-analyzer",
+  "variant": "",
+  "status": "done",
+  "time": "2027-01-01T22:56:01+0800",
+  "summary": "完成单体静态画像：Python/Flask，18 条显式 HTTP 业务路由（9 条受保护、9 条公开），原生 DynamoDB 共 4 张表。画像通过严格 MonolithProfile 校验及源码对照。"
+}

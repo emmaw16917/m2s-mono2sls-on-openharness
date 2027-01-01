@@ -1,0 +1,16 @@
+# Open-loop Bookstore points
+
+Run against an isolated, seeded benchmark target:
+
+```powershell
+python loadtest/prepare_point.py --base-url $env:BASE_URL --label L2 --target-rps 30 --duration 120
+python loadtest/verify_offline.py
+```
+
+`render_for_point(base_url, label, target_rps, duration_s, ...)` returns `(scenarios, canary_specs)` and writes arrays to `scenarios_<label>.json` and `canary_specs_<label>.json` (default `loadtest/rendered/`). Use `--out-dir` for an isolated output directory. File names for bearer/password handoff are scoped by target; don't reuse artifacts from a prior point. `--auth-mode` / `--envelope-mode` match the functional runner. Use `RSI_FIXTURE_API_KEYS_JSON` for pre-provisioned per-role keys on alternate API-key targets.
+
+- Frozen traffic uses 14 categories covering all 15 explicit routes; signup + login + refresh total 2%. Every refresh uses a real token obtained at the point boundary. Signup uses the pipeline's per-request `{{uuid}}` / `{{seq}}` variables. The catalog working set spans all available book IDs, categories, authors, topics, and exact title terms. Low request counts naturally sample fewer entries.
+- Cart mutation keys never overlap across add/update/remove/read roles. `--pool-size` is an optional minimum, not a cap: per-cart-category rows are at least `ceil(target_rps * weight * duration_s * 1.2)`. Native writes use concurrent batches; HTTP fallback uses concurrent fixture creation. Measured history readers have one stable order each; checkout traffic writes to separate accounts and cannot inflate those response bodies. Buy-now orders generate their own unique IDs and are not destructive replays of a static order.
+- Unknown table layouts can use HTTP for fixture construction against a preseeded target (e.g. `--skip-reset` after an independently managed reset). If `RSI_FORCE_RESET=1`, preparation requires a valid reset backend and never silently continues with dirty global state. Bookstore has no public catalog-write, global order-clear, or rank-reset API; use native reset or the configured PostgreSQL/SSM adapter for repeatable runs. See `seed_data/README.md`.
+- Checkout responds with `orderId`, but its **async** write affects a pre-existing book's sales entry. No API exposes that count or the side effect by order ID; polling order history by returned ID would only prove the synchronous order write. The public `GET /api/bestsellers` Top-20 is therefore the intentional bounded-view exception. Point preparation first waits until every main-load checkout title is already ranked. Canary checkouts each use a new cold title outside the main set and a distinct buyer/cart. Only those can grow the public list length. Each probe pre-reads its baseline, extracts the returned `orderId`, and polls for a strictly higher length at 0.1 rps, with the pool capped by confirmed spare slots. Keep one spare slot for functional smoke where possible. Do not run two points/canary streams against the same target concurrently.
+- `verify_offline.py` uses a disposable loopback fixture service and the actual local pipeline canary consumer. It verifies output scope, endpoint set, schema/checker, weights, sizing, complete catalog coverage, actual issued token use, and async failure detection. It does not claim monolith, DynamoDB, SSM, or cloud measurements.

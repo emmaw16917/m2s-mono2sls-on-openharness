@@ -1,0 +1,68 @@
+{
+  "task_id": "A1",
+  "stage": "A1",
+  "attempt": 1,
+  "app_id": "airline-booking",
+  "status": "completed",
+  "summary": "完成单体静态画像：Python/Flask，18 条显式 HTTP 业务路由（9 条受保护、9 条公开），原生 DynamoDB 共 4 张表。画像通过严格 MonolithProfile 校验及源码对照。",
+  "artifacts": ["storage/monolith_profile.json", "storage/stage_reports/A1.json"],
+  "analysis_scope": {
+    "method": "V11 AST 预扫，定向源码复核，离线解析与 schema 校验",
+    "sources": ["app.py", "run.py", "requirements.txt", "config.py", "data/storage.py", "init_dynamodb_tables.py", "services/auth.py", "services/catalog.py", "services/booking.py", "services/payment.py", "services/loyalty.py"],
+    "application_started": false,
+    "external_tests_accessed": false,
+    "network_or_cloud_accessed": false
+  },
+  "findings": {
+    "runtime": {
+      "framework": "Flask 3.0.0",
+      "entrypoint": "app:app",
+      "source_dev_port": 5000,
+      "dependencies": {"Flask": "3.0.0", "Werkzeug": "3.0.1", "PyJWT": "2.8.0", "requests": "2.31.0", "Flask-CORS": "4.0.0", "boto3": "1.34.0", "python-dotenv": "1.0.0", "stripe": "7.8.0"},
+      "runtime_version_basis": "仓库未固定 Python 次版本；选择宿主 Python 3.12 系列，13 个 Python 源文件已用 3.12 语法解析。未验证运行态依赖安装。",
+      "arm64_basis": "未发现架构特定代码、重型 OS 二进制或重型原生依赖；Arm64 为静态兼容性判断，未部署实测。"
+    },
+    "api": {
+      "explicit_routes": 18,
+      "protected_routes": 9,
+      "public_routes": 9,
+      "auth": "Bearer JWT (HS256)；受保护路由逐请求从 DynamoDB 读取当前用户，按装饰器检查登录、所有权或管理员身份；没有服务器端会话。预扫的 API key 线索来自 Stripe 出站认证，不是入站认证。",
+      "route_coverage": "保留 Flask 源码路由模板和显式方法；不将框架自动生成的 HEAD/OPTIONS 或未配套静态资产的默认 static 规则计为业务端点。无显式根路由、健康检查或 /api 文档路由。",
+      "limits": "载荷和最大时长字段是规划估计，不是实测或代码硬上限。max_req_payload_mb=0 表示业务处理器不消费请求体。航班搜索、客户订单列表和管理员用户列表汇总 DynamoDB 多页扫描结果；数据增大时可超出响应估计。AWS SDK 重试或 Stripe 网络等待也可超出时长估计。"
+    },
+    "database": {
+      "engine": "dynamodb",
+      "version_basis": "2012-08-10 是本地 botocore 的 DynamoDB 服务 API 版本，不是数据库部署版本。",
+      "default_stage": "dev",
+      "tables": [
+        {"env": "FLIGHT_TABLE_NAME", "default": "Airline-Flight-dev", "partition_key": "id", "key_type": "S"},
+        {"env": "BOOKING_TABLE_NAME", "default": "Airline-Booking-dev", "partition_key": "id", "key_type": "S", "gsi": {"name": "customer-index", "partition_key": "customer"}},
+        {"env": "LOYALTY_TABLE_NAME", "default": "Airline-Loyalty-dev", "partition_key": "id", "key_type": "S", "gsi": {"name": "customer-flag-index", "partition_key": "customerId", "sort_key": "flag"}},
+        {"env": "USERS_TABLE_NAME", "default": "Airline-Users-dev", "partition_key": "sub", "key_type": "S"}
+      ],
+      "access_and_atomicity": "初始化脚本定义按需计费和两项 GSI，当前应用的航班搜索、客户订单、积分和用户列表/邮箱查找仍走分页扫描。未发现存储过程、触发器或 DynamoDB 跨表事务。机位更新使用单项条件写入；预订流程跨航班、订单、支付和积分，按顺序同步执行并调用补偿逻辑，不具有跨表原子性。"
+    },
+    "state_and_background": {
+      "payment_state": "支付与退款记录保存在进程内字典。模拟模式依赖这些字典；启用 Stripe 时支付查询仍优先读本地缓存，缓存未命中才可能向 Stripe 查询。扩副本或重启时不能假定这些状态共享。",
+      "jwt_configuration": "应为所有副本显式配置同一个 JWT_SECRET_KEY；未配置时每个进程各自生成密钥。",
+      "startup_effects": "导入模块时构建 DynamoDB 客户端、检查并在适用时写入样例航班及开发用默认用户；启动延迟会受凭证获取、表状态和网络影响。",
+      "background": "未发现常驻后台任务、队列、定时器、异步请求处理或流式 API。预订、补偿、积分和模拟通知均在 HTTP 请求链路内执行。未发现业务数据落本地文件。"
+    },
+    "resources": {
+      "cpu_intensive": false,
+      "cpu_basis": "主要为 DynamoDB 与可选 Stripe I/O；分页扫描及集合序列化可能随数据规模扩大。",
+      "source_bytes": 78571,
+      "unpacked_bundle_basis": "0.075 MB（按 MiB 取近似值）为 15 个源码/配置文件统计，不含第三方包或 Python 运行时；不是部署解包测量值。",
+      "memory_and_startup_basis": "未找到项目官方最低内存要求；official_min_memory_gb=1.0、measured_idle_memory_gb=0.5、init_startup_s=2.0 均为 schema 默认占位。宿主无 Flask/Flask-CORS，未安装依赖且没有启动应用；空闲内存和冷启动留待后续实测。",
+      "max_tmp_basis": "0.0 表示静态分析未发现应用显式写入临时工作目录，不是运行时占用实测。"
+    }
+  },
+  "validation": {
+    "monolith_profile_schema": "passed: MonolithProfile.model_validate_json(strict=True)",
+    "artifact_encoding": "UTF-8 without BOM",
+    "route_and_auth_parity": "passed: 18 routes matched from app.py decorators (9 protected, 9 public)",
+    "dynamodb_parity": "passed: matched four default table names from data/storage.py, verified SDK API version offline, and found no transactional client calls",
+    "runtime_tests": "not run; offline static scope",
+    "dispatcher_gate": "check_a1_profile pending submission"
+  }
+}

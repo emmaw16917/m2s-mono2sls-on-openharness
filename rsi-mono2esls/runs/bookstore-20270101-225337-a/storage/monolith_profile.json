@@ -1,0 +1,196 @@
+{
+  "app_id": "bookstore",
+  "language": "nodejs",
+  "runtime_version": "nodejs22.x",
+  "framework": "express",
+  "arm64_compatible": true,
+  "cpu_intensive": false,
+  "unpacked_bundle_mb": 0.11,
+  "max_tmp_mb": 0.0,
+  "heavy_os_binaries": [],
+  "in_process_state": [
+    "POST /api/orders keeps bestsellers counter updates in an unawaited in-process Promise chain; there is no durable queue."
+  ],
+  "auth_mechanism": "stateless_jwt",
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/auth/register",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/refresh",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": false,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/books",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/books/:id",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/cart/:bookId",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.1,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "PUT",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.1,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/cart",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.1,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/orders",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/orders",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.1,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 10.0,
+      "out_of_band_ops": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/bestsellers",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 0.5,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/search",
+      "max_req_payload_mb": 0.1,
+      "max_resp_payload_mb": 2.0,
+      "streaming": false,
+      "protocol": "http",
+      "auth_required": true,
+      "estimated_max_duration_s": 5.0,
+      "out_of_band_ops": false
+    }
+  ],
+  "database": {
+    "engine_family": "dynamodb",
+    "engine_version": "2012-08-10",
+    "extensions": [],
+    "uses_stored_procs_or_triggers": false,
+    "cross_table_transactions": [],
+    "tables": [
+      "Bookstore-Books",
+      "Bookstore-Cart",
+      "Bookstore-Orders",
+      "Bookstore-Users",
+      "Bookstore-Bestsellers"
+    ]
+  }
+}

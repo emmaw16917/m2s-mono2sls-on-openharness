@@ -1,0 +1,23 @@
+# Local run state and generated credentials
+.env*
+**/node_modules/
+**/__pycache__/
+*.sqlite*
+*.db
+*.zip
+*.pem
+*.key
+.openharness/
+.aws/
+coord/beads/
+coord/shadow.git/
+coord/run/*/mcp.json
+coord/run/*/settings.json
+coord/run/*/prompt.md
+seed_data/*keys*.json
+seed_data/*state*.json
+loadtest/rendered/
+baseline_infra/cdk.out/
+baseline_infra/cdk.context.json
+baseline_infra/*outputs*.json
+baseline_infra/bundle_src/

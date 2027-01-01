@@ -1,0 +1,9 @@
+{
+  "task": "A2",
+  "attempt": 1,
+  "role": "rsi-workload",
+  "variant": "",
+  "status": "done",
+  "time": "2027-01-01T23:24:42+0800",
+  "summary": "完成 Stage A 生成的 shopping-cart Track B 黑盒契约、冻结负载、点前夹具及种子重置；离线门禁通过，真实 M-asg 黄金验证留待 A4。"
+}

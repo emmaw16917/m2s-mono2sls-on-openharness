@@ -1,0 +1,4 @@
+# Sanitized dispatcher log
+A1: started analyzer-A1-a1 (pid omitted)
+A1: attempt 1 passed
+run stopped; report in coord/report.md

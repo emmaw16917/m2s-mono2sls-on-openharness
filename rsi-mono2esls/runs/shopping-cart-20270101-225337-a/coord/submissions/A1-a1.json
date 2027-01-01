@@ -1,0 +1,9 @@
+{
+  "task": "A1",
+  "attempt": 1,
+  "role": "rsi-analyzer",
+  "variant": "",
+  "status": "done",
+  "time": "2027-01-01T22:55:55+0800",
+  "summary": "完成 shopping-cart 单体静态预扫与源码复核：Python / Flask，10 条显式 HTTP API（2 条强制 JWT），原生 DynamoDB 单表。"
+}

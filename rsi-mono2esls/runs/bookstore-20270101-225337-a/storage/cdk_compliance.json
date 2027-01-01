@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "violations": [],
+  "templates": 1,
+  "resources": 22,
+  "scaling_mode": "q1_6_locked_70pct"
+}

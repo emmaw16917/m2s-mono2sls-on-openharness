@@ -1,0 +1,56 @@
+{
+  "app_id": "airline-booking",
+  "mix_source": "synthesized_core_flow",
+  "mix_citation": "Track B: app.py route decorators and services/{catalog,booking,payment,loyalty,auth}.py; data/storage.py. Journey-led synthetic engineering mix (not observed traffic): browse and compare dominate, some visits proceed to checkout; servicing, rewards, payment callbacks and identity are smaller. All 18 application routes are represented.",
+  "frozen": true,
+  "reference_traffic_pattern": "bursty",
+  "data_grows_with_load": true,
+  "reset_strategy": "snapshot_restore",
+  "categories": [
+    {"category_id":"flight_search","weight":0.24,"description":"Search schedules across route pairs and dates","endpoints":["GET /flights/search"],"avg_payload_kb":0.2},
+    {"category_id":"flight_detail","weight":0.15,"endpoints":["GET /flights/<flight_id>"],"avg_payload_kb":0.1},
+    {"category_id":"seat_inventory","weight":0.05,"is_write":true,"description":"Equal reserve/release on distinct inventories","endpoints":["POST /flights/<flight_id>/reserve","POST /flights/<flight_id>/release"],"avg_payload_kb":0.1},
+    {"category_id":"booking_create","weight":0.18,"is_write":true,"is_async":true,"async_kind":"eventual_decouplable","description":"Checkout and its durable booking and optional point accrual effects; synchronous on M-asg","endpoints":["POST /bookings"],"avg_payload_kb":0.3},
+    {"category_id":"booking_detail","weight":0.12,"endpoints":["GET /bookings/<booking_id>"],"avg_payload_kb":0.1},
+    {"category_id":"booking_confirm","weight":0.025,"is_write":true,"endpoints":["POST /bookings/<booking_id>/confirm"],"avg_payload_kb":0.1},
+    {"category_id":"booking_cancel","weight":0.04,"is_write":true,"endpoints":["POST /bookings/<booking_id>/cancel"],"avg_payload_kb":0.1},
+    {"category_id":"booking_history","weight":0.055,"endpoints":["GET /customers/<customer_id>/bookings"],"avg_payload_kb":0.1},
+    {"category_id":"loyalty_read","weight":0.065,"endpoints":["GET /loyalty/<customer_id>"],"avg_payload_kb":0.1},
+    {"category_id":"loyalty_award","weight":0.012,"is_write":true,"critical_path":false,"endpoints":["POST /loyalty/<customer_id>/points"],"avg_payload_kb":0.1},
+    {"category_id":"payment_write","weight":0.035,"is_write":true,"description":"Separate capture and refund fixtures, simulated gateway","endpoints":["POST /payments/collect","POST /payments/refund"],"avg_payload_kb":0.1},
+    {"category_id":"payment_detail","weight":0.02,"description":"Read a warmed simulated charge; baseline payment cache is process-local","endpoints":["GET /payments/<charge_id>"],"avg_payload_kb":0.1},
+    {"category_id":"auth_identity","weight":0.005,"is_write":true,"description":"Real login, verified current user, and new registration: 40/40/20; no refresh endpoint exists","endpoints":["POST /auth/login","GET /auth/me","POST /auth/register"],"avg_payload_kb":0.2},
+    {"category_id":"admin_users","weight":0.003,"critical_path":false,"endpoints":["GET /auth/users"],"avg_payload_kb":0.1}
+  ],
+  "business_flows": [
+    {"flow_id":"checkout","outcome_unit":"confirmed booking with accrued points","request_categories":["flight_search","flight_detail","seat_inventory","booking_create","booking_detail","auth_identity"],"outcomes_per_request_mix":0.18,"has_async_completion":true,"t_func_override_s":60},
+    {"flow_id":"booking_service","outcome_unit":"serviced booking (confirmed or cancelled)","request_categories":["booking_confirm","booking_cancel","booking_history"],"outcomes_per_request_mix":0.065},
+    {"flow_id":"loyalty","outcome_unit":"loyalty award accepted","request_categories":["loyalty_read","loyalty_award"],"outcomes_per_request_mix":0.012},
+    {"flow_id":"payment","outcome_unit":"payment capture or refund acknowledged","request_categories":["payment_write","payment_detail"],"outcomes_per_request_mix":0.035},
+    {"flow_id":"user_administration","outcome_unit":"user directory retrieved","request_categories":["admin_users"],"outcomes_per_request_mix":0.003}
+  ],
+  "async_canary_specs": [
+    {
+      "canary_id":"created_booking_visible",
+      "category_id":"booking_create",
+      "description":"Create a fresh booking and observe its durable CONFIRMED record through the existing authenticated read API.",
+      "trigger_method":"POST","trigger_path":"/bookings",
+      "trigger_body":{"outboundFlightId":"{flight_id}","chargeId":"{charge_id}"},
+      "extract_id_path":"bookingId","poll_method":"GET","poll_path_template":"/bookings/{id}",
+      "expect_status":200,"expect_json_path":"status","expect_json_equals":"CONFIRMED",
+      "poll_interval_ms":150,"timeout_s":60,"canary_rps":0.25,"trigger_pool":[],
+      "requires_external_network":false,"async_kind":"eventual_decouplable"
+    },
+    {
+      "canary_id":"booking_points_accrued",
+      "category_id":"booking_create",
+      "description":"One isolated buyer per trigger. Pre-poll actual points, create one booking, and observe a strictly positive delta on that buyer's existing loyalty view.",
+      "trigger_method":"POST","trigger_path":"/bookings",
+      "trigger_body":{"outboundFlightId":"{flight_id}","chargeId":"{charge_id}"},
+      "poll_method":"GET","poll_path_template":"/loyalty/{buyer}",
+      "expect_status":200,"expect_json_path":"points","expect_numeric_delta":true,
+      "poll_interval_ms":150,"timeout_s":60,"canary_rps":0.2,"trigger_pool":[],
+      "requires_external_network":false,"async_kind":"eventual_decouplable"
+    }
+  ]
+}

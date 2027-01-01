@@ -1,0 +1,52 @@
+{
+  "app_id": "bookstore",
+  "mix_source": "synthesized_core_flow",
+  "mix_citation": "Track B; storage/monolith_profile.json, server.js, routes/{auth,books,search,cart,orders,bestsellers}.js, utils/bestsellers.js. Synthetic browse-to-checkout funnel, not production trace data; signup + bcrypt login + refresh account for 2%.",
+  "frozen": true,
+  "reference_traffic_pattern": "bursty",
+  "data_grows_with_load": true,
+  "reset_strategy": "cleanup_hook",
+  "categories": [
+    {"category_id":"auth_signup","weight":0.002,"endpoints":["POST /api/auth/register"],"description":"Occasional new account with dynamically unique email","is_write":true,"avg_payload_kb":0.15},
+    {"category_id":"auth_login","weight":0.010,"endpoints":["POST /api/auth/login"],"description":"Password login of an existing buyer","avg_payload_kb":0.12},
+    {"category_id":"auth_refresh","weight":0.008,"endpoints":["POST /api/auth/refresh"],"description":"Live refresh token issued immediately before each point","avg_payload_kb":0.28},
+    {"category_id":"account_read","weight":0.030,"endpoints":["GET /api/auth/me"],"avg_payload_kb":0.25},
+    {"category_id":"catalog_browse","weight":0.165,"endpoints":["GET /api/books"],"description":"All-books and category-index browse","avg_payload_kb":0.4},
+    {"category_id":"catalog_detail","weight":0.210,"endpoints":["GET /api/books/:id"],"description":"Full seeded catalog plus a popularity skew","avg_payload_kb":0.3},
+    {"category_id":"catalog_search","weight":0.165,"endpoints":["GET /api/search"],"description":"Categories, authors, broad topics and exact long-tail terms","avg_payload_kb":0.3},
+    {"category_id":"bestseller_browse","weight":0.060,"endpoints":["GET /api/bestsellers"],"avg_payload_kb":0.25},
+    {"category_id":"cart_read","weight":0.110,"endpoints":["GET /api/cart","GET /api/cart/:bookId"],"description":"Small pre-filled, read-only buyer carts","avg_payload_kb":0.3},
+    {"category_id":"cart_add","weight":0.090,"endpoints":["POST /api/cart"],"is_write":true,"avg_payload_kb":0.14},
+    {"category_id":"cart_update","weight":0.035,"endpoints":["PUT /api/cart"],"is_write":true,"avg_payload_kb":0.11},
+    {"category_id":"cart_remove","weight":0.025,"endpoints":["DELETE /api/cart"],"is_write":true,"avg_payload_kb":0.08},
+    {"category_id":"checkout","weight":0.065,"endpoints":["POST /api/orders"],"is_write":true,"is_async":true,"async_kind":"monolith_async","description":"New orders with internal background bestseller updates","avg_payload_kb":0.2},
+    {"category_id":"order_history","weight":0.025,"endpoints":["GET /api/orders"],"description":"Fixed nonempty history of a buyer excluded from measured writes","avg_payload_kb":0.35}
+  ],
+  "business_flows": [
+    {"flow_id":"account","outcome_unit":"successful account registration, login or token renewal","request_categories":["auth_signup","auth_login","auth_refresh","account_read"],"outcomes_per_request_mix":0.020},
+    {"flow_id":"discovery","outcome_unit":"catalog or bestseller detail/view delivered","request_categories":["catalog_browse","catalog_detail","catalog_search","bestseller_browse"],"outcomes_per_request_mix":0.600},
+    {"flow_id":"basket","outcome_unit":"confirmed basket mutation","request_categories":["cart_read","cart_add","cart_update","cart_remove"],"outcomes_per_request_mix":0.150},
+    {"flow_id":"purchase","outcome_unit":"checkout committed with its bestseller side effect applied","request_categories":["checkout","order_history"],"outcomes_per_request_mix":0.065,"has_async_completion":true,"t_func_override_s":60.0}
+  ],
+  "async_canary_specs": [
+    {
+      "canary_id":"checkout_cold_bestseller_delta",
+      "category_id":"checkout",
+      "description":"Checkout returns an orderId, but the worker updates pre-existing books' sales ranks, not the order. There is no public per-order or per-book sales counter. Poll the real bounded ranking: prime all main-load checkout titles first, then consume one distinct previously unranked cold title per probe. A strict Top-20 length increase proves a new title was published while the main load can only change the existing titles' counts. Render caps the trigger pool to confirmed spare capacity.",
+      "trigger_method":"POST",
+      "trigger_path":"/api/orders",
+      "trigger_body":{"books":[{"bookId":"{canary_book_id}","quantity":1,"price":"{canary_price}"}]},
+      "extract_id_path":"orderId",
+      "poll_method":"GET",
+      "poll_path_template":"/api/bestsellers",
+      "expect_status":200,
+      "expect_numeric_delta":true,
+      "poll_interval_ms":400,
+      "timeout_s":7.0,
+      "canary_rps":0.1,
+      "bounded_view_capacity":20,
+      "requires_external_network":false,
+      "async_kind":"monolith_async"
+    }
+  ]
+}

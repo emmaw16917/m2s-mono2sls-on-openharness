@@ -1,0 +1,27 @@
+{
+  "region": "us-east-1",
+  "primary_az": "us-east-1a",
+  "secondary_subnet_az": "us-east-1b",
+  "instance_type": "m7g.large",
+  "instance_vcpu": 2,
+  "instance_memory_gb": 8.0,
+  "arm64_used": true,
+  "arm64_diff_note": "A1 found no architecture-specific production imports, addons, or OS binaries in the Node.js/Express application. Use AL2023 ARM64 with Node.js 22; the choice is static until live boot verification. A1 reports no documented memory minimum or measured idle RSS, so use the S-b default, not the profile's placeholder memory values.",
+  "db_engine": "dynamodb",
+  "db_instance_class": "on-demand",
+  "asg_min_capacity": 1,
+  "asg_target_utilization_pct": 70.0,
+  "app_log_level": "INFO",
+  "app_concurrency_config": {
+    "runtime": "nodejs22",
+    "app_server": "express",
+    "worker_model": "node_cluster",
+    "workers": 2,
+    "uv_threadpool_size": 8,
+    "keep_alive_timeout_ms": 65000,
+    "headers_timeout_ms": 66000
+  },
+  "db_rightsize_status": "initial",
+  "background_worker_mode": "in_process",
+  "background_worker_note": "Keep the original unawaited updateBestSellers Promise chain on the Node.js worker that handles checkout. Each worker issues atomic ADD operations on the shared on-demand Bestsellers table; there is no local queue, scheduled singleton, or external broker. It remains best-effort and non-durable on process interruption. The frozen checkout category (6.5%) and its public ranking canary stay enabled."
+}

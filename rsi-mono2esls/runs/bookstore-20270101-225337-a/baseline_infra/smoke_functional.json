@@ -1,0 +1,77 @@
+{
+  "ok": true,
+  "total": 9,
+  "passed": 9,
+  "failed": 0,
+  "levels": [
+    "L-Core",
+    "L-Sec",
+    "L-Strict"
+  ],
+  "coverage_pct": 100.0,
+  "tests": [
+    {
+      "name": "core_auth_roundtrip",
+      "level": "L-Core",
+      "passed": true,
+      "error": null,
+      "duration_s": 3.234
+    },
+    {
+      "name": "core_catalog",
+      "level": "L-Core",
+      "passed": true,
+      "error": null,
+      "duration_s": 5.047
+    },
+    {
+      "name": "core_cart_crud",
+      "level": "L-Core",
+      "passed": true,
+      "error": null,
+      "duration_s": 6.797
+    },
+    {
+      "name": "core_checkout_and_async_ranking",
+      "level": "L-Core",
+      "passed": true,
+      "error": null,
+      "duration_s": 9.219
+    },
+    {
+      "name": "sec_auth_boundary",
+      "level": "L-Sec",
+      "passed": true,
+      "error": null,
+      "duration_s": 11.171
+    },
+    {
+      "name": "sec_owner_isolation",
+      "level": "L-Sec",
+      "passed": true,
+      "error": null,
+      "duration_s": 13.86
+    },
+    {
+      "name": "strict_auth_errors",
+      "level": "L-Strict",
+      "passed": true,
+      "error": null,
+      "duration_s": 6.687
+    },
+    {
+      "name": "strict_resource_errors",
+      "level": "L-Strict",
+      "passed": true,
+      "error": null,
+      "duration_s": 7.485
+    },
+    {
+      "name": "strict_rank_shape",
+      "level": "L-Strict",
+      "passed": true,
+      "error": null,
+      "duration_s": 1.218
+    }
+  ]
+}
