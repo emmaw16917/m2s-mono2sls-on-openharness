@@ -1,0 +1,79 @@
+{
+  "ok": false,
+  "passed": 8,
+  "failed": 1,
+  "total": 9,
+  "mode": "track_b",
+  "tiers": {
+    "L-Core": {
+      "passed": 5,
+      "failed": 0
+    },
+    "L-Sec": {
+      "passed": 1,
+      "failed": 1
+    },
+    "L-Strict": {
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  "cases": [
+    {
+      "tier": "L-Core",
+      "name": "core_catalog",
+      "ok": true,
+      "elapsed_s": 6.094
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_identity",
+      "ok": true,
+      "elapsed_s": 4.516
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_booking",
+      "ok": true,
+      "elapsed_s": 17.781
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_payment",
+      "ok": true,
+      "elapsed_s": 3.453
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_loyalty",
+      "ok": true,
+      "elapsed_s": 8.906
+    },
+    {
+      "tier": "L-Sec",
+      "name": "sec_routes",
+      "ok": true,
+      "elapsed_s": 23.36
+    },
+    {
+      "tier": "L-Sec",
+      "name": "sec_roles",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "elapsed_s": 33.031
+    },
+    {
+      "tier": "L-Strict",
+      "name": "strict_validation",
+      "ok": true,
+      "elapsed_s": 26.078
+    },
+    {
+      "tier": "L-Strict",
+      "name": "strict_conflicts",
+      "ok": true,
+      "elapsed_s": 8.875
+    }
+  ],
+  "coverage_pct": 100.0
+}

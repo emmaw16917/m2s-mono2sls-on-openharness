@@ -1,0 +1,13 @@
+# Sanitized sweep.log | original line numbers | financial and infrastructure details removed
+002  checkpoint before_golden
+004  checkpoint before_golden
+006  checkpoint before_golden
+008  checkpoint after_run
+010  checkpoint before_golden
+015  checkpoint GOLDEN
+016  preparing GOLDEN 20.000 60
+018  checkpoint after_run
+020  checkpoint before_golden
+023  checkpoint GOLDEN
+024  preparing GOLDEN 20.000 60
+026  checkpoint after_run

@@ -1,0 +1,8 @@
+# Filtered exception types and categories in original order, including chained exceptions
+0022  RuntimeError  process_stopped
+0043  TimeoutError  timeout
+0070  urllib.error.URLError  timeout
+0090  RuntimeError  access_check_interrupted
+0118  AssertionError  GOLDEN_preparation_failed
+0161  AssertionError  expected_http_200_received_400
+0178  AssertionError  GOLDEN_preparation_failed

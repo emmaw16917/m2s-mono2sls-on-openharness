@@ -1,0 +1,11 @@
+{"utc":1798868111.6318822,"label":"preflight","read":480.5,"write":1784.0}
+{"utc":1798868420.5422988,"label":"before_golden","read":823.0,"write":1827.0}
+{"utc":1798868542.199888,"label":"before_golden","read":823.0,"write":1827.0}
+{"utc":1798868656.7662647,"label":"before_golden","read":823.0,"write":1827.0}
+{"utc":1798868700.950793,"label":"after_run","read":823.0,"write":1827.0}
+{"utc":1798868777.8646905,"label":"before_golden","read":823.0,"write":1827.0}
+{"utc":1798868974.422413,"label":"GOLDEN","read":823.0,"write":1827.0}
+{"utc":1798869011.300479,"label":"after_run","read":823.0,"write":1827.0}
+{"utc":1798869055.1207452,"label":"before_golden","read":823.0,"write":1827.0}
+{"utc":1798869117.8246102,"label":"GOLDEN","read":823.0,"write":1827.0}
+{"utc":1798869191.459118,"label":"after_run","read":847.5,"write":2307.0}

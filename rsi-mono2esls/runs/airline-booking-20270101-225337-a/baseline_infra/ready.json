@@ -1,0 +1,21 @@
+{
+  "task_id": "A3",
+  "app_id": "airline-booking",
+  "region": "us-east-1",
+  "offline_checks": {
+    "baseline_spec_schema": "PASS",
+    "native_dynamodb_key_types_and_gsis": "PASS: all four tables and both GSIs match the monolith initializer",
+    "isolated_table_environment": "PASS: run-prefixed names and no STRIPE_SECRET_KEY",
+    "wsgi_entry_with_mocked_ssm": "PASS: imports app after configuring JWT, serves /health, fails closed on missing or invalid configuration",
+    "live_or_synthesized_verification": "not run"
+  },
+  "stage": "A3",
+  "baseline_spec": "storage/baseline_spec.json",
+  "handoff": "baseline_infra/HANDOFF.md",
+  "cdk_project": "baseline_infra",
+  "cdk_compliance": "baseline_infra/cdk_compliance.json",
+  "health_path": "/health",
+  "bundle_manifest": "baseline_infra/bundle-manifest.json",
+  "verification": "baseline_infra/a3_verify_all.json",
+  "archive_note": "生成阶段离线检查的脱敏摘要。实测以 A3 验收文件为准。"
+}

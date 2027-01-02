@@ -1,0 +1,24 @@
+{
+  "region": "us-east-1",
+  "primary_az": "us-east-1a",
+  "secondary_subnet_az": "us-east-1b",
+  "instance_type": "m7g.large",
+  "instance_vcpu": 2,
+  "instance_memory_gb": 8.0,
+  "arm64_used": true,
+  "arm64_diff_note": "A1 reports arm64 compatibility and no heavy native dependencies. S-b memory floor is max(1.0, 0.15 / 0.7) = 1.0 GiB; use the default non-burstable m7g.large. Live validation is required on AL2023 arm64.",
+  "db_engine": "dynamodb",
+  "db_instance_class": "on-demand",
+  "asg_min_capacity": 1,
+  "asg_target_utilization_pct": 70.0,
+  "app_log_level": "INFO",
+  "app_concurrency_config": {
+    "server": "gunicorn",
+    "worker_class": "sync",
+    "workers": 2,
+    "threads": 1
+  },
+  "db_rightsize_status": "initial",
+  "background_worker_mode": "none",
+  "background_worker_note": "No source queue, scheduled task, or application background worker. POST /cart updates its aggregate inline; retain this behavior for the A2 full_async eventual_decouplable canary. Managed DynamoDB TTL performs expiry; no application worker is disabled."
+}

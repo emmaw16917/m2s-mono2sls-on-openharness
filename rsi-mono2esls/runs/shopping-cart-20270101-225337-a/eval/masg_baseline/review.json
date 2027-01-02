@@ -1,0 +1,144 @@
+{
+  "app": "shopping-cart",
+  "stage": "A4",
+  "accepted": false,
+  "frozen": false,
+  "board_state": "open",
+  "expected_points": 8,
+  "measured_points": 8,
+  "point_flags_true": 7,
+  "A3_regression": {
+    "ok": true,
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "coverage_pct": 100.0
+  },
+  "points": [
+    {
+      "label": "L0",
+      "target_rps": 0.0,
+      "achieved_rps": 0.0,
+      "elapsed": 45.0,
+      "sent": 0,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 10
+      }
+    },
+    {
+      "label": "L1",
+      "target_rps": 3.987,
+      "achieved_rps": 4.0,
+      "elapsed": 239.025,
+      "sent": 956,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "inconclusive": 3,
+        "pass": 7
+      }
+    },
+    {
+      "label": "L2",
+      "target_rps": 15.948,
+      "achieved_rps": 15.955,
+      "elapsed": 179.944,
+      "sent": 2871,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "inconclusive": 1,
+        "pass": 9
+      }
+    },
+    {
+      "label": "L3",
+      "target_rps": 25.916,
+      "achieved_rps": 25.912,
+      "elapsed": 180.034,
+      "sent": 4665,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "inconclusive": 1,
+        "pass": 9
+      }
+    },
+    {
+      "label": "L4",
+      "target_rps": 33.89,
+      "achieved_rps": 33.889,
+      "elapsed": 179.968,
+      "sent": 6099,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 10
+      }
+    },
+    {
+      "label": "L5",
+      "target_rps": 39.871,
+      "achieved_rps": 39.858,
+      "elapsed": 180.039,
+      "sent": 7176,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 10
+      }
+    },
+    {
+      "label": "L6_15x",
+      "target_rps": 59.806,
+      "achieved_rps": 59.742,
+      "elapsed": 120.117,
+      "sent": 7176,
+      "max_category_error": 0,
+      "pass_all": true,
+      "target_healthy": 2,
+      "post_warmup_reset": true,
+      "category_slo_counts": {
+        "inconclusive": 1,
+        "pass": 9
+      }
+    },
+    {
+      "label": "BURST",
+      "target_rps": 59.806,
+      "achieved_rps": 35.855,
+      "elapsed": 980.695,
+      "sent": 35163,
+      "max_category_error": 0.142857,
+      "pass_all": false,
+      "peak_stop_reason": "peak_max_reached",
+      "cooldown_stop_reason": "never_scaled_out",
+      "initial_instances": 1,
+      "peak_instances": 1,
+      "end_instances": 1,
+      "peak_slices": 9,
+      "cooldown_slices": 2,
+      "overlap_slices": true,
+      "category_slo_counts": {
+        "fail": 10
+      }
+    }
+  ],
+  "outcome": "gate_failed",
+  "gate": "V11.2-BURST-NOSCALE",
+  "golden": {
+    "ok": true,
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "coverage_pct": 100.0
+  },
+  "confirm_90s_achieved_rps": 51.801,
+  "calibrated_rmax_rps": 39.858,
+  "missing_cpu_probe_targets_rps": [],
+  "max_burst_minute_avg_cpu_pct": 59.33,
+  "note": "point_flags_true 按原始 all_slo_passed 统计。类别级 inconclusive 单列，不能据此声称每类均通过。",
+  "retry_note": "本机首次 5/7，另一次准备超时。同区复验 7/7，沿用相同的 A2 断言。"
+}

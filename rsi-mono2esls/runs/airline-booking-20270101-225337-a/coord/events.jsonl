@@ -14,3 +14,11 @@
 {"seq":14,"ts":"2027-01-01T23:14:09+0800","type":"checks","task":"A2","attempt":1,"results":[{"name":"write_scope","ok":true,"summary":"15 changes, all in scope"},{"name":"tools_unchanged","ok":true,"summary":"pipeline tools untouched"},{"name":"check_a2_workload","ok":true,"summary":"workload_profile ok (14 categories)"}]}
 {"seq":15,"ts":"2027-01-01T23:14:10+0800","type":"status","task":"A2","to":"closed"}
 {"seq":16,"ts":"2027-01-01T23:14:10+0800","type":"run_end","outcome":"stopped","stop_after":"A2"}
+{"seq":17,"ts":"2027-01-02T13:18:22+0800","type":"run_resume","stop_after":"A3","eval_profile":"adaptive"}
+{"seq":18,"ts":"2027-01-02T13:18:22+0800","type":"harness"}
+{"seq":19,"ts":"2027-01-02T13:18:23+0800","type":"tool_baseline"}
+{"seq":20,"ts":"2027-01-02T13:18:25+0800","type":"spawn","task":"A3","attempt":1,"worker":"cdk-engineer-A3-a1","timeout_s":9000.0,"feedback_items":1,"run_dir":"coord/run/A3-a1"}
+{"seq":21,"ts":"2027-01-02T13:37:42+0800","type":"worker_exit","task":"A3","attempt":1,"rc":0,"timed_out":false,"submitted":true,"crashed":false,"duration_s":1157,"resume_hops":0,"last_input_tokens":59275}
+{"seq":22,"ts":"2027-01-02T13:37:43+0800","type":"checks","task":"A3","attempt":1,"results":[{"name":"write_scope","ok":true,"summary":"16 changes, all in scope"},{"name":"tools_unchanged","ok":true,"summary":"pipeline tools untouched"},{"name":"check_a3_baseline","ok":true,"summary":"baseline_spec ok (m7g.large, on-demand)"}]}
+{"seq":23,"ts":"2027-01-02T13:37:44+0800","type":"status","task":"A3","to":"closed"}
+{"seq":24,"ts":"2027-01-02T13:37:44+0800","type":"run_end","stop_after":"A3","outcome":"stopped"}

@@ -1,6 +1,8 @@
 # rsi-mono2esls 运行报告：airline-booking-20270101-225337-a
 
-- 结果：**stopped**
+- 调度器在 A3 后停止，结果为 **stopped**。
+- 下表只统计调度器启动记录。A4 由隔离测量脚本另行执行，因此表内启动次数为 0。**A4 未验收，未冻结。** A4 在准备模拟支付数据时收到 HTTP 400，尚未执行功能复核和 8 个压测点。
+- [A4 验收与逐点汇总](../eval/masg_baseline/review.json) · [执行轨迹](run/A4/trace.jsonl) · [异常分类](run/A4/errors.log)
 
 - 模板：hybrid_ae
 
@@ -8,7 +10,7 @@
 |---|---|---|---|---|
 | A1 | - | closed | 1 | write_scope✓；tools_unchanged✓；check_a1_profile✓ |
 | A2 | - | closed | 1 | write_scope✓；tools_unchanged✓；check_a2_workload✓ |
-| A3 | - | open | 0 |  |
+| A3 | - | closed | 1 | write_scope✓；tools_unchanged✓；check_a3_baseline✓ |
 | A4 | - | open | 0 |  |
 | B1 | - | open | 0 |  |
 | B2 | - | open | 0 |  |

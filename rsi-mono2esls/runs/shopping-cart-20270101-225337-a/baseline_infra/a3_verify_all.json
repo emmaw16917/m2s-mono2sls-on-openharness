@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "spec_check": {
+    "ok": true
+  },
+  "cdk_compliance": {
+    "passed": true,
+    "templates": 1,
+    "resources": 18
+  },
+  "functional_smoke": {
+    "ok": true,
+    "report_summary": {
+      "ok": true,
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "coverage_pct": 100.0
+    }
+  },
+  "live_health": {
+    "http_status": 200,
+    "asg_in_service": 1,
+    "alb_healthy_targets": 1,
+    "ec2_cpu_datapoints": 2,
+    "cwagent_mem_datapoints": 1
+  },
+  "redacted": true
+}

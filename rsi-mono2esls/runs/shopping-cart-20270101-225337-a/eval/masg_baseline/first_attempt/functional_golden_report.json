@@ -1,0 +1,59 @@
+{
+  "ok": false,
+  "passed": 5,
+  "failed": 2,
+  "total": 7,
+  "coverage_pct": 100.0,
+  "h7_passed": true,
+  "tiers": [
+    "L-Core",
+    "L-Sec",
+    "L-Strict"
+  ],
+  "cases": [
+    {
+      "tier": "L-Core",
+      "name": "catalog_browse",
+      "passed": true,
+      "elapsed_s": 2.266
+    },
+    {
+      "tier": "L-Core",
+      "name": "guest_cart_crud_and_aggregate",
+      "passed": false,
+      "error": "URLError",
+      "elapsed_s": 14.359
+    },
+    {
+      "tier": "L-Core",
+      "name": "migrate_merge_and_checkout",
+      "passed": false,
+      "error": "URLError",
+      "elapsed_s": 10.0
+    },
+    {
+      "tier": "L-Sec",
+      "name": "jwt_gate_and_guest_precedence",
+      "passed": true,
+      "elapsed_s": 10.219
+    },
+    {
+      "tier": "L-Sec",
+      "name": "user_and_guest_partitioning",
+      "passed": true,
+      "elapsed_s": 14.641
+    },
+    {
+      "tier": "L-Strict",
+      "name": "structured_error_semantics",
+      "passed": true,
+      "elapsed_s": 11.453
+    },
+    {
+      "tier": "L-Strict",
+      "name": "absolute_update_upserts_and_cookie_scope",
+      "passed": true,
+      "elapsed_s": 4.203
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+# Filtered exception types and categories in original order, including chained exceptions
+0058  botocore.exceptions.ClientError  RequestEntityTooLargeException

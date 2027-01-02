@@ -1,0 +1,600 @@
+{
+  "label": "L5",
+  "target_rps": 159.957,
+  "load": {
+    "mode": "adaptive_steady",
+    "stop_reason": "converged_and_sampled",
+    "slices_executed": 3,
+    "measured_cw_buckets": 2,
+    "target_rps": 159.957,
+    "achieved_total_rps": 159.937,
+    "total_sent": 19196,
+    "elapsed_s": 120.022,
+    "window_start_utc": "2027-01-02T07:52:36.143281+00:00",
+    "window_end_utc": "2027-01-02T07:54:47.763492+00:00",
+    "categories": {
+      "auth_signup": {
+        "p50_ms": 100.7,
+        "p95_ms": 109.6,
+        "p99_ms": 114.6,
+        "error_rate": 0.0,
+        "throughput_rps": 0.333,
+        "count": 40,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "auth_login": {
+        "p50_ms": 91.3,
+        "p95_ms": 108.5,
+        "p99_ms": 167.7,
+        "error_rate": 0.0,
+        "throughput_rps": 1.625,
+        "count": 195,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "auth_refresh": {
+        "p50_ms": 5.8,
+        "p95_ms": 9.3,
+        "p99_ms": 13.8,
+        "error_rate": 0.0,
+        "throughput_rps": 1.175,
+        "count": 141,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "account_read": {
+        "p50_ms": 5.6,
+        "p95_ms": 13.0,
+        "p99_ms": 86.5,
+        "error_rate": 0.0,
+        "throughput_rps": 4.832,
+        "count": 580,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "catalog_browse": {
+        "p50_ms": 14.6,
+        "p95_ms": 22.1,
+        "p99_ms": 88.6,
+        "error_rate": 0.0,
+        "throughput_rps": 26.578,
+        "count": 3190,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "catalog_detail": {
+        "p50_ms": 5.5,
+        "p95_ms": 13.5,
+        "p99_ms": 83.9,
+        "error_rate": 0.0,
+        "throughput_rps": 33.677,
+        "count": 4042,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "catalog_search": {
+        "p50_ms": 16.2,
+        "p95_ms": 28.9,
+        "p99_ms": 97.4,
+        "error_rate": 0.0,
+        "throughput_rps": 26.17,
+        "count": 3141,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "bestseller_browse": {
+        "p50_ms": 8.9,
+        "p95_ms": 16.7,
+        "p99_ms": 89.0,
+        "error_rate": 0.0,
+        "throughput_rps": 9.373,
+        "count": 1125,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "cart_read": {
+        "p50_ms": 5.8,
+        "p95_ms": 13.3,
+        "p99_ms": 83.6,
+        "error_rate": 0.0,
+        "throughput_rps": 17.505,
+        "count": 2101,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "order_history": {
+        "p50_ms": 6.0,
+        "p95_ms": 20.7,
+        "p99_ms": 91.9,
+        "error_rate": 0.0,
+        "throughput_rps": 3.958,
+        "count": 475,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "cart_add": {
+        "p50_ms": 7.2,
+        "p95_ms": 14.8,
+        "p99_ms": 84.1,
+        "error_rate": 0.0,
+        "throughput_rps": 14.989,
+        "count": 1799,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "cart_update": {
+        "p50_ms": 7.4,
+        "p95_ms": 16.7,
+        "p99_ms": 84.7,
+        "error_rate": 0.0,
+        "throughput_rps": 5.282,
+        "count": 634,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "cart_remove": {
+        "p50_ms": 7.2,
+        "p95_ms": 33.6,
+        "p99_ms": 89.3,
+        "error_rate": 0.0,
+        "throughput_rps": 3.941,
+        "count": 473,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false
+      },
+      "checkout": {
+        "p50_ms": 10.9,
+        "p95_ms": 23.2,
+        "p99_ms": 93.5,
+        "error_rate": 0.0,
+        "throughput_rps": 10.498,
+        "count": 1260,
+        "aggregation": "exact_merged_samples",
+        "insufficient_samples": false,
+        "async_completion_p50_s": 0.0236,
+        "async_completion_p95_s": 0.0328,
+        "async_completion_p99_s": 0.0328,
+        "async_p99_s": 0.0328,
+        "async_completion_rate": 1.0
+      }
+    }
+  },
+  "async_canary": {
+    "by_category": {
+      "checkout": {
+        "triggered": 6,
+        "accepted": 6,
+        "rejected": 0,
+        "completed": 6,
+        "async_completion_rate": 1.0,
+        "accepted_completion_rate": 1.0,
+        "async_completion_p50_s": 0.0236,
+        "async_completion_p95_s": 0.0328,
+        "async_completion_p99_s": 0.0328,
+        "canary_http_requests": 18
+      }
+    },
+    "by_canary": {
+      "checkout_cold_bestseller_delta": {
+        "triggered": 6,
+        "accepted": 6,
+        "rejected": 0,
+        "completed": 6,
+        "async_completion_rate": 1.0,
+        "accepted_completion_rate": 1.0,
+        "async_completion_p50_s": 0.0236,
+        "async_completion_p95_s": 0.0328,
+        "async_completion_p99_s": 0.0328,
+        "canary_http_requests": 18,
+        "category_id": "checkout"
+      }
+    },
+    "q2_canary_requests_total": 18,
+    "execution_location": "in_region_lambda"
+  },
+  "q2_canary_requests_total": 18,
+  "all_slo_passed": true,
+  "category_results": [
+    {
+      "category_id": "auth_signup",
+      "p50_ms": 100.7,
+      "p95_ms": 109.6,
+      "p99_ms": 114.6,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 0.333,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 40,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6667
+    },
+    {
+      "category_id": "auth_login",
+      "p50_ms": 91.3,
+      "p95_ms": 108.5,
+      "p99_ms": 167.7,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 1.625,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 195,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6667
+    },
+    {
+      "category_id": "auth_refresh",
+      "p50_ms": 5.8,
+      "p95_ms": 9.3,
+      "p99_ms": 13.8,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 1.175,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 141,
+      "insufficient_samples": false,
+      "slo_ratio": 0.2163
+    },
+    {
+      "category_id": "account_read",
+      "p50_ms": 5.6,
+      "p95_ms": 13.0,
+      "p99_ms": 86.5,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 4.832,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 580,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6337
+    },
+    {
+      "category_id": "catalog_browse",
+      "p50_ms": 14.6,
+      "p95_ms": 22.1,
+      "p99_ms": 88.6,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 26.578,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 3190,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6392
+    },
+    {
+      "category_id": "catalog_detail",
+      "p50_ms": 5.5,
+      "p95_ms": 13.5,
+      "p99_ms": 83.9,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 33.677,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 4042,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6266
+    },
+    {
+      "category_id": "catalog_search",
+      "p50_ms": 16.2,
+      "p95_ms": 28.9,
+      "p99_ms": 97.4,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 26.17,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 3141,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6608
+    },
+    {
+      "category_id": "bestseller_browse",
+      "p50_ms": 8.9,
+      "p95_ms": 16.7,
+      "p99_ms": 89.0,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 9.373,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 1125,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6403
+    },
+    {
+      "category_id": "cart_read",
+      "p50_ms": 5.8,
+      "p95_ms": 13.3,
+      "p99_ms": 83.6,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 17.505,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 2101,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6257
+    },
+    {
+      "category_id": "cart_add",
+      "p50_ms": 7.2,
+      "p95_ms": 14.8,
+      "p99_ms": 84.1,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 14.989,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 1799,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6271
+    },
+    {
+      "category_id": "cart_update",
+      "p50_ms": 7.4,
+      "p95_ms": 16.7,
+      "p99_ms": 84.7,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 5.282,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 634,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6288
+    },
+    {
+      "category_id": "cart_remove",
+      "p50_ms": 7.2,
+      "p95_ms": 33.6,
+      "p99_ms": 89.3,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 3.941,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 473,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6411
+    },
+    {
+      "category_id": "checkout",
+      "p50_ms": 10.9,
+      "p95_ms": 23.2,
+      "p99_ms": 93.5,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 10.498,
+      "async_completion_p50_s": 0.024,
+      "async_completion_p95_s": 0.033,
+      "async_completion_p99_s": 0.033,
+      "async_completion_rate": 1.0,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 1260,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6516
+    },
+    {
+      "category_id": "order_history",
+      "p50_ms": 6.0,
+      "p95_ms": 20.7,
+      "p99_ms": 91.9,
+      "p99_warm_ms": null,
+      "p99_cold_ms": null,
+      "cold_start_rate": null,
+      "dominant_tail_cause": "within_budget",
+      "error_rate": 0.0,
+      "throughput_rps": 3.958,
+      "async_completion_p50_s": null,
+      "async_completion_p95_s": null,
+      "async_completion_p99_s": null,
+      "async_completion_rate": null,
+      "slo_passed": true,
+      "slo_status": "pass",
+      "sample_count": 475,
+      "insufficient_samples": false,
+      "slo_ratio": 0.6476
+    }
+  ],
+  "dynamodb_usage": {
+    "pricing_source": "config/prices_us_east_1.json",
+    "prorated": true,
+    "start_utc": "2027-01-02T07:52:36.143281+00:00",
+    "end_utc": "2027-01-02T07:54:47.763492+00:00",
+    "tables": {
+      "rsi-bookstore-20270101-225337-a-Bookstore-Books": {
+        "rru": 27081.81,
+        "wru": 0.0,
+        "gsis": {
+          "category-index": {
+            "rru": 692.36,
+            "wru": 0.0
+          }
+        }
+      },
+      "rsi-bookstore-20270101-225337-a-Bookstore-Cart": {
+        "rru": 908.93,
+        "wru": 5055.5
+      },
+      "rsi-bookstore-20270101-225337-a-Bookstore-Orders": {
+        "rru": 232.22,
+        "wru": 1639.18
+      },
+      "rsi-bookstore-20270101-225337-a-Bookstore-Users": {
+        "rru": 431.33,
+        "wru": 69.79,
+        "gsis": {
+          "email-index": {
+            "rru": 108.12,
+            "wru": 34.89
+          }
+        }
+      },
+      "rsi-bookstore-20270101-225337-a-Bookstore-Bestsellers": {
+        "rru": 1982.45,
+        "wru": 1121.74
+      }
+    },
+    "gsis": {
+      "rsi-bookstore-20270101-225337-a-Bookstore-Books": [
+        "category-index"
+      ],
+      "rsi-bookstore-20270101-225337-a-Bookstore-Cart": [],
+      "rsi-bookstore-20270101-225337-a-Bookstore-Orders": [],
+      "rsi-bookstore-20270101-225337-a-Bookstore-Users": [
+        "email-index"
+      ],
+      "rsi-bookstore-20270101-225337-a-Bookstore-Bestsellers": []
+    },
+    "total_rru": 30636.74,
+    "total_wru": 7886.21,
+    "on_demand_rru_per_million": 0.125,
+    "on_demand_wru_per_million": 0.625,
+    "dynamodb_var_cost_usd": 0.008758,
+    "per_request_var_cost_usd": 4.56e-07
+  },
+  "per_request_var_cost_usd": 4.56e-07,
+  "alb_lcu_usage": {
+    "pricing_source": "config/prices_us_east_1.json",
+    "start_utc": "2027-01-02T07:52:36.143281+00:00",
+    "end_utc": "2027-01-02T07:54:47.763492+00:00",
+    "albs": {
+      "app/rsi-ec-Alb16-a4Pl5xfDO2Cc/4956d7bc3098b4fc": 0.0
+    },
+    "total_lcu_hours": 0.0,
+    "lcu_hourly_usd": 0.008,
+    "alb_lcu_var_cost_usd": 0.0,
+    "per_request_var_cost_usd": 0.0
+  },
+  "host_headroom": {
+    "asg_cpu": {
+      "asg_name": "asg-bookstore",
+      "start_utc": "2027-01-02T07:52:21.143281+00:00",
+      "end_utc": "2027-01-02T07:55:32.763492+00:00",
+      "datapoint_count": 2,
+      "cpu_avg_1m_pct": [
+        24.63,
+        29.57
+      ],
+      "cpu_max_1m_pct": [
+        24.63,
+        29.57
+      ]
+    },
+    "cwagent_memory": {
+      "asg_name": "asg-bookstore",
+      "cw_namespace": "RSI/Baseline",
+      "start_utc": "2027-01-02T07:52:21.143281+00:00",
+      "end_utc": "2027-01-02T07:55:32.763492+00:00",
+      "datapoint_count": 2,
+      "mem_used_1m_pct": [
+        6.06,
+        6.1
+      ],
+      "mem_free_ratio_1m": [
+        0.9394,
+        0.939
+      ],
+      "mem_free_bytes_1m": [
+        6442938368.0,
+        6439841792.0
+      ],
+      "min_mem_free_ratio_1m": 0.939
+    }
+  }
+}

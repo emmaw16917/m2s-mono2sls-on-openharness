@@ -1,0 +1,80 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/baseline.ts",
+  "context": {
+    "runTag": "airline-booking-20270101-225337-a",
+    "appId": "airline-booking",
+    "stackName": "rsi-airline-booking-20270101-225337-a-baseline",
+    "region": "us-east-1",
+    "primaryAz": "us-east-1a",
+    "secondaryAz": "us-east-1b",
+    "instanceType": "m7g.large",
+    "arm64Used": true,
+    "asgMin": 1,
+    "asgMax": 4,
+    "targetCpuPct": 70.0,
+    "appPort": 5000,
+    "healthPath": "/health",
+    "startCmd": "gunicorn -w 2 -b 0.0.0.0:5000 rsi_entry:app",
+    "runtime": "python",
+    "runtimeVersion": "3.12",
+    "useVenv": true,
+    "systemPackages": [],
+    "preStartCmd": "",
+    "postgresMode": "none",
+    "dbInstanceClass": "on-demand",
+    "dbInstanceTypeBare": "on-demand",
+    "dbName": "appdb",
+    "dbUsername": "appadmin",
+    "dbEngineVersion": "16",
+    "dbAllocatedStorageGb": 20,
+    "cwNamespace": "RSI/Baseline",
+    "bundleKey": "monolith-bundle.zip",
+    "tablePrefix": "rsi-airline-booking-20270101-225337-a-",
+    "dynamodbTables": [
+      {
+        "name": "Airline-Flight-dev",
+        "partitionKey": "id"
+      },
+      {
+        "name": "Airline-Booking-dev",
+        "partitionKey": "id",
+        "gsis": [
+          {
+            "indexName": "customer-index",
+            "partitionKey": "customer"
+          }
+        ]
+      },
+      {
+        "name": "Airline-Loyalty-dev",
+        "partitionKey": "id",
+        "gsis": [
+          {
+            "indexName": "customer-flag-index",
+            "partitionKey": "customerId",
+            "sortKey": "flag"
+          }
+        ]
+      },
+      {
+        "name": "Airline-Users-dev",
+        "partitionKey": "sub"
+      }
+    ],
+    "envVars": {
+      "LOG_LEVEL": "INFO",
+      "PORT": "5000",
+      "AUTH_DEV_MODE": "false",
+      "PYTHONUNBUFFERED": "1",
+      "FLIGHT_TABLE_NAME": "rsi-airline-booking-20270101-225337-a-Airline-Flight-dev",
+      "BOOKING_TABLE_NAME": "rsi-airline-booking-20270101-225337-a-Airline-Booking-dev",
+      "LOYALTY_TABLE_NAME": "rsi-airline-booking-20270101-225337-a-Airline-Loyalty-dev",
+      "USERS_TABLE_NAME": "rsi-airline-booking-20270101-225337-a-Airline-Users-dev",
+      "AWS_REGION": "us-east-1",
+      "STAGE": "dev",
+      "FLASK_ENV": "production",
+      "FLASK_DEBUG": "false",
+      "RSI_JWT_PARAMETER": "/rsi/airline-booking-20270101-225337-a/airline-booking/jwt"
+    }
+  }
+}

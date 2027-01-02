@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "http_status": 200,
+  "alb_healthy_targets": 1,
+  "ec2_cpu_datapoints": 2,
+  "cwagent_mem_datapoints": 1,
+  "cwagent_disk_datapoints": 1,
+  "cw_namespace": "RSI/Baseline"
+}

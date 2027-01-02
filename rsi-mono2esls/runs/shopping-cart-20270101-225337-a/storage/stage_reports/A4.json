@@ -1,0 +1,85 @@
+{
+  "stage": "A4",
+  "status": "COMPLETE",
+  "orchestrator": "stage_a4_auto_v11",
+  "calibration_headline": {
+    "r_max_rps": 39.858,
+    "bottleneck_resource": "cpu",
+    "r_squared": 0.85627,
+    "monolith_hourly_fixed_cost_usd": 0.1041,
+    "monolith_per_request_var_cost_usd": 1.036e-06,
+    "load_points_rps": {
+      "L0": 0.0,
+      "L1": 3.986,
+      "L2": 15.943,
+      "L3": 25.908,
+      "L4": 33.879,
+      "L5": 39.858,
+      "L6_15x": 59.787,
+      "L6_20x": 79.716
+    }
+  },
+  "masg_sweep": {
+    "executed_points": [
+      "L0",
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6_15x",
+      "BURST"
+    ],
+    "reused_points": [],
+    "reconciled_points": [
+      "BURST",
+      "L0",
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6_15x"
+    ]
+  },
+  "mref_pin": {
+    "asg_name": "asg-shopping-cart",
+    "min": 1,
+    "max": 1,
+    "desired": 1,
+    "wait": {
+      "ok": true,
+      "timed_out": false,
+      "settled": true,
+      "min_healthy_required": 1,
+      "elapsed_s": 2.38,
+      "in_service_healthy": 1,
+      "desired": 1,
+      "total_instances": 1,
+      "target_healthy": 1
+    }
+  },
+  "masg_restore": {
+    "asg_name": "asg-shopping-cart",
+    "min": 1,
+    "max": 4,
+    "desired": 1,
+    "wait": {
+      "ok": true,
+      "timed_out": false,
+      "settled": true,
+      "min_healthy_required": 1,
+      "elapsed_s": 2.73,
+      "in_service_healthy": 1,
+      "desired": 1,
+      "total_instances": 1,
+      "target_healthy": 1
+    }
+  },
+  "archive_review": {
+    "accepted": false,
+    "frozen": false,
+    "gate": "V11.2-BURST-NOSCALE",
+    "note": "COMPLETE 仅指压测执行完毕。原始验收结果见 eval/masg_baseline/_a4_auto_result.json。"
+  }
+}

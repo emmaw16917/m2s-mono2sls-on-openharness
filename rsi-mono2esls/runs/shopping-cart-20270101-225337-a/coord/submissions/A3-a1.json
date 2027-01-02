@@ -1,0 +1,10 @@
+{
+  "task": "A3",
+  "attempt": 1,
+  "role": "rsi-cdk-engineer",
+  "variant": "",
+  "status": "done",
+  "time": "2027-01-02T13:39:37+0800",
+  "summary": "shopping-cart 单体基线已由受信调度端部署至 us-east-1 并通过 CDK 合规、种子导入、ALB/CloudWatch 实测及原 A2 功能套件。",
+  "archive_note": "A3 阶段摘要取自同轮报告。A4 另见 eval/masg_baseline/review.json。"
+}

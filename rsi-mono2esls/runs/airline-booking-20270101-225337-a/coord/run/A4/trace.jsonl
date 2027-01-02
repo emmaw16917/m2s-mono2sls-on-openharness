@@ -1,0 +1,12 @@
+{"seq":1,"source":"sweep.log","line":2,"type":"checkpoint","label":"before_golden"}
+{"seq":2,"source":"sweep.log","line":4,"type":"checkpoint","label":"before_golden"}
+{"seq":3,"source":"sweep.log","line":6,"type":"checkpoint","label":"before_golden"}
+{"seq":4,"source":"sweep.log","line":8,"type":"checkpoint","label":"after_run"}
+{"seq":5,"source":"sweep.log","line":10,"type":"checkpoint","label":"before_golden"}
+{"seq":6,"source":"sweep.log","line":15,"type":"checkpoint","label":"GOLDEN"}
+{"seq":7,"source":"sweep.log","line":16,"type":"prepare","label":"GOLDEN","requested_rps":20.0,"prepare_s":60}
+{"seq":8,"source":"sweep.log","line":18,"type":"checkpoint","label":"after_run"}
+{"seq":9,"source":"sweep.log","line":20,"type":"checkpoint","label":"before_golden"}
+{"seq":10,"source":"sweep.log","line":23,"type":"checkpoint","label":"GOLDEN"}
+{"seq":11,"source":"sweep.log","line":24,"type":"prepare","label":"GOLDEN","requested_rps":20.0,"prepare_s":60}
+{"seq":12,"source":"sweep.log","line":26,"type":"checkpoint","label":"after_run"}

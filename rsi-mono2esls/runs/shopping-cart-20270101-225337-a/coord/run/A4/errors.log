@@ -1,0 +1,4 @@
+# Filtered exception types and categories in original order, including chained exceptions
+0034  TimeoutError  timeout
+0100  urllib.error.URLError  timeout
+0117  AssertionError  GOLDEN_preparation_failed

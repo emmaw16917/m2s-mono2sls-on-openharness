@@ -1,0 +1,98 @@
+{
+  "task_id": "A3",
+  "stage": "A3",
+  "attempt": 1,
+  "status": "completed",
+  "summary": "shopping-cart 单体基线已由受信调度端部署至 us-east-1 并通过 CDK 合规、种子导入、ALB/CloudWatch 实测及原 A2 功能套件。",
+  "artifacts": [
+    "storage/baseline_spec.json",
+    "baseline_infra/cdk.json",
+    "baseline_infra/dynamodb_tables.json",
+    "baseline_infra/lib/baseline-stack.ts",
+    "baseline_infra/bundle_overlay/rsi_entry.py",
+    "baseline_infra/scripts/upload_bundle.py",
+    "baseline_infra/scripts/verify_baseline.py",
+    "baseline_infra/ready.json",
+    "storage/stage_reports/A3.json"
+  ],
+  "baseline": {
+    "region": "us-east-1",
+    "primary_az": "us-east-1a",
+    "secondary_subnet_az": "us-east-1b",
+    "instance_type": "m7g.large",
+    "architecture": "arm64",
+    "instance_vcpu": 2,
+    "instance_memory_gib": 8.0,
+    "s_b_memory_floor_gib": 1.0,
+    "runtime": "Python 3.12 (venv), Gunicorn 2 sync workers",
+    "asg_min_capacity": 1,
+    "asg_max_capacity": 4,
+    "asg_target_utilization_pct": 70.0,
+    "health_path": "/health",
+    "db_engine": "dynamodb",
+    "db_instance_class": "on-demand",
+    "logical_table": "shopping-cart-monolith",
+    "key_schema": {
+      "partition_key": "pk (S)",
+      "sort_key": "sk (S)"
+    },
+    "gsi": "username-index (username, ALL)",
+    "ttl_attribute": "expirationTime",
+    "background_worker_mode": "none",
+    "background_worker_note": "源应用没有应用级后台 worker；保留 POST /cart 内联更新汇总的行为，供 full_async 工作负载的 eventual_decouplable canary 观测。过期清理由 DynamoDB TTL 管理。"
+  },
+  "deployment": {
+    "operator": "trusted local dispatcher",
+    "bundle_files": 7,
+    "network_note": "实际部署由调度端从公共上游模板重新 synth，ALB 使用默认 VPC 公有子网布局，不是工作区草稿显式选择的两个 ALB 可用区。测试期间 ALB 入站限制为测试客户端地址。",
+    "startup_note": "部署包含原生 TTL 和启动所需的 ListTables；SSM 读取限定到该部署参数，运行密钥不落入报告或工作区。"
+  },
+  "verification": {
+    "passed": true,
+    "verified_at": "2027-01-02T13:39:01.168501",
+    "mode": "trusted_operator_live_receipt",
+    "methods": [
+      "scripts/verify_baseline.py",
+      "verify_a3_baseline_all",
+      "original A2 tests/functional/run_tests.py with isolated outputs"
+    ],
+    "cdk_compliance": {
+      "passed": true,
+      "templates": 1,
+      "resources": 18
+    },
+    "seed": {
+      "verified": true,
+      "tables": 1,
+      "nonempty_tables": 1,
+      "rows_first_page": [
+        548
+      ],
+      "fixture_inventory": {
+        "products": 484,
+        "fixed_accounts": 64
+      }
+    },
+    "live": {
+      "http_status": 200,
+      "asg_in_service": 1,
+      "alb_healthy_targets": 1,
+      "ec2_cpu_datapoints": 2,
+      "cwagent_mem_datapoints": 1,
+      "cw_namespace": "RSI/Baseline"
+    },
+    "functional": {
+      "ok": true,
+      "passed": 7,
+      "failed": 0,
+      "total": 7,
+      "coverage_pct": 100.0,
+      "endpoints_covered": 10
+    },
+    "official_tests_accessed": false
+  },
+  "handoff": {
+    "a4_started": false,
+    "archive_note": "仅记录 A3 交接时刻。A4 后续执行与未通过原因见 eval/masg_baseline/review.json。"
+  }
+}

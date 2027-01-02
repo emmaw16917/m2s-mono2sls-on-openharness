@@ -1,0 +1,57 @@
+{
+  "app": "npx ts-node --prefer-ts-exts bin/baseline.ts",
+  "context": {
+    "runTag": "shopping-cart-20270101-225337-a",
+    "appId": "shopping-cart",
+    "stackName": "rsi-shopping-cart-20270101-225337-a-baseline",
+    "region": "us-east-1",
+    "primaryAz": "us-east-1a",
+    "secondaryAz": "us-east-1b",
+    "instanceType": "m7g.large",
+    "arm64Used": true,
+    "asgMin": 1,
+    "asgMax": 4,
+    "targetCpuPct": 70.0,
+    "appPort": 5000,
+    "healthPath": "/health",
+    "startCmd": "gunicorn -w 2 -b 0.0.0.0:5000 rsi_entry:app",
+    "runtime": "python",
+    "runtimeVersion": "3.12",
+    "useVenv": true,
+    "systemPackages": [],
+    "preStartCmd": "",
+    "postgresMode": "none",
+    "dbInstanceClass": "on-demand",
+    "dbInstanceTypeBare": "on-demand",
+    "dbName": "appdb",
+    "dbUsername": "appadmin",
+    "dbEngineVersion": "16",
+    "dbAllocatedStorageGb": 20,
+    "cwNamespace": "RSI/Baseline",
+    "bundleKey": "monolith-bundle.zip",
+    "tablePrefix": "rsi-shopping-cart-20270101-225337-a-",
+    "dynamodbTables": [
+      {
+        "name": "shopping-cart-monolith",
+        "partitionKey": "pk",
+        "sortKey": "sk",
+        "timeToLiveAttribute": "expirationTime",
+        "gsis": [
+          {
+            "indexName": "username-index",
+            "partitionKey": "username"
+          }
+        ]
+      }
+    ],
+    "envVars": {
+      "LOG_LEVEL": "INFO",
+      "PORT": "5000",
+      "AUTH_DEV_MODE": "false",
+      "PYTHONUNBUFFERED": "1",
+      "AWS_REGION": "us-east-1",
+      "DYNAMODB_TABLE_NAME": "rsi-shopping-cart-20270101-225337-a-shopping-cart-monolith",
+      "RSI_JWT_PARAMETER": "/rsi/shopping-cart-20270101-225337-a/shopping-cart/jwt"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "shopping-cart-monolith",
+    "partitionKey": "pk",
+    "sortKey": "sk",
+    "timeToLiveAttribute": "expirationTime",
+    "gsis": [
+      {
+        "indexName": "username-index",
+        "partitionKey": "username"
+      }
+    ]
+  }
+]

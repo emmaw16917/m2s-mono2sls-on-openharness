@@ -1,0 +1,25 @@
+{
+  "run_tag": "shopping-cart-20270101-225337-a",
+  "points_total": 8,
+  "completed_points": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6_15x",
+    "BURST"
+  ],
+  "executed_points": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6_15x",
+    "BURST"
+  ],
+  "reused_points": []
+}

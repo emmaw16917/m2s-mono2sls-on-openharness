@@ -1,0 +1,326 @@
+{
+  "total": 18,
+  "covered": 18,
+  "coverage_pct": 100.0,
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/auth/me",
+      "endpoint": "GET /auth/me",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401
+      ],
+      "asserted_statuses": [
+        200
+      ],
+      "requests": 4
+    },
+    {
+      "method": "GET",
+      "path": "/auth/users",
+      "endpoint": "GET /auth/users",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401,
+        403
+      ],
+      "asserted_statuses": [
+        200,
+        403
+      ],
+      "requests": 4
+    },
+    {
+      "method": "GET",
+      "path": "/bookings/<booking_id>",
+      "endpoint": "GET /bookings/<booking_id>",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401,
+        403,
+        404
+      ],
+      "asserted_statuses": [
+        200,
+        403,
+        404
+      ],
+      "requests": 12
+    },
+    {
+      "method": "GET",
+      "path": "/customers/<customer_id>/bookings",
+      "endpoint": "GET /customers/<customer_id>/bookings",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401,
+        403
+      ],
+      "asserted_statuses": [
+        200,
+        403
+      ],
+      "requests": 8
+    },
+    {
+      "method": "GET",
+      "path": "/flights/<flight_id>",
+      "endpoint": "GET /flights/<flight_id>",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 14
+    },
+    {
+      "method": "GET",
+      "path": "/flights/search",
+      "endpoint": "GET /flights/search",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 3
+    },
+    {
+      "method": "GET",
+      "path": "/loyalty/<customer_id>",
+      "endpoint": "GET /loyalty/<customer_id>",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401,
+        403
+      ],
+      "asserted_statuses": [
+        200,
+        403
+      ],
+      "requests": 14
+    },
+    {
+      "method": "GET",
+      "path": "/payments/<charge_id>",
+      "endpoint": "GET /payments/<charge_id>",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 3
+    },
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "endpoint": "POST /auth/login",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400,
+        401
+      ],
+      "asserted_statuses": [
+        200,
+        400,
+        401
+      ],
+      "requests": 15
+    },
+    {
+      "method": "POST",
+      "path": "/auth/register",
+      "endpoint": "POST /auth/register",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        201,
+        400
+      ],
+      "asserted_statuses": [
+        201,
+        400
+      ],
+      "requests": 12
+    },
+    {
+      "method": "POST",
+      "path": "/bookings",
+      "endpoint": "POST /bookings",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        201,
+        400,
+        401
+      ],
+      "asserted_statuses": [
+        201,
+        400
+      ],
+      "requests": 8
+    },
+    {
+      "method": "POST",
+      "path": "/bookings/<booking_id>/cancel",
+      "endpoint": "POST /bookings/<booking_id>/cancel",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401,
+        403,
+        404
+      ],
+      "asserted_statuses": [
+        200,
+        403,
+        404
+      ],
+      "requests": 7
+    },
+    {
+      "method": "POST",
+      "path": "/bookings/<booking_id>/confirm",
+      "endpoint": "POST /bookings/<booking_id>/confirm",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        401,
+        403,
+        404
+      ],
+      "asserted_statuses": [
+        200,
+        403,
+        404
+      ],
+      "requests": 6
+    },
+    {
+      "method": "POST",
+      "path": "/flights/<flight_id>/release",
+      "endpoint": "POST /flights/<flight_id>/release",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 3
+    },
+    {
+      "method": "POST",
+      "path": "/flights/<flight_id>/reserve",
+      "endpoint": "POST /flights/<flight_id>/reserve",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 3
+    },
+    {
+      "method": "POST",
+      "path": "/loyalty/<customer_id>/points",
+      "endpoint": "POST /loyalty/<customer_id>/points",
+      "auth_required": true,
+      "covered": true,
+      "statuses": [
+        200,
+        400,
+        401,
+        403
+      ],
+      "asserted_statuses": [
+        200,
+        400,
+        403
+      ],
+      "requests": 11
+    },
+    {
+      "method": "POST",
+      "path": "/payments/collect",
+      "endpoint": "POST /payments/collect",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 3
+    },
+    {
+      "method": "POST",
+      "path": "/payments/refund",
+      "endpoint": "POST /payments/refund",
+      "auth_required": false,
+      "covered": true,
+      "statuses": [
+        200,
+        400
+      ],
+      "asserted_statuses": [
+        200,
+        400
+      ],
+      "requests": 3
+    }
+  ],
+  "framework_public_page_allowlist": [
+    "/accounts/login/",
+    "/accounts/password_reset/",
+    "/accounts/password_reset/done/",
+    "/accounts/register/",
+    "/accounts/reset/done/",
+    "/accounts/signup/",
+    "/admin/login/",
+    "/forgot-password",
+    "/login",
+    "/register",
+    "/reset",
+    "/reset-password"
+  ]
+}

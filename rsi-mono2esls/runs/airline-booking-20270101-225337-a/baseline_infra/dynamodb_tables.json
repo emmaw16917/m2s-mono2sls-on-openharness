@@ -1,0 +1,14 @@
+[
+  {"name": "Airline-Flight-dev", "partitionKey": "id"},
+  {
+    "name": "Airline-Booking-dev",
+    "partitionKey": "id",
+    "gsis": [{"indexName": "customer-index", "partitionKey": "customer"}]
+  },
+  {
+    "name": "Airline-Loyalty-dev",
+    "partitionKey": "id",
+    "gsis": [{"indexName": "customer-flag-index", "partitionKey": "customerId", "sortKey": "flag"}]
+  },
+  {"name": "Airline-Users-dev", "partitionKey": "sub"}
+]

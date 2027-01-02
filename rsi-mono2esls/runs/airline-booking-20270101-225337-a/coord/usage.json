@@ -41,6 +41,25 @@
       "stream_events": 207,
       "tool_calls": 74,
       "tool_errors": 2
+    },
+    {
+      "stage": "A3",
+      "attempt": 1,
+      "started": "2027-01-02T13:18:25+0800",
+      "worker_wall_s": 1157,
+      "checks": [
+        "write_scope",
+        "tools_unchanged",
+        "check_a3_baseline"
+      ],
+      "calls": 20,
+      "input_tokens": 823936,
+      "cached_input_tokens": 709095,
+      "output_tokens": 19463,
+      "reasoning_in_output": 9802,
+      "stream_events": 90,
+      "tool_calls": 34,
+      "tool_errors": 1
     }
   ]
 }

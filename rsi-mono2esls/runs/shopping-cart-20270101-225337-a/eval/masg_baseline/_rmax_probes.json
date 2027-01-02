@@ -1,0 +1,112 @@
+{
+  "probes": [
+    {
+      "label": "PROBE_1",
+      "target_rps": 20.0,
+      "achieved_rps": 19.99,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 154.5,
+      "p99_ceiling_ms": 1500.0,
+      "max_cpu_pct": 48.27,
+      "cw_observed": true,
+      "slo_valid": true
+    },
+    {
+      "label": "PROBE_2",
+      "target_rps": 40.0,
+      "achieved_rps": 39.871,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 193.0,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 25.7,
+      "cw_observed": true,
+      "slo_valid": true
+    },
+    {
+      "label": "PROBE_3",
+      "target_rps": 80.0,
+      "achieved_rps": 53.673,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 5173.9,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 56.08,
+      "cw_observed": true,
+      "slo_valid": false
+    },
+    {
+      "label": "PROBE_4",
+      "target_rps": 60.0,
+      "achieved_rps": 52.183,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 4497.0,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 46.96,
+      "cw_observed": true,
+      "slo_valid": false
+    },
+    {
+      "label": "PROBE_5",
+      "target_rps": 50.0,
+      "achieved_rps": 49.626,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 364.3,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 44.82,
+      "cw_observed": true,
+      "slo_valid": true
+    },
+    {
+      "label": "PROBE_6",
+      "target_rps": 55.0,
+      "achieved_rps": 52.99,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 1152.9,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 53.36,
+      "cw_observed": true,
+      "slo_valid": false
+    },
+    {
+      "label": "PROBE_7",
+      "target_rps": 52.5,
+      "achieved_rps": 51.867,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 887.7,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 41.23,
+      "cw_observed": true,
+      "slo_valid": true
+    }
+  ],
+  "controller": {
+    "done": true,
+    "next_rps": null,
+    "phase": "converged",
+    "low_rps": 52.5,
+    "high_rps": 55.0,
+    "r_max_rps": 51.867,
+    "reason": "bracketed [52.50, 55.00] (gap=4.8%)"
+  },
+  "confirm_attempts": [
+    {
+      "label": "CONFIRM_RMAX",
+      "target_rps": 51.867,
+      "achieved_rps": 51.801,
+      "error_rate": 0.0,
+      "max_cat_error_rate": 0.0,
+      "max_cat_p99_ms": 559.9,
+      "p99_ceiling_ms": 1000.0,
+      "max_cpu_pct": 54.84,
+      "slo_valid": true
+    }
+  ],
+  "confirm_passed": true,
+  "confirmed_rmax_rps": 51.801
+}

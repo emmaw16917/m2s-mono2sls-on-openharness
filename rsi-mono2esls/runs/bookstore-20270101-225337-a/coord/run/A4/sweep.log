@@ -1,0 +1,77 @@
+# Sanitized sweep.log | original line numbers | financial and infrastructure details removed
+002  checkpoint before_golden
+005  regional runner ready 12 pinned files including wrappers
+006  checkpoint GOLDEN
+007  preparing GOLDEN 20.000 60
+008  prepared GOLDEN scenarios 1666
+009  A4 functional golden check
+010  real HTTP test {'ok': True, 'passed': 9, 'failed': 0, 'total': 9, 'coverage_pct': 100.0}
+011  checkpoint PROBE_1
+012  preparing PROBE_1 20.000 30
+013  prepared PROBE_1 scenarios 1558
+014  checkpoint PROBE_2
+015  preparing PROBE_2 40.000 30
+016  prepared PROBE_2 scenarios 1666
+017  checkpoint PROBE_3
+018  preparing PROBE_3 80.000 30
+019  prepared PROBE_3 scenarios 1882
+020  checkpoint PROBE_4
+021  preparing PROBE_4 160.000 30
+022  prepared PROBE_4 scenarios 2314
+023  checkpoint PROBE_5
+024  preparing PROBE_5 320.000 30
+025  prepared PROBE_5 scenarios 3178
+026  checkpoint PROBE_6
+027  preparing PROBE_6 640.000 30
+028  prepared PROBE_6 scenarios 4906
+029  checkpoint PROBE_7
+030  preparing PROBE_7 480.000 30
+031  prepared PROBE_7 scenarios 4042
+032  checkpoint PROBE_8
+033  preparing PROBE_8 560.000 30
+034  prepared PROBE_8 scenarios 4474
+035  checkpoint PROBE_9
+036  preparing PROBE_9 520.000 30
+037  prepared PROBE_9 scenarios 4258
+038  checkpoint PROBE_10
+039  preparing PROBE_10 500.000 30
+040  prepared PROBE_10 scenarios 4149
+041  checkpoint CONFIRM_RMAX
+042  preparing CONFIRM_RMAX 479.632 90
+043  prepared CONFIRM_RMAX scenarios 9222
+044  checkpoint L0
+045  preparing L0 1.0 45
+046  prepared L0 scenarios 1458
+047  checkpoint L1
+048  preparing L1 15.996 180
+049  prepared L1 scenarios 1968
+050  checkpoint L2
+051  preparing L2 63.983 180
+052  prepared L2 scenarios 3523
+053  checkpoint L3
+054  preparing L3 103.972 180
+055  prepared L3 scenarios 4820
+056  checkpoint L4
+057  preparing L4 135.963 180
+058  prepared L4 scenarios 5856
+059  checkpoint L5
+060  preparing L5 159.957 180
+061  prepared L5 scenarios 6633
+062  checkpoint L6_15x
+063  preparing L6_15x 239.935 180
+064  prepared L6_15x scenarios 9224
+065  checkpoint L6_15x
+066  preparing L6_15x 239.935 180
+067  prepared L6_15x scenarios 9224
+068  checkpoint BURST
+069  preparing BURST 239.935 240
+070  prepared BURST scenarios 11816
+073  checkpoint after_run
+075  checkpoint before_burst_resume
+078  regional runner ready 12 pinned files including wrappers
+079  checkpoint BURST
+080  preparing BURST 239.935 240
+081  prepared BURST scenarios 11816
+082  archive fit outside 5%, using persisted M-ref fit 63.981 159.957
+083  A4 gate False None 159.957 ['BURST']
+086  checkpoint after_run

@@ -1,0 +1,38 @@
+{
+  "ok": false,
+  "check_summary": "[V11.2-BURST-NOSCALE] CPU-bound BURST never scaled out (instances 1->1, max_err=0.0%, cooldown=never_scaled_out)",
+  "check_relay": "CPU 瓶颈单体的 BURST 点全程停留在 1 台实例从未触发 ASG 扩容（峰值错误率 0.0%），请确认 ASG TargetTracking 70% 策略在线并使用连续不间断峰值施压重测 BURST。",
+  "r_max_rps": 159.957,
+  "load_points_rps": {
+    "L0": 0.0,
+    "L1": 15.996,
+    "L2": 63.983,
+    "L3": 103.972,
+    "L4": 135.963,
+    "L5": 159.957,
+    "L6_15x": 239.935,
+    "L6_20x": 319.914
+  },
+  "executed_points": [
+    "BURST"
+  ],
+  "reused_points": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6_15x"
+  ],
+  "reconciled_points": [
+    "BURST",
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6_15x"
+  ]
+}

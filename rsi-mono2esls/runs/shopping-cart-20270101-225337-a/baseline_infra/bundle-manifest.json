@@ -1,0 +1,13 @@
+{
+  "deployed_sha256": {
+    "app.py": "8ae1f3f0bbd2a745e9da14ef311fda380fc3fc6e3ef3f1dfcdf50cee70186c76",
+    "auth.py": "03be3e391d17c71cc52c98fcaa6c8cdbc91c889ba2e46c77111ea994d9273200",
+    "db.py": "dac9b40890bf1b27ad39bc2c804f294600e1e3023eeb6db6fe4495b2ef8c9e86",
+    "init_dynamodb.py": "50be77a1eeb051af6b29e4e8f27fddda06c81c607fff012b7fce0a1e4bd584be",
+    "models.py": "bea96828ba97fba593bd9fb95bb98323f0343e1a201210765ac41acdbc4068b9",
+    "requirements.txt": "13915526143929217260bbf16f0a8b9abf8dd16054b7fcea89f7ee828639f300",
+    "rsi_entry.py": "c5f69b996dfbd59f018c2f4ee67a24ce4e0272dc2ed6da775bd286c3ee586ddc"
+  },
+  "archive_entry_lf_sha256": "c9c51c012ce631372ef0b334042d21d6777d60ebb3462a3d22cfa3ba82605acd",
+  "note": "实测清单按原始字节计算。发布入口仅统一为 LF 换行，另列摘要。"
+}

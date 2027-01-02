@@ -1,0 +1,24 @@
+{
+  "app": "airline-booking",
+  "stage": "A4",
+  "accepted": false,
+  "frozen": false,
+  "board_state": "open",
+  "expected_points": 8,
+  "measured_points": 0,
+  "point_flags_true": 0,
+  "A3_regression": {
+    "ok": true,
+    "passed": 9,
+    "failed": 0,
+    "total": 9,
+    "coverage_pct": 100.0
+  },
+  "points": [],
+  "outcome": "blocked_before_golden",
+  "step": "warm_payments",
+  "expected_http": 200,
+  "observed_http": 400,
+  "golden_executed": false,
+  "reason": "模拟支付写入后查询返回未找到。两次只读抽查使用不同样本。进程内存不共享是疑似原因，未逐请求追踪进程。"
+}

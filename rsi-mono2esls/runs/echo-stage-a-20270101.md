@@ -1,33 +1,34 @@
 # Echo · 三应用 Stage A 阶段记录
 
-2027-01-01 至 01-02（UTC+8），基于 [8b4fde84](https://github.com/emmaw16917/m2s-mono2sls-on-openharness/tree/8b4fde84b69d5b6cb2b55e9244c24da61d8213a7/rsi-mono2esls)。三个应用并行完成 A1、A2，Bookstore 单独续跑 A3。**三套均未完成 A4 校准，暂不用于论文性能排名。**
+2027-01-01 至 01-02（UTC+8），基于 [8b4fde84](https://github.com/emmaw16917/m2s-mono2sls-on-openharness/tree/8b4fde84b69d5b6cb2b55e9244c24da61d8213a7/rsi-mono2esls)。三个应用均通过 A3，**A4 全部未通过，套件尚未冻结，暂不用于论文性能排名。** 本次追加 Airline Booking、Shopping Cart 的 A3，以及三个应用的 A4 记录。
 
-| 应用 | 已通过 | A1 业务接口 | A2 负载类别 | 业务流程 | 异步检查规格 | 运行记录 |
-|---|---|---:|---:|---:|---:|---|
-| [Bookstore](bookstore-20270101-225337-a/) | A1–A3 | 15 | 14 | 4 | 1 | [报告](bookstore-20270101-225337-a/coord/report.md) · [Trace](bookstore-20270101-225337-a/coord/run/) |
-| [Airline-booking](airline-booking-20270101-225337-a/) | A1、A2 | 18 | 14 | 5 | 2 | [报告](airline-booking-20270101-225337-a/coord/report.md) · [Trace](airline-booking-20270101-225337-a/coord/run/) |
-| [Shopping-cart](shopping-cart-20270101-225337-a/) | A1、A2 | 10 | 10 | 8 | 1 | [报告](shopping-cart-20270101-225337-a/coord/report.md) · [Trace](shopping-cart-20270101-225337-a/coord/run/) |
+| 应用 | A3 回归 | 有成功断言的接口 | A4 实测点 | 点级通过 | 进度与记录 |
+|---|---:|---:|---:|---:|---|
+| [Bookstore](bookstore-20270101-225337-a/) | 9/9 | 15/15 | 8/8 | 7/8 | [A3](bookstore-20270101-225337-a/storage/stage_reports/A3.json) · [A4](bookstore-20270101-225337-a/eval/masg_baseline/review.json) · [日志与轨迹](bookstore-20270101-225337-a/coord/run/) |
+| [Airline Booking](airline-booking-20270101-225337-a/) | 9/9 | 18/18 | 0/8 | 未执行 | [A3](airline-booking-20270101-225337-a/storage/stage_reports/A3.json) · [A4](airline-booking-20270101-225337-a/eval/masg_baseline/review.json) · [日志与轨迹](airline-booking-20270101-225337-a/coord/run/) |
+| [Shopping Cart](shopping-cart-20270101-225337-a/) | 7/7 | 10/10 | 8/8 | 7/8 | [A3](shopping-cart-20270101-225337-a/storage/stage_reports/A3.json) · [A4](shopping-cart-20270101-225337-a/eval/masg_baseline/review.json) · [日志与轨迹](shopping-cart-20270101-225337-a/coord/run/) |
 
-三套均使用 GPT-6.2 Sol xhigh、`benchmark`、`adaptive`、`full_async`、`--no-official-tests`。本轮只向工作进程提供各自单体源码。每个阶段保留了原始验收规则，均首次提交通过。报告中的 `stopped` 表示按指定阶段停止。运行中有工具调用报错，错误标记保留在事件流中。
+A1、A2 并行，A4 错峰。配置为 GPT-6.2 Sol xhigh、`benchmark`、`adaptive`、`full_async`、`--no-official-tests`。三个应用的 A2 回归用例均由 Stage A 基于单体源码生成，接口覆盖以各自 A1 清单为分母。论文功能等价性仍使用独立的 Mono2SLS E2E。负载配置的 `frozen` 仅指请求配比固定。
+
+## 为什么 A4 没通过
+
+- **Bookstore** 的突发目标约 240 RPS，最高一分钟平均 CPU 51.50%，未扩容。确认吞吐和标定值差距较大，需核查 CPU 缺样和容量选取。大事件超限后采用无损压缩，复用前七点，仅补跑突发点。拟合恢复限制见 [Bookstore 说明](bookstore-20270101-225337-a/README.md)。
+- **Airline Booking** 在模拟支付准备阶段中止。写入后查询偶发找不到，疑与多进程内存不共享有关。建议统一模拟支付状态共享方案，再验证跨进程、跨实例读取。
+- **Shopping Cart** 突发时最高单类错误率 14.29%，最高一分钟平均 CPU 59.33%。健康检查失败后只发生实例替换，未扩容。建议检查排队和下游等待后再确定瓶颈。
+
+两套完成八点的应用均触发 `V11.2-BURST-NOSCALE`。建议分开诊断“压力可能不足”和“已经过载但未扩容”。两套都按 240 秒准备突发数据，实际有 9 个 60 秒峰值窗口，还需核对一次性数据是否跨窗口复用。尚无证据将本轮错误归因于数据耗尽。
+
+## 如何读归档
+
+- 先看各目录的 `README.md` 和 `eval/masg_baseline/review.json`。后者是从本轮记录整理的审阅摘要。原始点级标记来自 `all_slo_passed`，部分通过点仍含类别级 `inconclusive`。逐类结果保留在各点的 `point.json`。
+- 两套完成测量的应用保留探测、标定、逐点汇总和验收文件。`storage/stage_reports/A4.json` 的 `COMPLETE` 只表示测量完成，最终以 `_a4_auto_result.json` 的 `ok: false` 为准。Airline Booking 没有产生 A4 标定报告或负载点，只归档准备失败和只读抽查证据。
+- `coord/report.md`、`events.jsonl` 与 `usage.json` 记录调度器至 A3 的结果。A4 独立执行，未调用模型，不计入模型用量。A3 阶段材料中关于尚未开始 A4 的文字只描述当时的交接状态。
+- `coord/run/A3-a1/` 保留脱敏调度、MCP 和模型工具事件。新增 263 条事件，65 次模型调用逐次核对用量。保留顺序、工具类型、错误标记和用量，操作类别由关键词归纳。未包含模型原文、命令和原始输出。
+- `coord/run/A4/` 的 `sweep.log` 保留原始行号，`trace.jsonl` 从同一日志提取 160 条执行事件，`errors.log` 仅保留异常类型与类别。各目录的 `usage.jsonl` 是读写采样，`regional.jsonl` 是同区准备与功能检查用时。A4 没有 Agent 对话轨迹。
+- `baseline_infra/` 归档单体部署模板和实测验收。应用目录保留既有 `seed_data/`、`loadtest/` 和 `tests/functional/`，负载配置未改。部署、访问控制和恢复包含本机适配，未验证其他环境下自动复现。审阅副本省略本机路径、测试身份、真实地址、资源标识、连接参数、原始请求和私有工作区，不可用作直接续跑目录。
 
 ## Bookstore 实测范围
 
 [验收记录](bookstore-20270101-225337-a/baseline_infra/a3_verify_all.json) · [场景结果](bookstore-20270101-225337-a/baseline_infra/smoke_functional.json) · [覆盖明细](bookstore-20270101-225337-a/baseline_infra/smoke_coverage.json)
 
 原单体没有公开健康检查路由。A3 生成的部署入口加载原始服务后增加 `/health`，业务路由未改。模型负责生成配置和处理回执，隔离环境外的受信任调度端执行 CDK 部署、上传、导入与实测。真实 AWS 单体基线读回核实 384 本书，9 个 A2 冒烟场景均通过，覆盖 A1 登记的 15 个业务接口。另验证健康接口和 CPU、内存指标可采集。此次包含本机部署适配，尚未验证原命令在其他电脑上全自动跑通。
-
-这里的 `tests/functional` 由 Stage A 基于单体源码生成，仅用于本轮回归与冒烟。论文功能等价性仍使用 Mono2SLS 的独立 E2E 套件。接口覆盖率以各自 A1 清单为分母。工作负载中 `frozen` 表示请求配比固定，正式套件仍待 A4 及组内复核。
-
-## 建议优先复核
-
-- Bookstore 两次本地渲染均为 3,699 行，冷探测不同输入数分别为 12 和 11。建议核对跨基线采样的一致性，记录每档实际不同输入数。
-- Airline-booking 的一次性订座数据应按窗口分配。建议检查 BURST 多窗口是否会复用同一条数据。
-- 三套都应在 A4 比对各档实际请求配比、业务成功数、异步检查完成数，再确定跨基线使用的统一口径。上述风险尚未在 A4 验证。
-
-## 目录与脱敏范围
-
-- `storage/` 保存单体画像、负载配置和阶段报告，`seed_data/`、`loadtest/`、`tests/functional/` 分别保存数据准备、负载生成与回归用例。Bookstore 另有 `baseline_infra/`。
-- `coord/events.jsonl` 记录阶段事件，`coord/usage.json` 汇总阶段用时与 API 用量。输入含缓存命中，输出含推理 token。只统计各应用阶段，不含连通性预检。用时包括等待和验证。
-- `coord/run/<阶段>-a1/` 含脱敏后的调度日志、MCP 日志和 `stream.jsonl`。7 个阶段共 974 条事件，保留顺序、工具类型、错误标记、可识别的操作类别和每次模型调用的统计。操作类别按命令关键词归纳，时间与用量按调用顺序关联到本地账本。模型文本、命令正文、原始工具输出、会话标识、账号、网络地址和密钥未发布。
-- 发布副本采用统一目录名，数据准备脚本按仓库路径查找单体。Bookstore 的部署副本保留了本次使用的访问限制，需自行设置测试客户端地址。Airline-booking 的固定测试身份改为从环境读取。三份 `workload_profile.json` 均与原产物逐字节一致。发布副本已离线复核，未另做云端复测。
-- 这些目录用于审阅，未包含可直接恢复的本机任务数据库、工作进程配置或实时部署输出。不要将新运行写入归档目录。

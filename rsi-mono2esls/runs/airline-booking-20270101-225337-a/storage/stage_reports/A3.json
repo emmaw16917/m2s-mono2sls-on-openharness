@@ -1,0 +1,91 @@
+{
+  "task_id": "A3",
+  "stage": "A3",
+  "attempt": 1,
+  "app_id": "airline-booking",
+  "run_tag": "airline-booking-20270101-225337-a",
+  "status": "completed",
+  "summary": "已生成单体 M-asg 基线。受信调度端回执确认 CDK 合规、真实 AWS 部署、代码包上传、DynamoDB 种子导入及线上验收全部通过。",
+  "artifacts": [
+    "storage/baseline_spec.json",
+    "baseline_infra/cdk.json",
+    "baseline_infra/dynamodb_tables.json",
+    "baseline_infra/bundle_overlay/rsi_entry.py",
+    "baseline_infra/ready.json"
+  ],
+  "baseline": {
+    "region": "us-east-1",
+    "primary_az": "us-east-1a",
+    "secondary_subnet_az": "us-east-1b",
+    "instance_type": "m7g.large",
+    "instance_vcpu": 2,
+    "instance_memory_gb": 8.0,
+    "s_b_memory_floor_gb": 1.0,
+    "arm64_used": true,
+    "asg_min_capacity": 1,
+    "asg_max_capacity": 4,
+    "asg_target_utilization_pct": 70.0,
+    "runtime": "Python 3.12 / Gunicorn (2 workers)",
+    "app_port": 5000,
+    "health_path": "/health",
+    "db_engine": "dynamodb",
+    "db_instance_class": "on-demand",
+    "background_worker_mode": "none",
+    "background_worker_note": "原单体无后台队列；预订落库和积分累加仍在请求内执行，未关闭任何任务。A2 的两项 eventual_decouplable canary 观察原生业务结果。",
+    "payment_mode": "simulation"
+  },
+  "offline_checks": {
+    "baseline_spec_schema": "PASS",
+    "native_dynamodb_contract": "PASS: 四张隔离表的主键、字符串键类型及两个 GSI 均与原初始化脚本一致",
+    "wsgi_entry": "PASS: 模拟 SSM 响应验证先配置 JWT 再导入应用、/health 正常、无效配置拒绝启动",
+    "official_tests_accessed": false
+  },
+  "verification": {
+    "source": "trusted local deployment operator receipt",
+    "passed": true,
+    "verified_at": "2027-01-02T13:37:01.672731",
+    "methods": [
+      "scripts/verify_baseline.py",
+      "verify_a3_baseline_all",
+      "existing A2 tests/functional/run_tests.py"
+    ],
+    "cdk": {
+      "passed": true,
+      "templates": 1,
+      "resources": 21
+    },
+    "bundle_files": 12,
+    "seed": {
+      "verified": true,
+      "tables": 4,
+      "nonempty_tables": 4,
+      "rows_first_page": [
+        1150,
+        382,
+        64,
+        142
+      ]
+    },
+    "live": {
+      "http_status": 200,
+      "asg_in_service": 1,
+      "alb_healthy_targets": 1,
+      "ec2_cpu_datapoints": 5,
+      "cwagent_mem_datapoints": 5
+    },
+    "functional": {
+      "ok": true,
+      "passed": 9,
+      "failed": 0,
+      "total": 9,
+      "coverage_pct": 100.0,
+      "endpoints": 18
+    },
+    "operator_adjustments": "部署端将 ALB 入站限制到验证客户端地址，将 SSM 读取限制到本次运行参数；上传经哈希检查的运行文件，并通过原 A2 reset.py 在已验证的隔离表导入种子。"
+  },
+  "handoff": {
+    "known_limit": "模拟支付与退款状态仍驻留在各 Gunicorn 进程内，进程和实例之间不共享。本次功能验收通过，不代表跨进程支付可见性已验证。",
+    "a4_started": false,
+    "archive_note": "仅记录 A3 交接时刻。A4 后续执行与未通过原因见 eval/masg_baseline/review.json。"
+  }
+}

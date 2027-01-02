@@ -1,0 +1,13 @@
+{
+  "archived_fit": 63.981,
+  "original_fit": 159.957,
+  "mode": "preserve original calibration; re-anchor only measured fields, L0 via L1 and BURST via L4; no L6_20x data",
+  "measured": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6_15x"
+  ]
+}

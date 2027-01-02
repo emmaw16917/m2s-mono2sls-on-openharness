@@ -1,0 +1,73 @@
+# Sanitized sweep.log | original line numbers | financial and infrastructure details removed
+002  checkpoint before_golden
+005  checkpoint GOLDEN
+006  preparing GOLDEN 20.000 60
+007  prepared GOLDEN scenarios 2391
+008  A4 functional golden check
+009  real HTTP test {'ok': False, 'passed': 5, 'failed': 2, 'total': 7, 'coverage_pct': 100.0} endpoints 10
+010  A4 gate False functional_golden_gate None None
+012  checkpoint after_run
+014  checkpoint before_golden
+017  checkpoint GOLDEN
+018  preparing GOLDEN 20.000 60
+020  checkpoint after_run
+022  checkpoint before_golden
+025  regional runner ready 14 pinned files including wrappers
+026  checkpoint GOLDEN
+027  preparing GOLDEN 20.000 60
+028  prepared GOLDEN scenarios 2391
+029  A4 functional golden check
+030  real HTTP test {'ok': True, 'passed': 7, 'failed': 0, 'total': 7, 'coverage_pct': 100.0}
+031  checkpoint PROBE_1
+032  preparing PROBE_1 20.000 30
+033  prepared PROBE_1 scenarios 2265
+034  checkpoint PROBE_2
+035  preparing PROBE_2 40.000 30
+036  prepared PROBE_2 scenarios 2391
+037  checkpoint PROBE_3
+038  preparing PROBE_3 80.000 30
+039  prepared PROBE_3 scenarios 2643
+040  checkpoint PROBE_4
+041  preparing PROBE_4 60.000 30
+042  prepared PROBE_4 scenarios 2517
+043  checkpoint PROBE_5
+044  preparing PROBE_5 50.000 30
+045  prepared PROBE_5 scenarios 2454
+046  checkpoint PROBE_6
+047  preparing PROBE_6 55.000 30
+048  prepared PROBE_6 scenarios 2486
+049  checkpoint PROBE_7
+050  preparing PROBE_7 52.500 30
+051  prepared PROBE_7 scenarios 2471
+052  checkpoint CONFIRM_RMAX
+053  preparing CONFIRM_RMAX 51.867 90
+054  prepared CONFIRM_RMAX scenarios 3121
+055  checkpoint L0
+056  preparing L0 1.0 45
+057  prepared L0 scenarios 2149
+058  checkpoint L1
+059  preparing L1 3.987 180
+060  prepared L1 scenarios 2291
+061  checkpoint L2
+062  preparing L2 15.948 180
+063  prepared L2 scenarios 2743
+064  checkpoint L3
+065  preparing L3 25.916 180
+066  prepared L3 scenarios 3118
+067  checkpoint L4
+068  preparing L4 33.890 180
+069  prepared L4 scenarios 3421
+070  checkpoint L5
+071  preparing L5 39.871 180
+072  prepared L5 scenarios 3647
+073  checkpoint L6_15x
+074  preparing L6_15x 59.806 180
+075  prepared L6_15x scenarios 4400
+076  checkpoint L6_15x
+077  preparing L6_15x 59.806 180
+078  prepared L6_15x scenarios 4400
+079  checkpoint BURST
+080  preparing BURST 59.806 240
+081  prepared BURST scenarios 5153
+082  A4 gate False None 39.858 ['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6_15x', 'BURST']
+085  checkpoint after_run

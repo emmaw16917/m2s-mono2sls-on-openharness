@@ -1,0 +1,78 @@
+{
+  "ok": true,
+  "passed": 9,
+  "failed": 0,
+  "total": 9,
+  "mode": "track_b",
+  "tiers": {
+    "L-Core": {
+      "passed": 5,
+      "failed": 0
+    },
+    "L-Sec": {
+      "passed": 2,
+      "failed": 0
+    },
+    "L-Strict": {
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  "cases": [
+    {
+      "tier": "L-Core",
+      "name": "core_catalog",
+      "ok": true,
+      "elapsed_s": 6.203
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_identity",
+      "ok": true,
+      "elapsed_s": 4.391
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_booking",
+      "ok": true,
+      "elapsed_s": 17.297
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_payment",
+      "ok": true,
+      "elapsed_s": 3.39
+    },
+    {
+      "tier": "L-Core",
+      "name": "core_loyalty",
+      "ok": true,
+      "elapsed_s": 8.485
+    },
+    {
+      "tier": "L-Sec",
+      "name": "sec_routes",
+      "ok": true,
+      "elapsed_s": 21.437
+    },
+    {
+      "tier": "L-Sec",
+      "name": "sec_roles",
+      "ok": true,
+      "elapsed_s": 20.516
+    },
+    {
+      "tier": "L-Strict",
+      "name": "strict_validation",
+      "ok": true,
+      "elapsed_s": 26.812
+    },
+    {
+      "tier": "L-Strict",
+      "name": "strict_conflicts",
+      "ok": true,
+      "elapsed_s": 9.016
+    }
+  ],
+  "coverage_pct": 100.0
+}

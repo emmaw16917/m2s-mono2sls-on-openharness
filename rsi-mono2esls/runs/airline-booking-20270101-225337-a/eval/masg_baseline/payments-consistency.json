@@ -1,0 +1,22 @@
+{
+  "observations": [
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200,
+    200
+  ],
+  "matching_charge": 14,
+  "missing_charge": 0,
+  "same_existing_fixture": true,
+  "only_get": true
+}

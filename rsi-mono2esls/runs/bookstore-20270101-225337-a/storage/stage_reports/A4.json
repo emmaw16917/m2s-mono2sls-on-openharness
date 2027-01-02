@@ -1,0 +1,53 @@
+{
+  "stage": "A4",
+  "status": "COMPLETE",
+  "orchestrator": "stage_a4_auto_v11 then run_bench_sweep resume (lossless transport for oversized events)",
+  "calibration_headline": {
+    "r_max_rps": 159.957,
+    "bottleneck_resource": "cpu",
+    "r_squared": 0.98215,
+    "monolith_hourly_fixed_cost_usd": 0.1041,
+    "monolith_per_request_var_cost_usd": 4.37e-07,
+    "load_points_rps": {
+      "L0": 0.0,
+      "L1": 15.996,
+      "L2": 63.983,
+      "L3": 103.972,
+      "L4": 135.963,
+      "L5": 159.957,
+      "L6_15x": 239.935,
+      "L6_20x": 319.914
+    }
+  },
+  "masg_sweep": {
+    "executed_points": [
+      "BURST"
+    ],
+    "reused_points": [
+      "L0",
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6_15x"
+    ],
+    "reconciled_points": [
+      "BURST",
+      "L0",
+      "L1",
+      "L2",
+      "L3",
+      "L4",
+      "L5",
+      "L6_15x"
+    ]
+  },
+  "resume_note": "Earlier M-ref pin and M-asg restore responses were not persisted by interrupted auto run. Retained real probe records and seven existing points. Gate result reported separately.",
+  "archive_review": {
+    "accepted": false,
+    "frozen": false,
+    "gate": "V11.2-BURST-NOSCALE",
+    "note": "COMPLETE 仅指压测执行完毕。原始验收结果见 eval/masg_baseline/_a4_auto_result.json。"
+  }
+}

@@ -1,0 +1,177 @@
+{
+  "coverage_pct": 100.0,
+  "covered": 10,
+  "total": 10,
+  "uncovered_endpoints": [],
+  "h7_passed": true,
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/cart",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "absolute_update_upserts_and_cookie_scope",
+          "guest_cart_crud_and_aggregate",
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout",
+          "structured_error_semantics",
+          "user_and_guest_partitioning"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/cart/<product_id>/total",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "catalog_browse",
+          "guest_cart_crud_and_aggregate",
+          "migrate_merge_and_checkout",
+          "structured_error_semantics"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/product",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "absolute_update_upserts_and_cookie_scope",
+          "catalog_browse",
+          "guest_cart_crud_and_aggregate",
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout",
+          "structured_error_semantics",
+          "user_and_guest_partitioning"
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/product/<product_id>",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "catalog_browse"
+        ],
+        "404": [
+          "structured_error_semantics"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/auth/login",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout",
+          "structured_error_semantics",
+          "user_and_guest_partitioning"
+        ],
+        "400": [
+          "structured_error_semantics"
+        ],
+        "401": [
+          "structured_error_semantics"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/auth/register",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "201": [
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout",
+          "structured_error_semantics",
+          "user_and_guest_partitioning"
+        ],
+        "400": [
+          "structured_error_semantics"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/cart",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "guest_cart_crud_and_aggregate",
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout",
+          "user_and_guest_partitioning"
+        ],
+        "400": [
+          "structured_error_semantics"
+        ],
+        "404": [
+          "structured_error_semantics"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/cart/checkout",
+      "auth_required": true,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout",
+          "user_and_guest_partitioning"
+        ],
+        "401": [
+          "jwt_gate_and_guest_precedence"
+        ]
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/cart/migrate",
+      "auth_required": true,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "jwt_gate_and_guest_precedence",
+          "migrate_merge_and_checkout"
+        ],
+        "401": [
+          "jwt_gate_and_guest_precedence"
+        ]
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/cart/<product_id>",
+      "auth_required": false,
+      "covered": true,
+      "statuses": {
+        "200": [
+          "absolute_update_upserts_and_cookie_scope",
+          "guest_cart_crud_and_aggregate",
+          "user_and_guest_partitioning"
+        ],
+        "400": [
+          "structured_error_semantics"
+        ],
+        "404": [
+          "structured_error_semantics"
+        ]
+      }
+    }
+  ]
+}

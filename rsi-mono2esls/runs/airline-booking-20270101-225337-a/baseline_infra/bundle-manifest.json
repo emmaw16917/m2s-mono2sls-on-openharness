@@ -1,0 +1,18 @@
+{
+  "deployed_sha256": {
+    "app.py": "cec2c8f051d3c19900bf6dfa1eb0a33c6d10dfdb1228b7be1bc5a4733c8a3293",
+    "config.py": "d86abf6d8adb7b9e3f9844890d184cb60a279d4ca4971e1cdb32ac74ba950c6a",
+    "data/__init__.py": "d359234e00706441001c0c5b4f952c6cc89d72abd411417ace98279154d2f9a0",
+    "data/storage.py": "795db8a25659bc74315da2874dd2bc8f0a99c6a7f417787ffdf313bee64fe211",
+    "requirements.txt": "f8cee4dcdecb97c5f1588915102c86805a6841cbe72df06d47d47d6cd037137d",
+    "services/__init__.py": "560738c43c586e9c818ab1c8439330add98e5602531ca66316e3d91e97b39e29",
+    "services/auth.py": "c3678b6212b5602df542871c1ee129f57f9245f2550fb02b7d1333f837d22f5e",
+    "services/booking.py": "93054cc56b04621db65097e949e345b295faa2121283d16e446016d5914b29a2",
+    "services/catalog.py": "fb3eae8980bc540f593ae7172a9f70004d2c74f7011f48110f0ebd2d61ef7497",
+    "services/loyalty.py": "4a96c65daf2e28ead507ef5b3dd3c0d38dd6e1b14de13cecec9e9487102f4a9c",
+    "services/payment.py": "5a640fd5d81cb01835dd330eb5c9500270f62e658739a09f75637ff768ac724e",
+    "rsi_entry.py": "b4973de9f38036abc788cb88a4f3953d18e56bb1e4b8265cca25359e0b0a5d56"
+  },
+  "archive_entry_lf_sha256": "6390da144180334da6d8c9c9e1fbe9e8782fa619b45399d274d3e060031e4b6b",
+  "note": "实测清单按原始字节计算。发布入口仅统一为 LF 换行，另列摘要。"
+}

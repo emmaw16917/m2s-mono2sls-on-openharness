@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "passed": 7,
+  "failed": 0,
+  "total": 7,
+  "coverage_pct": 100.0,
+  "h7_passed": true,
+  "tiers": [
+    "L-Core",
+    "L-Sec",
+    "L-Strict"
+  ],
+  "cases": [
+    {
+      "tier": "L-Core",
+      "name": "catalog_browse",
+      "passed": true,
+      "elapsed_s": 3.204
+    },
+    {
+      "tier": "L-Core",
+      "name": "guest_cart_crud_and_aggregate",
+      "passed": true,
+      "elapsed_s": 15.968
+    },
+    {
+      "tier": "L-Core",
+      "name": "migrate_merge_and_checkout",
+      "passed": true,
+      "elapsed_s": 16.188
+    },
+    {
+      "tier": "L-Sec",
+      "name": "jwt_gate_and_guest_precedence",
+      "passed": true,
+      "elapsed_s": 13.703
+    },
+    {
+      "tier": "L-Sec",
+      "name": "user_and_guest_partitioning",
+      "passed": true,
+      "elapsed_s": 18.156
+    },
+    {
+      "tier": "L-Strict",
+      "name": "structured_error_semantics",
+      "passed": true,
+      "elapsed_s": 15.266
+    },
+    {
+      "tier": "L-Strict",
+      "name": "absolute_update_upserts_and_cookie_scope",
+      "passed": true,
+      "elapsed_s": 5.687
+    }
+  ]
+}

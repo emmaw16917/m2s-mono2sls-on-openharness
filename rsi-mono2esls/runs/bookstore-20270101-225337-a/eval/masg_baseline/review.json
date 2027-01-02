@@ -1,0 +1,147 @@
+{
+  "app": "bookstore",
+  "stage": "A4",
+  "accepted": false,
+  "frozen": false,
+  "board_state": "open",
+  "expected_points": 8,
+  "measured_points": 8,
+  "point_flags_true": 7,
+  "A3_regression": {
+    "ok": true,
+    "passed": 9,
+    "failed": 0,
+    "total": 9,
+    "coverage_pct": 100.0
+  },
+  "points": [
+    {
+      "label": "L0",
+      "target_rps": 0.0,
+      "achieved_rps": 0.0,
+      "elapsed": 45.0,
+      "sent": 0,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 14
+      }
+    },
+    {
+      "label": "L1",
+      "target_rps": 15.996,
+      "achieved_rps": 16.01,
+      "elapsed": 179.893,
+      "sent": 2880,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "inconclusive": 2,
+        "pass": 12
+      }
+    },
+    {
+      "label": "L2",
+      "target_rps": 63.983,
+      "achieved_rps": 63.981,
+      "elapsed": 240.01,
+      "sent": 15356,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 14
+      }
+    },
+    {
+      "label": "L3",
+      "target_rps": 103.972,
+      "achieved_rps": 103.974,
+      "elapsed": 239.984,
+      "sent": 24952,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 14
+      }
+    },
+    {
+      "label": "L4",
+      "target_rps": 135.963,
+      "achieved_rps": 135.959,
+      "elapsed": 120.007,
+      "sent": 16316,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 14
+      }
+    },
+    {
+      "label": "L5",
+      "target_rps": 159.957,
+      "achieved_rps": 159.937,
+      "elapsed": 120.022,
+      "sent": 19196,
+      "max_category_error": 0,
+      "pass_all": true,
+      "category_slo_counts": {
+        "pass": 14
+      }
+    },
+    {
+      "label": "L6_15x",
+      "target_rps": 239.935,
+      "achieved_rps": 239.778,
+      "elapsed": 120.086,
+      "sent": 28794,
+      "max_category_error": 0,
+      "pass_all": true,
+      "target_healthy": 2,
+      "post_warmup_reset": true,
+      "category_slo_counts": {
+        "pass": 14
+      }
+    },
+    {
+      "label": "BURST",
+      "target_rps": 239.935,
+      "achieved_rps": 195.622,
+      "elapsed": 721.238,
+      "sent": 141090,
+      "max_category_error": 0,
+      "pass_all": false,
+      "peak_stop_reason": "peak_max_reached",
+      "cooldown_stop_reason": "never_scaled_out",
+      "initial_instances": 1,
+      "peak_instances": 1,
+      "end_instances": 1,
+      "peak_slices": 9,
+      "cooldown_slices": 2,
+      "overlap_slices": true,
+      "category_slo_counts": {
+        "fail": 8,
+        "pass": 6
+      }
+    }
+  ],
+  "outcome": "gate_failed",
+  "gate": "V11.2-BURST-NOSCALE",
+  "golden": {
+    "ok": true,
+    "passed": 9,
+    "failed": 0,
+    "total": 9,
+    "coverage_pct": 100.0
+  },
+  "confirm_90s_achieved_rps": 479.488,
+  "calibrated_rmax_rps": 159.957,
+  "missing_cpu_probe_targets_rps": [
+    320.0,
+    640.0,
+    480.0
+  ],
+  "max_burst_minute_avg_cpu_pct": 51.5,
+  "note": "point_flags_true 按原始 all_slo_passed 统计。类别级 inconclusive 单列，不能据此声称每类均通过。",
+  "recovery": "lossless gzip transport for oversized payload, preserved original fit and re-anchored SLOs with measured archives",
+  "resume_note": "大事件超限中断后使用无损压缩，沿用七个点，仅补 BURST。未保存完整拟合向量，重拟合超出 5%，沿用原标定并按已测点重新计算服务目标和可变成本。"
+}

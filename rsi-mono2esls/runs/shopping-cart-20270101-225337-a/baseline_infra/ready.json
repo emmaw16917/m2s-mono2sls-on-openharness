@@ -1,0 +1,27 @@
+{
+  "task_id": "A3",
+  "app_id": "shopping-cart",
+  "region": "us-east-1",
+  "health_path": "/health",
+  "offline_validation": {
+    "passed": [
+      "BaselineSpec and frozen A2 workload schemas; CDK context matches selected specification",
+      "Native DynamoDB string pk/sk, username-index, expirationTime TTL and dedicated table mapping",
+      "Python and TypeScript syntax; stubbed SecureString startup and fail-closed cases; /health registration",
+      "Local staged ZIP retains original source and includes the entry overlay at archive root; A2 inventory has 484 products and 64 fixed accounts"
+    ],
+    "cloud_accessed": false,
+    "official_tests_accessed": false,
+    "cdk_synthesized": false,
+    "cdk_compliance_verified": false,
+    "live_verified": false
+  },
+  "stage": "A3",
+  "baseline_spec": "storage/baseline_spec.json",
+  "handoff": "baseline_infra/HANDOFF.md",
+  "cdk_project": "baseline_infra",
+  "cdk_compliance": "baseline_infra/cdk_compliance.json",
+  "bundle_manifest": "baseline_infra/bundle-manifest.json",
+  "verification": "baseline_infra/a3_verify_all.json",
+  "archive_note": "生成阶段离线检查的脱敏摘要。实测以 A3 验收文件为准。"
+}

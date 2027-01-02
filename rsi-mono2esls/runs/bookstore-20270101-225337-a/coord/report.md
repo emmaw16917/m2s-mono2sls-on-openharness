@@ -1,6 +1,8 @@
 # rsi-mono2esls 运行报告：bookstore-20270101-225337-a
 
-- 结果：**stopped**
+- 调度器在 A3 后停止，结果为 **stopped**。
+- 下表只统计调度器启动记录。A4 由隔离测量脚本另行执行，因此表内启动次数为 0。**A4 未验收，未冻结。** A4 中断后复用 7 个点并补跑突发点。突发时请求错误率为零，但 14 类中有 8 类未达到服务目标，未扩容。
+- [A4 验收与逐点汇总](../eval/masg_baseline/review.json) · [执行轨迹](run/A4/trace.jsonl) · [异常分类](run/A4/errors.log)
 
 - 模板：hybrid_ae
 
